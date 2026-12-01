@@ -1,0 +1,54 @@
+"""Shared test setup: an isolated HOME and plain (uncoloured, non-live) output."""
+from __future__ import annotations
+
+import io
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+os.environ["NO_COLOR"] = "1"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from bonsai import ui  # noqa: E402
+
+ui.COLOR = False
+ui.TTY = False
+
+FIXTURES = Path(__file__).parent / "fixtures"
+FAKE_KILO = Path(__file__).parent / "fake_kilo.py"
+
+ENV_KEYS = ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "BONSAI_CONFIG_DIR",
+            "BONSAI_STATE_DIR", "BONSAI_PORT", "BONSAI_MODEL", "BONSAI_LLAMA_SERVER", "BONSAI_LLAMA_SWAP")
+
+
+class IsolatedTest(unittest.TestCase):
+    """Each test gets its own HOME with XDG dirs inside it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="bonsai-test-"))
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self._env = {k: os.environ.get(k) for k in ENV_KEYS}
+        for k in ENV_KEYS:
+            os.environ.pop(k, None)
+        os.environ["HOME"] = str(self.home)
+        os.environ["BONSAI_STATE_DIR"] = str(self.home / ".local/state/bonsai")
+
+    def tearDown(self):
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def capture(self, fn, *args, **kw):
+        """Run fn and return (result, stdout+stderr text)."""
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            result = fn(*args, **kw)
+        return result, out.getvalue()

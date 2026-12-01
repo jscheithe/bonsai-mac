@@ -1,0 +1,254 @@
+"""Read `kilo run --format json` event streams: render them and collect stats.
+
+Kilo prints one JSON object per line:
+  step_start / step_finish (tokens, tok/s) / tool_use / text / error
+A compaction shows up as a synthetic text part with metadata.compaction_continue.
+The same renderer drives the live view in `bonsai task` and `bonsai watch`.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+
+from . import ui
+
+COMPACTION_TEXT = "Continue if you have next steps"
+
+ICONS = {
+    "read": "→", "grep": "✱", "glob": "✱", "list": "✱", "codesearch": "✱",
+    "bash": "$", "edit": "✎", "write": "✎", "multiedit": "✎", "patch": "✎", "apply_patch": "✎",
+    "todowrite": "☐", "todoread": "☐", "webfetch": "⇣", "websearch": "⇣", "task": "◆",
+}
+
+
+def parse(line: str) -> dict | None:
+    line = line.strip()
+    if not line.startswith("{"):
+        return None
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return None
+    return ev if isinstance(ev, dict) and "type" in ev else None
+
+
+def is_compaction(ev: dict) -> bool:
+    part = ev.get("part") or {}
+    meta = part.get("metadata") or {}
+    if meta.get("compaction_continue") or part.get("type") == "compaction" or ev.get("type") == "compaction":
+        return True
+    return bool(part.get("synthetic")) and COMPACTION_TEXT in str(part.get("text") or "")
+
+
+def error_message(ev: dict) -> str:
+    err = ev.get("error") or {}
+    if isinstance(err, str):
+        return err
+    data = err.get("data") or {}
+    return str(data.get("message") or err.get("message") or err.get("name") or "unknown error")
+
+
+@dataclass
+class Stats:
+    """Aggregates for one `kilo run` (one iteration)."""
+    session_id: str = ""
+    steps: int = 0
+    tools: int = 0
+    tool_errors: int = 0
+    context: int = 0          # tokens in the last request (≈ current context size)
+    peak_context: int = 0
+    input_tokens: int = 0     # summed over requests (what the server had to process)
+    output_tokens: int = 0
+    tok_per_s: float = 0.0
+    compactions: int = 0
+    errors: list = field(default_factory=list)
+    files_edited: set = field(default_factory=set)
+    last_text: str = ""
+    last_tool: str = ""
+
+    def add(self, ev: dict) -> None:
+        self.session_id = self.session_id or str(ev.get("sessionID") or "")
+        kind = ev.get("type")
+        part = ev.get("part") or {}
+        if kind == "step_finish":
+            self.steps += 1
+            tok = part.get("tokens") or {}
+            total = int(tok.get("total") or 0)
+            if total:
+                self.context = total
+                self.peak_context = max(self.peak_context, total)
+            self.input_tokens += int(tok.get("input") or 0)
+            self.output_tokens += int(tok.get("output") or 0) + int(tok.get("reasoning") or 0)
+            gen = (part.get("metrics") or {}).get("generation")
+            if isinstance(gen, (int, float)) and gen > 0:
+                self.tok_per_s = float(gen)
+        elif kind == "tool_use":
+            self.tools += 1
+            state = part.get("state") or {}
+            if state.get("status") == "error" or (state.get("metadata") or {}).get("exit") not in (None, 0):
+                self.tool_errors += 1
+            tool = part.get("tool") or ""
+            self.last_tool = tool
+            if tool in ("edit", "write", "multiedit", "patch", "apply_patch"):
+                fp = (state.get("input") or {}).get("filePath")
+                if fp:
+                    self.files_edited.add(fp)
+        elif kind == "text":
+            if is_compaction(ev):
+                self.compactions += 1
+            elif part.get("text"):
+                self.last_text = str(part["text"]).strip()
+        elif kind == "error":
+            self.errors.append(error_message(ev))
+
+    def as_dict(self) -> dict:
+        return {
+            "session_id": self.session_id, "steps": self.steps, "tools": self.tools,
+            "tool_errors": self.tool_errors, "context": self.context, "peak_context": self.peak_context,
+            "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+            "tok_per_s": round(self.tok_per_s, 2), "compactions": self.compactions,
+            "errors": self.errors, "files_edited": sorted(self.files_edited),
+        }
+
+
+# --------------------------------------------------------------------------
+# Rendering
+
+def _rel(path: str, root: str) -> str:
+    if root and path.rstrip("/") == root.rstrip("/"):
+        return "."
+    if root and path.startswith(root.rstrip("/") + "/"):
+        return path[len(root.rstrip("/")) + 1:]
+    return ui.home_path(path)
+
+
+def _first_line(text: str) -> str:
+    for line in str(text).splitlines():
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
+    """(detail, suffix) for a tool_use part."""
+    tool = part.get("tool") or "?"
+    state = part.get("state") or {}
+    inp = state.get("input") or {}
+    meta = state.get("metadata") or {}
+    detail, suffix = "", ""
+    if tool == "read":
+        detail = _rel(str(inp.get("filePath", "")), root)
+        off, lim = inp.get("offset"), inp.get("limit")
+        if off or lim:
+            start = int(off or 1)
+            detail += ui.muted(f":{start}-{start + int(lim or 0) - 1}" if lim else f":{start}-")
+    elif tool in ("grep", "glob"):
+        detail = f'"{ui.shorten(inp.get("pattern", ""), 60)}"'
+        where = inp.get("path") or inp.get("include")
+        if where:
+            detail += ui.muted(f" in {_rel(str(where), root)}")
+        count = meta.get("matches", meta.get("count"))
+        if isinstance(count, int):
+            suffix = ui.muted(f"{count} match" + ("" if count == 1 else "es"))
+    elif tool == "list":
+        detail = _rel(str(inp.get("path") or "."), root)
+    elif tool == "bash":
+        detail = ui.shorten(_first_line(inp.get("command", "")), 90)
+        code = meta.get("exit")
+        if isinstance(code, int):
+            suffix = ui.leaf(ui.OK) if code == 0 else ui.error_text(f"exit {code}")
+            if code != 0:
+                tail = [l for l in str(state.get("output") or meta.get("output") or "").splitlines() if l.strip()]
+                if tail:
+                    suffix += ui.muted(f"  {ui.shorten(tail[-1], 60)}")
+    elif tool in ("edit", "write", "multiedit", "patch", "apply_patch"):
+        detail = _rel(str(inp.get("filePath") or inp.get("path") or part.get("state", {}).get("title", "")), root)
+    elif tool == "todowrite":
+        todos = inp.get("todos") or []
+        done = sum(1 for t in todos if isinstance(t, dict) and t.get("status") == "completed")
+        detail = f"{len(todos)} todos" + (ui.muted(f", {done} done") if done else "")
+    elif tool in ("webfetch",):
+        detail = str(inp.get("url", ""))
+    else:
+        detail = ui.shorten(str(state.get("title") or json.dumps(inp)[:80]), 80)
+    if state.get("status") == "error":
+        msg = _first_line(state.get("error") or "failed")
+        suffix = ui.error_text(f"{ui.FAIL} {ui.shorten(msg, 70)}")
+    return detail, suffix
+
+
+def head_tail(lines: list[str], head: int = 2, tail: int = 2) -> tuple[list[str], int, list[str]]:
+    """Split lines into (first, hidden count, last) for a short overview."""
+    if len(lines) <= head + tail + 1:
+        return lines, 0, []
+    return lines[:head], len(lines) - head - tail, lines[-tail:]
+
+
+def _block(text, bar: str, color, verbose: bool) -> list[str]:
+    """Assistant text or thinking: first and last two lines, the middle elided."""
+    lines = [l.strip() for l in str(text or "").splitlines() if l.strip()]
+    if not lines:
+        return []
+    pad, limit = "    ", ui.width() - 8
+    first, hidden, last = (lines, 0, []) if verbose else head_tail(lines)
+    out = [f"{pad}{bar} {color(ui.shorten(l, limit))}" for l in first]
+    if hidden:
+        out.append(f"{pad}{bar} {ui.faint(f'… {hidden} more line' + ('s' if hidden != 1 else ''))}")
+    out += [f"{pad}{bar} {color(ui.shorten(l, limit))}" for l in last]
+    return out
+
+
+def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
+    """Lines to print for one event (often none)."""
+    kind = ev.get("type")
+    part = ev.get("part") or {}
+    pad = "    "
+    if kind == "tool_use":
+        tool = part.get("tool") or "?"
+        detail, suffix = tool_summary(part, root)
+        icon = ICONS.get(tool, "•")
+        name = {"todowrite": "todo", "multiedit": "edit", "apply_patch": "patch"}.get(tool, tool)
+        line = f"{pad}{ui.accent(icon)} {ui.muted(name.ljust(5))} {detail}"
+        if suffix:
+            line += f"  {suffix}"
+        return [line]
+    if kind == "text":
+        if is_compaction(ev):
+            return [f"{pad}{ui.warn_text('⟳')} {ui.warn_text('context compacted')} "
+                    f"{ui.muted('— the summary may be lossy; the plan in .bonsai/ is the source of truth')}"]
+        return _block(part.get("text"), ui.leaf("│"), lambda l: l, verbose)
+    if kind == "reasoning":
+        return _block(part.get("text"), ui.faint("∴"), ui.muted, verbose)
+    if kind == "error":
+        return [f"{pad}{ui.error_text(ui.FAIL)} {ui.error_text('error:')} {error_message(ev)}"]
+    return []
+
+
+def live_detail(stats: Stats, context_limit: int = 0) -> str:
+    """Spinner detail: 'step 4 · ctx 21.9K/96K (22%) · 6.0 t/s'."""
+    bits = [f"step {stats.steps + 1}"]
+    if stats.context:
+        ctx = f"ctx {ui.tokens(stats.context)}"
+        if context_limit:
+            ctx += f"/{ui.ctx(context_limit)} ({stats.context * 100 // context_limit}%)"
+        bits.append(ctx)
+    if stats.tok_per_s:
+        bits.append(f"{stats.tok_per_s:.1f} t/s")
+    if stats.compactions:
+        bits.append(f"compacted ×{stats.compactions}")
+    return f" {ui.DOT} ".join(bits)
+
+
+def read_log(path: str | os.PathLike) -> tuple[list[dict], Stats]:
+    events, stats = [], Stats()
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                ev = parse(line)
+                if ev:
+                    events.append(ev)
+                    stats.add(ev)
+    except OSError:
+        pass
+    return events, stats

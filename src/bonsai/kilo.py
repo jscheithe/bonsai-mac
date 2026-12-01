@@ -1,0 +1,215 @@
+"""Kilo CLI integration: provider config, agent files, and the shared daemon.
+
+* Providers go into ~/.config/kilo/config.json. Kilo merges that file with
+  your own kilo.json/kilo.jsonc, so your file (and its comments) is never
+  touched. Only the `provider.bonsai` key in config.json is managed here.
+* The `bonsai-task` agent and `/bonsai-next` command are markdown files in
+  ~/.config/kilo/agent and ~/.config/kilo/command.
+* Task runs go through Kilo's built-in daemon (`kilo daemon`), so a TUI
+  attached to the same daemon (`bonsai watch --tui`) shows them live.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import config as cfg
+from .config import Settings
+
+MANAGED_FILES = {
+    "agent/bonsai-task.md": "kilo-agent.md",
+    "command/bonsai-next.md": "kilo-command.md",
+}
+
+
+class KiloError(RuntimeError):
+    pass
+
+
+def require_kilo() -> Path:
+    kilo = cfg.find_kilo()
+    if not kilo:
+        raise KiloError("the Kilo CLI is not installed; run `npm install -g @kilocode/cli`")
+    return kilo
+
+
+# --------------------------------------------------------------------------
+# Provider config
+
+def provider_block(settings: Settings) -> dict:
+    models = {}
+    for p in settings.profiles.values():
+        models[p.model_id] = {
+            "name": f"Bonsai 27B · {p.name} ({p.context // 1024}K, {p.kv} KV)",
+            "tool_call": True,
+            "reasoning": True,
+            "limit": {"context": p.context, "output": p.output},
+        }
+    return {
+        "npm": "@ai-sdk/openai-compatible",
+        "name": "Bonsai (local)",
+        "options": {
+            "baseURL": f"{settings.base_url}/v1",
+            # A cold 128K prefill takes ~37 minutes on an M1 Pro.
+            "timeout": 90 * 60 * 1000,
+        },
+        "models": models,
+    }
+
+
+def config_file() -> Path:
+    return cfg.kilo_config_dir() / "config.json"
+
+
+def write_provider(settings: Settings) -> tuple[Path, bool]:
+    """Add/refresh provider.bonsai in Kilo's config.json. Returns (path, changed)."""
+    path = config_file()
+    data: dict = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text() or "{}")
+        except ValueError as exc:
+            raise KiloError(f"{path} is not valid JSON ({exc}); fix or remove it and rerun setup")
+        if not isinstance(data, dict):
+            raise KiloError(f"{path} does not contain a JSON object")
+    before = json.dumps(data, sort_keys=True)
+    data.setdefault("$schema", "https://app.kilo.ai/config.json")
+    providers = data.setdefault("provider", {})
+    providers[cfg.KILO_PROVIDER] = provider_block(settings)
+    changed = json.dumps(data, sort_keys=True) != before
+    if changed:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n")
+        os.replace(tmp, path)
+    return path, changed
+
+
+def provider_installed() -> bool:
+    try:
+        data = json.loads(config_file().read_text())
+        return cfg.KILO_PROVIDER in (data.get("provider") or {})
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def install_agent_files(settings: Settings) -> list[tuple[Path, bool]]:
+    """Write the agent and command files. Returns [(path, changed), …]."""
+    from .plan import TARGET_PCT
+
+    task_model = settings.profile(settings.task_profile).kilo_model
+    results = []
+    for rel, source in MANAGED_FILES.items():
+        target = cfg.kilo_config_dir() / rel
+        text = (cfg.package_data(source).read_text()
+                .replace("{{TASK_MODEL}}", task_model)
+                .replace("{{TARGET_PCT}}", str(TARGET_PCT)))
+        changed = not target.exists() or target.read_text() != text
+        if changed:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+        results.append((target, changed))
+    return results
+
+
+def agent_installed() -> bool:
+    return all((cfg.kilo_config_dir() / rel).exists() for rel in MANAGED_FILES)
+
+
+# --------------------------------------------------------------------------
+# Daemon
+
+@dataclass
+class Daemon:
+    url: str
+    username: str
+    password: str
+
+    def env(self) -> dict:
+        env = dict(os.environ)
+        env["KILO_SERVER_PASSWORD"] = self.password
+        env["KILO_SERVER_USERNAME"] = self.username
+        return env
+
+
+def _daemon_json(kilo: Path, action: str, timeout: float = 60) -> dict | None:
+    try:
+        res = subprocess.run([str(kilo), "daemon", action, "--json"], capture_output=True, text=True,
+                             timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = res.stdout.strip()
+    start = out.find("{")
+    if start < 0:
+        return None
+    try:
+        return json.loads(out[start:])
+    except ValueError:
+        return None
+
+
+def _state_file() -> Path:
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return base / "kilo" / "daemon.json"
+
+
+def daemon_status(kilo: Path | None = None) -> dict | None:
+    kilo = kilo or cfg.find_kilo()
+    if not kilo:
+        return None
+    return _daemon_json(kilo, "status", timeout=20)
+
+
+def ensure_daemon(kilo: Path) -> Daemon | None:
+    """Start (or reuse) Kilo's daemon. None if it cannot be started."""
+    data = _daemon_json(kilo, "start")
+    if not data:
+        return None
+    # The password is not printed; it lives in the daemon's state file.
+    path = Path(data.get("file") or _state_file())
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    url = state.get("url") or (data.get("state") or {}).get("url")
+    if not url or not state.get("password"):
+        return None
+    return Daemon(url=url, username=state.get("username") or "kilo", password=state["password"])
+
+
+def restart_daemon_if_running(kilo: Path) -> bool:
+    """Reload config in a running daemon (it reads config only at start)."""
+    status = daemon_status(kilo)
+    if status and status.get("running"):
+        _daemon_json(kilo, "restart")
+        return True
+    return False
+
+
+def abort_session(daemon: Daemon, session_id: str, directory: str) -> bool:
+    """Stop a session running inside the daemon (best effort)."""
+    import base64
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    url = (f"{daemon.url}/session/{urllib.parse.quote(session_id)}/abort?"
+           + urllib.parse.urlencode({"directory": directory}))
+    token = base64.b64encode(f"{daemon.username}:{daemon.password}".encode()).decode()
+    req = urllib.request.Request(url, data=b"", method="POST", headers={"Authorization": f"Basic {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=5):
+            return True
+    except (OSError, urllib.error.URLError):
+        return False
+
+
+def delete_session(kilo: Path, session_id: str) -> bool:
+    try:
+        res = subprocess.run([str(kilo), "session", "delete", session_id], capture_output=True,
+                             text=True, timeout=60)
+        return res.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False

@@ -1,0 +1,379 @@
+"""Terminal output: one palette, a few building blocks, and a small bonsai.
+
+Everything that prints to the user goes through here, so colours and symbols
+stay consistent across commands. Colour is used only on a TTY and honours
+NO_COLOR / FORCE_COLOR.
+"""
+from __future__ import annotations
+
+import itertools
+import os
+import shutil
+import sys
+import threading
+import time
+from typing import Iterable, Sequence
+
+# --------------------------------------------------------------------------
+# Colour
+
+def _want_color(stream) -> bool:
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR") or os.environ.get("BONSAI_COLOR") == "1":
+        return True
+    if os.environ.get("TERM") == "dumb":
+        return False
+    return hasattr(stream, "isatty") and stream.isatty()
+
+
+COLOR = _want_color(sys.stdout)
+TTY = hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+
+# 256-colour codes: works in Terminal.app, iTerm2, Ghostty, VS Code, tmux.
+PALETTE = {
+    "leaf": "38;5;114",     # canopy, success, brand
+    "moss": "38;5;71",      # canopy shadow
+    "trunk": "38;5;137",    # trunk, highlights
+    "pot": "38;5;173",      # pot, numbers
+    "accent": "38;5;110",   # commands, names
+    "warn": "38;5;179",
+    "error": "38;5;167",
+    "muted": "38;5;245",
+    "faint": "38;5;240",
+    "bold": "1",
+}
+
+
+def style(text: str, *roles: str) -> str:
+    if not COLOR or not roles:
+        return text
+    codes = ";".join(PALETTE[r] for r in roles if r in PALETTE)
+    return f"\033[{codes}m{text}\033[0m"
+
+
+def leaf(t: str) -> str: return style(t, "leaf")
+def accent(t: str) -> str: return style(t, "accent")
+def muted(t: str) -> str: return style(t, "muted")
+def faint(t: str) -> str: return style(t, "faint")
+def warn_text(t: str) -> str: return style(t, "warn")
+def error_text(t: str) -> str: return style(t, "error")
+def num(t) -> str: return style(str(t), "pot")
+def bold(t: str) -> str: return style(t, "bold")
+
+
+def strip_ansi(text: str) -> str:
+    import re
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+
+
+def visible_len(text: str) -> int:
+    return len(strip_ansi(text))
+
+
+def width() -> int:
+    return max(60, min(shutil.get_terminal_size((100, 24)).columns, 120))
+
+
+# --------------------------------------------------------------------------
+# Symbols
+
+OK = "✓"
+FAIL = "✗"
+WARN = "!"
+DOT = "·"
+ARROW = "→"
+BULLET = "•"
+
+
+def _emit(line: str, stream=None) -> None:
+    stream = stream or sys.stdout
+    Spinner.clear_active()
+    print(line, file=stream, flush=True)
+
+
+def say(text: str = "") -> None:
+    _emit(text)
+
+
+def ok(text: str) -> None:
+    _emit(f"  {leaf(OK)} {text}")
+
+
+def info(text: str) -> None:
+    _emit(f"  {muted(BULLET)} {text}")
+
+
+def warn(text: str) -> None:
+    _emit(f"  {warn_text(WARN)} {text}", sys.stderr)
+
+
+def fail(text: str) -> None:
+    _emit(f"  {error_text(FAIL)} {text}", sys.stderr)
+
+
+def hint(text: str) -> None:
+    _emit(f"    {muted(text)}")
+
+
+def heading(text: str) -> None:
+    _emit("")
+    _emit(f"  {style(text, 'leaf', 'bold')}")
+
+
+def rule(left: str = "", right: str = "", color: str = "faint") -> str:
+    """A full-width line: `── left ──────── right ──`."""
+    w = width() - 2
+    left_part = f"── {left} " if left else "──"
+    right_part = f" {right} ──" if right else "──"
+    fill = max(2, w - visible_len(left_part) - visible_len(right_part))
+    return "  " + style("── ", color) + left + (" " if left else "") + style("─" * fill, color) + (
+        (" " + right + style(" ──", color)) if right else style("──", color))
+
+
+def kv(rows: Sequence[tuple[str, str]], indent: int = 4) -> None:
+    """Aligned `label  value` lines."""
+    if not rows:
+        return
+    pad = max(len(k) for k, _ in rows)
+    for k, v in rows:
+        _emit(" " * indent + muted(k.ljust(pad)) + "  " + v)
+
+
+def table(headers: Sequence[str], rows: Iterable[Sequence[str]], align: str = "", indent: int = 2) -> None:
+    """Simple table; `align` holds one of l/r per column (default left)."""
+    rows = [list(map(str, r)) for r in rows]
+    cols = len(headers)
+    widths = [visible_len(h) for h in headers]
+    for r in rows:
+        for i, cell in enumerate(r):
+            widths[i] = max(widths[i], visible_len(cell))
+
+    def fmt(cells, head=False):
+        out = []
+        for i, cell in enumerate(cells):
+            gap = widths[i] - visible_len(cell)
+            a = align[i] if i < len(align) else "l"
+            cell = (" " * gap + cell) if a == "r" else (cell + " " * gap)
+            out.append(cell)
+        line = "  ".join(out).rstrip()
+        return " " * indent + (muted(line) if head else line)
+
+    _emit(fmt(headers, head=True))
+    for r in rows:
+        _emit(fmt(r + [""] * (cols - len(r))))
+
+
+def confirm(question: str, default: bool = False, assume_yes: bool = False) -> bool:
+    if assume_yes:
+        return True
+    if not sys.stdin.isatty():
+        return default
+    suffix = "[Y/n]" if default else "[y/N]"
+    Spinner.clear_active()
+    try:
+        answer = input(f"  {accent('?')} {question} {muted(suffix)} ").strip().lower()
+    except EOFError:
+        return default
+    if not answer:
+        return default
+    return answer in ("y", "yes")
+
+
+# --------------------------------------------------------------------------
+# Formatting helpers
+
+def duration(seconds: float) -> str:
+    seconds = int(max(0, seconds))
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    if h:
+        return f"{h}h{m:02d}m"
+    if m:
+        return f"{m}m{s:02d}s"
+    return f"{s}s"
+
+
+def tokens(n) -> str:
+    n = int(n or 0)
+    if n >= 1000:
+        return f"{n / 1000:.1f}K"
+    return str(n)
+
+
+def ctx(n) -> str:
+    """Context sizes the way people say them: 49152 → 48K."""
+    n = int(n or 0)
+    return f"{n // 1024}K" if n >= 1024 and n % 1024 == 0 else tokens(n)
+
+
+def gib(n_bytes: float) -> str:
+    return f"{n_bytes / 2**30:.1f} GB"
+
+
+def shorten(text: str, limit: int) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: max(1, limit - 1)] + "…"
+
+
+def home_path(path) -> str:
+    """Show paths under $HOME as ~/…"""
+    p = str(path)
+    home = os.path.expanduser("~")
+    return "~" + p[len(home):] if p == home or p.startswith(home + os.sep) else p
+
+
+# --------------------------------------------------------------------------
+# Spinner / live status line
+
+class Spinner:
+    """A single live status line at the bottom of the output.
+
+    Lines printed through this module while the spinner runs appear above it.
+    On a non-TTY nothing animates; `done()`/`fail()` still print a final line.
+    """
+
+    FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+    _active: "Spinner | None" = None
+    _lock = threading.Lock()
+
+    def __init__(self, text: str, live: bool | None = None):
+        self.text = text
+        self.detail = ""
+        self.start = time.monotonic()
+        self.live = TTY if live is None else live
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # -- class helpers
+    @classmethod
+    def clear_active(cls) -> None:
+        sp = cls._active
+        if sp is not None and sp.live:
+            with cls._lock:
+                sys.stdout.write("\r\033[2K")
+                sys.stdout.flush()
+
+    # -- lifecycle
+    def __enter__(self) -> "Spinner":
+        self.begin()
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._thread is not None or Spinner._active is self:
+            if exc_type is None:
+                self.done()
+            else:
+                self.stop()
+
+    def begin(self) -> "Spinner":
+        Spinner._active = self
+        if self.live:
+            self._thread = threading.Thread(target=self._run, daemon=True)
+            self._thread.start()
+        return self
+
+    def update(self, text: str | None = None, detail: str | None = None) -> None:
+        if text is not None:
+            self.text = text
+        if detail is not None:
+            self.detail = detail
+
+    @property
+    def elapsed(self) -> float:
+        return time.monotonic() - self.start
+
+    def _line(self, frame: str) -> str:
+        extra = f" {muted(DOT)} {muted(self.detail)}" if self.detail else ""
+        line = f"  {leaf(frame)} {self.text}{extra} {faint(duration(self.elapsed))}"
+        cols = shutil.get_terminal_size((100, 24)).columns
+        if visible_len(line) >= cols:
+            # Keep it on one line; drop colour rather than cut an escape code.
+            line = shorten(strip_ansi(line), cols - 2)
+        return line
+
+    def _run(self) -> None:
+        for frame in itertools.cycle(self.FRAMES):
+            if self._stop.wait(0.1):
+                break
+            with Spinner._lock:
+                sys.stdout.write("\r\033[2K" + self._line(frame))
+                sys.stdout.flush()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1)
+            self._thread = None
+        if Spinner._active is self:
+            Spinner.clear_active()
+            Spinner._active = None
+
+    def done(self, text: str | None = None, show_time: bool = True) -> None:
+        self.stop()
+        t = f" {faint(duration(self.elapsed))}" if show_time and self.elapsed >= 1 else ""
+        _emit(f"  {leaf(OK)} {text or self.text}{t}")
+
+    def failed(self, text: str | None = None) -> None:
+        self.stop()
+        _emit(f"  {error_text(FAIL)} {text or self.text}", sys.stderr)
+
+
+def progress_bar(fraction: float, size: int = 24) -> str:
+    fraction = max(0.0, min(1.0, fraction))
+    full = int(fraction * size)
+    return leaf("━" * full) + faint("━" * (size - full))
+
+
+# --------------------------------------------------------------------------
+# The bonsai
+
+_TREE = [
+    "         ▄▄█████▄▄",
+    "     ▄▄▄█████████████▄",
+    "      ▀▀▀█▀▀██▀▀███▀▀   ▄▄▄",
+    "            ▀█▄ ▄  ▄▄███████▄",
+    "  ▄▄████▄     ███▀  ▀▀▀▀▀▀",
+    " ▀▀▀█████▀▄▄▄██▀",
+    "             ██",
+    "     ▄▄▄▄▄▄▄▄██▄▄▄▄▄▄▄",
+    "      ▀▀███████████▀▀",
+]
+# Per row: (end column exclusive, colour role) segments.
+_TREE_COLORS = [
+    [(99, "leaf")],
+    [(99, "leaf")],
+    [(21, "moss"), (99, "leaf")],
+    [(17, "trunk"), (99, "leaf")],
+    [(10, "leaf"), (18, "trunk"), (99, "moss")],
+    [(10, "moss"), (99, "trunk")],
+    [(99, "trunk")],
+    [(13, "pot"), (15, "trunk"), (99, "pot")],
+    [(99, "pot")],
+]
+TREE_WIDTH = max(len(r) for r in _TREE)
+
+
+def tree() -> list[str]:
+    out = []
+    for row, segs in zip(_TREE, _TREE_COLORS):
+        line, start = "", 0
+        for end, role in segs:
+            piece = row[start:end]
+            if piece:
+                line += style(piece, role)
+            start = end
+        out.append(line + " " * (TREE_WIDTH - len(row)))
+    return out
+
+
+def logo(lines: Sequence[str] = ()) -> None:
+    """The tree with up to nine lines of text beside it (vertically centred)."""
+    art = tree()
+    text = list(lines)
+    top = max(0, (len(art) - len(text)) // 2)
+    padded = [""] * top + text + [""] * len(art)
+    _emit("")
+    for i, row in enumerate(art):
+        _emit(f"  {row}    {padded[i]}".rstrip())
+    _emit("")

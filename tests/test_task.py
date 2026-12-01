@@ -1,0 +1,303 @@
+"""The task loop, driven end to end by a fake `kilo` (tests/fake_kilo.py)."""
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from helpers import FAKE_KILO, IsolatedTest
+
+from bonsai import kilo, task
+from bonsai.config import Settings
+from bonsai.plan import Plan
+
+SRC = Path(__file__).resolve().parents[1] / "src"
+
+ADD_TASKS = """import json, sys
+p = '.bonsai/state.json'
+d = json.load(open(p))
+for tid in sys.argv[1:]:
+    d['tasks'].append({'id': tid, 'title': 'task ' + tid, 'status': 'pending', 'effort': 'small',
+                       'estimate_pct': 8, 'verify': 'true'})
+if '--forget' not in sys.argv:
+    pass
+json.dump(d, open(p, 'w'), indent=2)
+"""
+
+FORGETFUL_T0 = """import json
+p = '.bonsai/state.json'
+d = json.load(open(p))
+d['tasks'][0]['status'] = 'done'          # marks T0 done ...
+d['tasks'] += [{'id': 'T1', 'title': 'first', 'status': 'pending'},
+               {'id': 'T2', 'title': 'second', 'status': 'pending'}]
+d['next_task_id'] = 'T0'                  # ... but forgets to move next_task_id
+d['status'] = 'pending'
+json.dump(d, open(p, 'w'), indent=2)
+"""
+
+
+def step(*shell, exit=0, events=None):
+    evs = events if events is not None else [
+        {"type": "step_start", "part": {"type": "step-start"}},
+        {"type": "tool_use", "part": {"tool": "bash", "state": {"status": "completed",
+                                                              "input": {"command": "bonsai checkpoint"},
+                                                              "metadata": {"exit": 0}}}},
+        {"type": "step_finish", "part": {"type": "step-finish", "tokens": {"total": 16000, "input": 15900,
+                                                                            "output": 100}}},
+    ]
+    return {"shell": list(shell), "events": evs, "exit": exit}
+
+
+class TaskLoopTests(IsolatedTest):
+    def setUp(self):
+        super().setUp()
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        (self.bin / "kilo").symlink_to(FAKE_KILO)
+        FAKE_KILO.chmod(0o755)
+        (self.bin / "bonsai").write_text(
+            f"#!/bin/sh\nPYTHONPATH={SRC} exec {sys.executable} -m bonsai \"$@\"\n")
+        (self.bin / "bonsai").chmod(0o755)
+        (self.tmp / "add_tasks.py").write_text(ADD_TASKS)
+        (self.tmp / "forgetful.py").write_text(FORGETFUL_T0)
+        self._path = os.environ["PATH"]
+        os.environ["PATH"] = f"{self.bin}:{self._path}"
+        os.environ["FAKE_KILO_LOG"] = str(self.tmp / "kilo.log")
+        os.environ["FAKE_KILO_SCRIPT"] = str(self.tmp / "script.json")
+        self.project = self.tmp / "proj"
+        self.project.mkdir()
+        self.settings = Settings.load()
+        kilo.write_provider(self.settings)
+        kilo.install_agent_files(self.settings)
+        patches = [mock.patch.object(task, "ensure_server"),
+                   mock.patch.object(task.server, "is_up", return_value=True),
+                   mock.patch.object(task, "keep_awake", return_value=None)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tearDown(self):
+        os.environ["PATH"] = self._path
+        for k in ("FAKE_KILO_LOG", "FAKE_KILO_SCRIPT"):
+            os.environ.pop(k, None)
+        super().tearDown()
+
+    def script(self, *steps):
+        (self.tmp / "script.json").write_text(json.dumps(list(steps)))
+
+    def run_task(self, goal="", **kw):
+        opts = task.TaskOptions(directory=self.project, goal=goal, **kw)
+        return self.capture(task.run_task, opts, self.settings)
+
+    def kilo_runs(self):
+        try:
+            calls = [json.loads(l) for l in (self.tmp / "kilo.log").read_text().splitlines()]
+        except FileNotFoundError:
+            return []
+        return [c for c in calls if c[:1] == ["run"]]
+
+    def titles(self):
+        return [c[c.index("--title") + 1] for c in self.kilo_runs()]
+
+    def test_happy_path(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        self.script(
+            step(f"{add} T1 T2", "bonsai checkpoint --task T0 --status done --result '2 tasks'"),
+            step("bonsai checkpoint --task T1 --status done --command true --result ok"),
+            step("bonsai checkpoint --task T2 --status done --command true --result ok"),
+        )
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.titles(), ["proj #01 T0: Break the goal into small tasks",
+                                         "proj #02 T1: task T1", "proj #03 T2: task T2"])
+        run = self.kilo_runs()[1]
+        self.assertIn("--format", run)
+        self.assertEqual(run[run.index("--agent") + 1], "bonsai-task")
+        self.assertEqual(run[run.index("--model") + 1], "bonsai/bonsai-long")
+        self.assertNotIn("--attach", run)  # the fake daemon is unavailable → standalone
+        self.assertIn("This session's task: T1", run[-1])
+        self.assertIn("plan complete", out)
+        self.assertIn("T0 produced only 2 tasks", out)  # coarse plans are flagged
+        records = (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()
+        self.assertEqual(len(records), 3)
+        self.assertEqual(json.loads(records[0])["session_id"], "ses_test0")
+        self.assertIsNone(Plan(self.project).lock_owner())
+
+    def test_next_session_is_named_after_the_real_next_task(self):
+        self.script(step(f"{sys.executable} {self.tmp / 'forgetful.py'}"),
+                    step("bonsai checkpoint --task T1 --status done"),
+                    step("bonsai checkpoint --task T2 --status done"))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([t.split(":")[0] for t in self.titles()],
+                         ["proj #01 T0", "proj #02 T1", "proj #03 T2"])
+
+    def test_session_is_ended_when_the_agent_keeps_going(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        finish = {"type": "step_finish", "part": {"tokens": {"total": 16000}}}
+        next_task = {"type": "tool_use", "part": {"tool": "bash", "state": {
+            "status": "completed", "input": {"command": "bonsai checkpoint --task T2 --next 'go on'"}}}}
+        self.script(
+            step(f"{add} T1 T2", "bonsai checkpoint --task T0 --status done"),
+            # T1 is marked done, then the agent carries on into T2 in the same session
+            step("bonsai checkpoint --task T1 --status done", events=[finish, next_task, finish, finish]),
+            step("bonsai checkpoint --task T2 --status done"),
+        )
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ending the session: T1 is finished and the agent started T2", out)
+        self.assertEqual([t.split(":")[0] for t in self.titles()], ["proj #01 T0", "proj #02 T1", "proj #03 T2"])
+
+    def test_grace_steps_after_done(self):
+        from bonsai.task import OneTaskGuard
+        p = Plan(self.project)
+        p.create("g")
+        guard = OneTaskGuard(p, "T0", grace_steps=2)
+        finish = {"type": "step_finish", "part": {}}
+        self.assertEqual(guard(finish), "")          # still working
+        p.checkpoint(task_id="T0", status="done")
+        self.assertEqual(guard(finish), "")          # done noticed
+        self.assertEqual(guard(finish), "")          # summary step
+        self.assertIn("fresh session", guard(finish))
+
+    def test_two_failures_stop_and_clean_up_sessions(self):
+        err = [{"type": "error", "error": {"name": "APIError", "data": {"message": "Connection refused"}}}]
+        self.script(step(exit=1, events=err), step(exit=1, events=err))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1)
+        self.assertIn("two failed sessions in a row", out)
+        self.assertIn("Connection refused", out)
+        calls = [json.loads(l) for l in (self.tmp / "kilo.log").read_text().splitlines()]
+        self.assertIn(["session", "delete", "ses_test0"], calls)
+
+    def test_stall_detection(self):
+        self.script(step(), step(), step())
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(self.kilo_runs()), 2)
+        self.assertIn("no progress", out)
+
+    def test_max_iter(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        self.script(step(f"{add} T1 T2 T3", "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --status done"))
+        rc, out = self.run_task("Build it", max_iter=2)
+        self.assertEqual(rc, 2)
+        self.assertIn("--max-iter 2", out)
+        # resuming continues the numbering and the plan
+        self.script(step("bonsai checkpoint --task T2 --status done"),
+                    step("bonsai checkpoint --task T3 --status done"))
+        (self.tmp / "script.json.n").unlink()
+        rc, out = self.run_task()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.titles()[-2:], ["proj #03 T2: task T2", "proj #04 T3: task T3"])
+
+    def test_project_folder_replaced_mid_run(self):
+        # The folder is moved away and a fresh copy put in its place during a session.
+        moved = self.tmp / "moved"
+        swap = f"cd / && mv {self.project} {moved} && mkdir {self.project}"
+        self.script(step(swap))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1)
+        self.assertIn("was moved, replaced or deleted", out)
+        self.assertNotIn("invalid state.json", out)
+
+    def test_goal_with_existing_plan_is_refused(self):
+        Plan(self.project).create("old goal")
+        rc, out = self.run_task("new goal")
+        self.assertEqual(rc, 1)
+        self.assertIn("already has a plan", out)
+        self.assertEqual(self.kilo_runs(), [])
+
+    def test_restart_archives_old_plan(self):
+        Plan(self.project).create("old goal")
+        self.script(step("bonsai checkpoint --task T0 --status done"))
+        rc, out = self.run_task("new goal", restart=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(Plan(self.project).load()["goal"], "new goal")
+        self.assertTrue(any((self.project / ".bonsai/archive").iterdir()))
+
+    def test_resume_without_plan(self):
+        rc, out = self.run_task()
+        self.assertEqual(rc, 1)
+        self.assertIn("no plan", out)
+
+    def test_blocked_plan_stops_without_running(self):
+        p = Plan(self.project)
+        p.create("goal")
+        p.checkpoint(task_id="T0", status="blocked", result="need an API key")
+        rc, out = self.run_task()
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.kilo_runs(), [])
+
+    def test_commit_after_each_session(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        subprocess.run(["git", "-C", str(self.project), "config", "user.email", "t@t"], check=True)
+        subprocess.run(["git", "-C", str(self.project), "config", "user.name", "t"], check=True)
+        self.script(step("echo hi > a.txt", "bonsai checkpoint --task T0 --status done"))
+        rc, out = self.run_task("Build it", commit=True)
+        self.assertEqual(rc, 0, out)
+        log = subprocess.run(["git", "-C", str(self.project), "log", "--format=%s"], capture_output=True,
+                             text=True).stdout
+        self.assertIn("bonsai: #01 T0", log)
+        files = subprocess.run(["git", "-C", str(self.project), "ls-files"], capture_output=True,
+                               text=True).stdout.split()
+        self.assertIn(".bonsai/state.json", files)
+        self.assertFalse(any(f.startswith(".bonsai/logs") for f in files))
+
+
+class ActiveRunTests(IsolatedTest):
+    def test_watch_finds_the_running_task_from_anywhere(self):
+        project = self.tmp / "proj"
+        plan = Plan(project)
+        plan.create("g")
+        plan.acquire_lock()
+        task.register_active(plan)
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        old = os.getcwd()
+        os.chdir(elsewhere)
+        try:
+            self.assertEqual(task.active_project(), project.resolve())
+            self.assertEqual(task.resolve_task_dir(None), project.resolve())
+            self.assertEqual(task.resolve_task_dir(str(elsewhere)), elsewhere)  # --dir wins
+            plan.release_lock()
+            self.assertIsNone(task.active_project())                           # stale entry ignored
+            self.assertEqual(task.resolve_task_dir(None), elsewhere.resolve())
+            task.unregister_active()
+            self.assertFalse(task.active_file().exists())
+        finally:
+            os.chdir(old)
+
+    def test_registry_is_cleared_after_a_run(self):
+        with mock.patch.object(task, "require_kilo_setup", return_value=Path("/bin/false")), \
+                mock.patch.object(task, "ensure_server"), mock.patch.object(task, "keep_awake"), \
+                mock.patch.object(task.kilo, "ensure_daemon", return_value=None), \
+                mock.patch.object(task, "_loop", side_effect=lambda *a: (self.assertIsNotNone(task.active_project()), 0)[1]):
+            rc, out = self.capture(task.run_task, task.TaskOptions(directory=self.tmp / "p", goal="g"),
+                                   Settings.load())
+        self.assertEqual(rc, 0, out)
+        self.assertIsNone(task.active_project())
+        self.assertFalse(task.active_file().exists())
+
+
+class CleanTests(IsolatedTest):
+    def test_clean_deletes_all_but_newest(self):
+        p = Plan(self.tmp / "proj")
+        p.create("g")
+        p.logs.mkdir(parents=True)
+        recs = [{"n": i, "task": f"T{i}", "title": "t", "session_id": f"ses_{i}"} for i in range(3)]
+        (p.logs / "iterations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+        with mock.patch.object(task.kilo, "require_kilo", return_value=Path("/bin/kilo")), \
+                mock.patch.object(task.kilo, "delete_session", return_value=True) as delete:
+            rc, out = self.capture(task.clean, p.project, keep=1, assume_yes=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual([c.args[1] for c in delete.call_args_list], ["ses_0", "ses_1"])
+        again, _ = self.capture(task.clean, p.project, keep=1, assume_yes=True)
+        self.assertEqual(again, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

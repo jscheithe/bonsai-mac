@@ -1,0 +1,103 @@
+import json
+import os
+import unittest
+
+from helpers import IsolatedTest
+
+from bonsai import config as cfg
+
+
+class ProfileTests(unittest.TestCase):
+    def test_profile_ids_and_budgets(self):
+        long = cfg.PROFILES["long"]
+        self.assertEqual(long.model_id, "bonsai-long")
+        self.assertEqual(long.kilo_model, "bonsai/bonsai-long")
+        self.assertEqual(long.conversation_budget, 98304 - 8192 - cfg.KILO_PROMPT_TOKENS)
+
+    def test_every_profile_fits_kilos_prompt(self):
+        for p in cfg.PROFILES.values():
+            self.assertGreater(p.conversation_budget, 20_000, p.name)
+            self.assertLess(p.wired_gb, 13.8, f"{p.name} would cross the measured wired-memory cliff")
+
+    def test_defaults_exist(self):
+        self.assertIn(cfg.DEFAULT_PROFILE, cfg.PROFILES)
+        self.assertIn(cfg.DEFAULT_TASK_PROFILE, cfg.PROFILES)
+
+
+class SettingsTests(IsolatedTest):
+    def write(self, data):
+        p = cfg.Settings.path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(data))
+
+    def test_defaults_without_file(self):
+        s = cfg.Settings.load()
+        self.assertEqual(s.port, cfg.DEFAULT_PORT)
+        self.assertEqual(s.profile().name, cfg.DEFAULT_PROFILE)
+
+    def test_file_and_env_overrides(self):
+        self.write({"port": 2000, "default_profile": "fast", "profiles": {"lite": {"context": 65536},
+                                                                          "tiny": {"context": 32768}}})
+        os.environ["BONSAI_PORT"] = "3000"
+        s = cfg.Settings.load()
+        self.assertEqual(s.port, 3000)
+        self.assertEqual(s.profile().name, "fast")
+        self.assertEqual(s.profile("lite").context, 65536)
+        self.assertEqual(s.profile("lite").kv, "q4_0")  # untouched fields keep their defaults
+        self.assertEqual(s.profile("tiny").context, 32768)
+
+    def test_profile_lookup_accepts_model_ids(self):
+        s = cfg.Settings.load()
+        self.assertEqual(s.profile("bonsai-max").name, "max")
+        self.assertEqual(s.profile_for_model("bonsai/bonsai-long").name, "long")
+        with self.assertRaises(SystemExit):
+            s.profile("huge")
+
+    def test_save_keeps_unknown_keys(self):
+        self.write({"profiles": {"lite": {"context": 65536}}})
+        s = cfg.Settings.load()
+        s.model = "/models/x.gguf"
+        s.save()
+        raw = json.loads(cfg.Settings.path().read_text())
+        self.assertEqual(raw["model"], "/models/x.gguf")
+        self.assertEqual(raw["profiles"]["lite"]["context"], 65536)
+
+    def test_environment_overrides_are_not_saved(self):
+        os.environ["BONSAI_LLAMA_SERVER"] = "/tmp/experiment/llama-server"
+        os.environ["BONSAI_PORT"] = "4000"
+        try:
+            s = cfg.Settings.load()
+            self.assertEqual(s.llama_server, "/tmp/experiment/llama-server")
+            s.model = "/models/m.gguf"            # a real change made by setup
+            s.save()
+        finally:
+            del os.environ["BONSAI_LLAMA_SERVER"], os.environ["BONSAI_PORT"]
+        raw = json.loads(cfg.Settings.path().read_text())
+        self.assertEqual(raw["llama_server"], "")
+        self.assertEqual(raw["port"], cfg.DEFAULT_PORT)
+        self.assertEqual(raw["model"], "/models/m.gguf")
+
+    def test_find_model_ignores_partial_downloads(self):
+        target = cfg.default_model_path()
+        target.parent.mkdir(parents=True)
+        with open(target, "wb") as fh:
+            fh.truncate(1024)
+        self.assertIsNone(cfg.find_model(cfg.Settings.load()))
+        with open(target, "wb") as fh:
+            fh.truncate(cfg.MODEL_MIN_BYTES)  # sparse file, no real disk use
+        self.assertEqual(cfg.find_model(cfg.Settings.load()), target)
+
+    def test_lmstudio_runtime_prefers_newest(self):
+        base = self.home / ".lmstudio/extensions/backends"
+        for v in ("2.9.0", "2.83.0", "2.10.1"):
+            d = base / f"llama.cpp-mac-arm64-apple-metal-advsimd-{v}"
+            d.mkdir(parents=True)
+            exe = d / "llama-server"
+            exe.write_text("#!/bin/sh\n")
+            exe.chmod(0o755)
+        found = cfg.lmstudio_llama_servers()
+        self.assertTrue(str(found[0]).endswith("advsimd-2.83.0/llama-server"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,178 @@
+<pre>
+         ▄▄█████▄▄
+     ▄▄▄█████████████▄
+      ▀▀▀█▀▀██▀▀███▀▀   ▄▄▄
+            ▀█▄ ▄  ▄▄███████▄        <b>bonsai</b>
+  ▄▄████▄     ███▀  ▀▀▀▀▀▀           a 27B coding agent on a 16 GB Mac
+ ▀▀▀█████▀▄▄▄██▀
+             ██
+     ▄▄▄▄▄▄▄▄██▄▄▄▄▄▄▄
+      ▀▀███████████▀▀
+</pre>
+
+**bonsai** runs [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF),
+a 2-bit 27B model, entirely on an Apple Silicon Mac with 16 GB of memory. It uses
+the model with the [Kilo](https://kilo.ai) coding agent. Nothing leaves your machine.
+
+It takes care of the fiddly parts:
+
+- **Memory-safe profiles.** The model plus its context cache has to fit in ~13 GB
+  of GPU memory next to macOS. Each profile picks a context size and cache format
+  that fits, measured on a 16 GB M1 Pro.
+- **Models on demand.** A small proxy, [llama-swap](https://github.com/mostlygeek/llama-swap),
+  loads the profile your agent asks for and unloads it when idle.
+- **Long tasks that don't overflow.** A local model has a small context window and
+  forgets things when it fills up. `bonsai task` splits a big job into small tasks.
+  Each task runs in a fresh session, and the plan carries over in files.
+
+## Install
+
+You need an Apple Silicon Mac with 16 GB or more,
+[Homebrew](https://brew.sh) and about 8 GB of free disk space.
+
+```sh
+brew install uv node
+npm install -g @kilocode/cli
+uv tool install git+https://github.com/<user>/bonsai
+bonsai setup
+```
+
+`bonsai setup` installs llama.cpp and llama-swap with Homebrew if they are missing.
+It also downloads the 7.1 GB model and registers the model and agent with Kilo.
+It asks before installing anything and is safe to rerun.
+
+If you already have LM Studio, setup reuses its bundled `llama-server` and any
+model file it has downloaded.
+
+## Use it
+
+```sh
+cd ~/code/my-project
+bonsai code                       # open Kilo on the local model
+```
+
+The first request after loading takes a few minutes. The model reads Kilo's
+~15K-token instructions at about 60 tokens per second. After that, replies start
+within seconds and stream at 6-9 tokens per second.
+
+For anything bigger than a quick change, let it plan and work in small steps:
+
+```sh
+bonsai task "Add JSON Pointer (RFC 6901) get/set to parson.c with tests; make test must pass"
+```
+
+```
+  ── #03  T2  write the token decoder helper ───────────────────── small · ~8% ──
+    ∴ The decoder needs to handle ~0 and ~1 and reject any other escape.
+    ∴ … 4 more lines
+    ∴ I'll add it next to the other static helpers and run make.
+    → read  parson.c:1590-1660
+    ✎ edit  parson.c
+    $ bash  make  ✓
+    $ bash  bonsai checkpoint --task T2 --status done --command make --result ok  ✓
+    │ T2 done: decoder added at parson.c:1612, make passes.
+  ✓ T2 done  6m12s · 5 tools · peak ctx 31.2K/96K · 5.9 t/s  · next T3 · 3/11 done
+```
+
+The first session (T0) turns the goal into a plan of small tasks. Each later
+session does exactly one task. When the task is done, the runner ends the
+session, even if the agent wants to keep going, and starts the next task fresh.
+Stop with Ctrl-C at any time and resume with `bonsai task`. From any other
+terminal and any directory, `bonsai watch` follows the running task, and
+`bonsai watch --tui` shows it live in Kilo's interface.
+
+## Commands
+
+| command | what it does |
+|---|---|
+| `bonsai setup` | install the runtime and model, connect Kilo |
+| `bonsai code [dir]` | open Kilo on the local model (`-p fast` for another profile) |
+| `bonsai task "goal"` | plan a big job and work through it; `bonsai task` resumes |
+| `bonsai watch [--tui]` | follow the running task, from any directory |
+| `bonsai status` | server, loaded model, memory, task progress |
+| `bonsai start [profile]` / `stop` | start the server (optionally preload a profile) / free the memory |
+| `bonsai profiles` | profiles with memory and speed |
+| `bonsai bench [profile…]` | measure speed and memory on your Mac |
+| `bonsai autostart on\|off` | start the server at login |
+| `bonsai clean` | delete the Kilo sessions a task run created |
+| `bonsai eval …` | repeatable agent runs: `list`, `new`, `check`, `run`, `report`, `analyze`, see [evals/](evals/README.md) |
+
+Every command has `--help`.
+
+## Profiles
+
+| profile | context | KV cache | memory (wired) | use |
+|---|---:|---|---:|---|
+| `fast` | 48K | f16 | ~13.3 GB | fastest; close browsers and other big apps |
+| `lite` | 48K | q4_0 | ~10.6 GB | default for `bonsai code`; leaves room for a browser |
+| `long` | 96K | q4_0 | ~11.6 GB | default for `bonsai task` |
+| `max` | 128K | q4_0 | ~12.2 GB | the largest window; unattended runs |
+
+Only one profile is loaded at a time. Asking for another one swaps it in, which
+takes about 6 seconds. During a long unattended run, `bonsai start --only long`
+stops other requests from swapping the model out. In Kilo the profiles appear as
+`bonsai/bonsai-fast`, `bonsai/bonsai-lite` and so on, so you can pick one
+there too.
+
+You can change defaults and profiles in `~/.config/bonsai/config.json`:
+
+```json
+{
+  "default_profile": "fast",
+  "task_profile": "max",
+  "idle_unload_minutes": 30,
+  "profiles": { "lite": { "context": 65536 } }
+}
+```
+
+The measurements behind the profiles, and why other settings lost, are in
+[docs/measurements.md](docs/measurements.md).
+
+## How it works
+
+```
+ Kilo (TUI or `kilo run`) ──► 127.0.0.1:1235  llama-swap ──► llama-server  (one profile at a time)
+        ▲                                                       model: ~/.local/share/bonsai/models
+        │ fresh session per task, `--format json` events
+ bonsai task ──► reads/normalises .bonsai/state.json, PLAN.md, JOURNAL.jsonl
+                 ends sessions that run past their task, detects stalls and failures
+```
+
+- `bonsai start` generates the llama-swap config from the profile table, so
+  nothing has to be kept in sync by hand.
+- `bonsai setup` adds a `bonsai` provider to `~/.config/kilo/config.json`, which
+  Kilo merges with your own `kilo.json(c)`. Your file is never touched. Setup
+  also adds the `bonsai-task` agent and the `/bonsai-next` command.
+- Task sessions run through Kilo's own daemon (`kilo daemon`), so any Kilo TUI
+  attached to it sees them live.
+- A task plan lives in the project's `.bonsai/` folder. Logs and the lock are
+  git-ignored there. The agent records progress with `bonsai checkpoint`.
+
+## Troubleshooting
+
+- **The first answer takes minutes.** That is the cold prefill of Kilo's prompt
+  (~60 tok/s). Later turns reuse the cache.
+- **`loading bonsai-… failed`.** Usually not enough free memory. Close browsers
+  and other large apps, or use a smaller profile. The server log is in
+  `~/Library/Logs/bonsai/server.log`.
+- **The Mac stalls.** The model's memory can't be swapped out. See
+  [memory and swap](docs/measurements.md#memory-swap-and-the-crash).
+  Check with `bonsai status` and switch to `lite`.
+- **`model not found` in Kilo.** The server is not running: `bonsai start`.
+- **A task run stopped.** The last lines say why: blocked, two failed sessions,
+  no progress, or a limit. `.bonsai/PLAN.md` and `JOURNAL.jsonl` show where it
+  is. `bonsai task` resumes it.
+
+## Development
+
+```sh
+python3 -m unittest discover -s tests      # stdlib only, no network or model needed
+```
+
+The tests drive the task loop with a fake `kilo` (`tests/fake_kilo.py`) and use
+real event streams captured from Kilo (`tests/fixtures/`).
+
+## License
+
+MIT. The bundled `chat_template.jinja` comes from the model repository, with
+one change: it maps `high` reasoning effort to `xhigh`.

@@ -1,0 +1,14 @@
+{
+  "description": "RFC 6901 JSON Pointer get/set for the parson C library",
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "prompt": "PROMPT.md",
+  "profile": "long",
+  "allowed_files": ["parson.c", "parson.h", "tests.c"],
+  "max_iter": 40,
+  "max_minutes": 600,
+  "checks": [
+    {"name": "make test", "run": "make test >/dev/null && ./test", "timeout": 300},
+    {"name": "hidden pointer tests", "run": "sh \"$TASK_DIR/check/run.sh\"", "timeout": 120}
+  ]
+}

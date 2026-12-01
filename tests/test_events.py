@@ -1,0 +1,92 @@
+import unittest
+
+from helpers import FIXTURES
+
+from bonsai import events
+
+
+class EventTests(unittest.TestCase):
+    def test_parse_ignores_noise(self):
+        self.assertIsNone(events.parse("INFO starting"))
+        self.assertIsNone(events.parse("{not json"))
+        self.assertEqual(events.parse('{"type":"text"}')["type"], "text")
+
+    def test_stats_from_a_real_run(self):
+        evs, st = events.read_log(FIXTURES / "kilo-run.jsonl")
+        self.assertEqual(len(evs), 6)
+        self.assertTrue(st.session_id.startswith("ses_"))
+        self.assertEqual(st.steps, 2)
+        self.assertEqual(st.tools, 1)
+        self.assertEqual(st.tool_errors, 0)
+        self.assertEqual(st.context, 15242)
+        self.assertEqual(st.output_tokens, 84)
+        self.assertGreater(st.tok_per_s, 0)
+        self.assertEqual(st.last_text, "All done, wrote out.txt.")
+
+    def test_compaction_is_detected(self):
+        evs, st = events.read_log(FIXTURES / "kilo-compaction.jsonl")
+        self.assertEqual(st.compactions, 1)
+        lines = [l for ev in evs for l in events.render(ev, "/work/proj")]
+        self.assertTrue(any("context compacted" in l for l in lines))
+        self.assertFalse(any("Continue if you have next steps" in l for l in lines))
+
+    def test_error_event(self):
+        evs, st = events.read_log(FIXTURES / "kilo-error.jsonl")
+        self.assertEqual(st.errors, ["upstream command exited prematurely"])
+        self.assertIn("upstream command exited prematurely", events.render(evs[0])[0])
+
+    def test_render_tools(self):
+        def tool(name, inp, meta=None, status="completed"):
+            return {"type": "tool_use", "part": {"tool": name, "state": {
+                "status": status, "input": inp, "metadata": meta or {}, "error": "boom"}}}
+        root = "/work/proj"
+        read = events.render(tool("read", {"filePath": "/work/proj/src/a.c", "offset": 100, "limit": 50}), root)[0]
+        self.assertIn("src/a.c:100-149", read)
+        bash = events.render(tool("bash", {"command": "make test\necho hi"}, {"exit": 2}), root)[0]
+        self.assertIn("make test", bash)
+        self.assertIn("exit 2", bash)
+        grep = events.render(tool("grep", {"pattern": "foo", "path": root}, {"matches": 1}), root)[0]
+        self.assertIn('"foo" in .', grep)
+        self.assertIn("1 match", grep)
+        err = events.render(tool("edit", {"filePath": "/work/proj/a.c"}, status="error"), root)[0]
+        self.assertIn("boom", err)
+
+    def test_stats_counts_failed_commands_and_edits(self):
+        st = events.Stats()
+        st.add({"type": "tool_use", "part": {"tool": "bash", "state": {"status": "completed",
+                                                                        "metadata": {"exit": 1}}}})
+        st.add({"type": "tool_use", "part": {"tool": "edit", "state": {"status": "completed",
+                                                                        "input": {"filePath": "x.c"}}}})
+        self.assertEqual(st.tool_errors, 1)
+        self.assertEqual(st.files_edited, {"x.c"})
+
+    def test_text_is_truncated_unless_verbose(self):
+        ev = {"type": "text", "part": {"type": "text", "text": "\n".join(f"line {i}" for i in range(10))}}
+        short = events.render(ev)
+        self.assertEqual(len(short), 5)  # first two, "… 6 more lines", last two
+        self.assertIn("line 0", short[0])
+        self.assertIn("6 more lines", short[2])
+        self.assertIn("line 9", short[4])
+        self.assertEqual(len(events.render(ev, verbose=True)), 10)
+
+    def test_thinking_shows_first_and_last_two_lines(self):
+        evs, _ = events.read_log(FIXTURES / "kilo-thinking.jsonl")
+        lines = [l for ev in evs if ev["type"] == "reasoning" for l in events.render(ev)]
+        self.assertIn("First I look at the plan.", lines[0])
+        self.assertIn("2 more lines", lines[2])
+        self.assertIn("Decision: run make test.", lines[4])
+        self.assertTrue(lines[5].endswith("Tests pass."))  # short thoughts are shown whole
+
+    def test_failed_command_shows_last_output_line(self):
+        ev = {"type": "tool_use", "part": {"tool": "bash", "state": {
+            "status": "completed", "input": {"command": "make test"},
+            "output": "cc -o test\nmake: *** [test] Error 1\n", "metadata": {"exit": 2}}}}
+        self.assertIn("make: *** [test] Error 1", events.render(ev)[0])
+
+    def test_live_detail(self):
+        st = events.Stats(steps=3, context=24576, tok_per_s=5.8)
+        self.assertEqual(events.live_detail(st, 98304), "step 4 · ctx 24.6K/96K (25%) · 5.8 t/s")
+
+
+if __name__ == "__main__":
+    unittest.main()

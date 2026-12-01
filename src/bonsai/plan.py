@@ -1,0 +1,374 @@
+"""The durable plan in <project>/.bonsai/.
+
+state.json is the source of truth. The agent edits it (mostly through
+`bonsai checkpoint`); the runner only reads it, picks the next task itself,
+and normalises `status`/`next_task_id` between sessions so a forgetful agent
+cannot stall the loop or mislabel the next session.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+TARGET_PCT = 10   # target share of the conversation budget per task
+MAX_PCT = 20      # hard ceiling: the runner warns above this
+CHECKPOINT_TOOL_CALLS = 25
+
+STATUSES = ("pending", "in_progress", "done", "blocked")
+
+
+class PlanError(RuntimeError):
+    pass
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _split(value: str) -> list[str]:
+    return [x.strip() for x in re.split(r"[;,]", value or "") if x.strip()]
+
+
+def write_json_atomic(path: Path, data) -> None:
+    fd, tmp = tempfile.mkstemp(prefix=".tmp.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+T0 = {
+    "id": "T0",
+    "title": "Break the goal into small tasks",
+    "status": "pending",
+    "effort": "small",
+    "estimate_pct": 5,
+    "estimate": "planning only; no source edits",
+    "files": [],
+    "read_files": [],
+    "read_ranges": [],
+    "verify": "true",
+    "progress": None,
+}
+
+PLAN_TEMPLATE = """# Plan
+
+Goal:
+{goal}
+
+Status: pending
+Next: T0 - Break the goal into small tasks
+
+## Acceptance criteria
+- (T0: derive these from the goal)
+
+## Tasks
+- [ ] T0 - Break the goal into small tasks (planning only)
+
+## Policy
+- One task per session. Target <= {target}% of the context window per task, never more than {ceiling}%.
+- Most features need 8-20 tasks; split anything that touches more than one function or test group.
+- Checkpoint with `bonsai checkpoint` after each unit of work and before stopping.
+
+## Handoff
+- Read ranges: (none)
+- Last evidence: (none)
+- Open questions: (none)
+"""
+
+
+@dataclass
+class Task:
+    id: str
+    title: str
+    status: str
+    effort: str
+    estimate_pct: int | None
+    read_files: list
+    raw: dict
+
+
+class Plan:
+    def __init__(self, project: Path):
+        self.project = Path(project).resolve()
+        self.dir = self.project / ".bonsai"
+        self.state_path = self.dir / "state.json"
+        self.plan_path = self.dir / "PLAN.md"
+        self.journal_path = self.dir / "JOURNAL.jsonl"
+        self.logs = self.dir / "logs"
+        self.lock_path = self.dir / "lock"
+
+    # ------------------------------------------------------------ lifecycle
+    def exists(self) -> bool:
+        return self.state_path.exists()
+
+    def create(self, goal: str) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        state = {
+            "goal": goal,
+            "status": "pending",
+            "next_task_id": "T0",
+            "created": now(),
+            "policy": {"target_pct": TARGET_PCT, "max_pct": MAX_PCT,
+                       "checkpoint_tool_calls": CHECKPOINT_TOOL_CALLS},
+            "tasks": [dict(T0)],
+            "last_result": None,
+        }
+        write_json_atomic(self.state_path, state)
+        self.plan_path.write_text(PLAN_TEMPLATE.format(goal=goal.strip(), target=TARGET_PCT, ceiling=MAX_PCT))
+        self.journal_path.write_text("")
+        self.ensure_gitignore()
+
+    def ensure_gitignore(self) -> None:
+        """Keep logs and the lock out of the project's git history."""
+        self.dir.mkdir(parents=True, exist_ok=True)
+        gi = self.dir / ".gitignore"
+        if not gi.exists():
+            gi.write_text("logs/\nlock\narchive/\n")
+
+    def archive(self) -> Path:
+        """Move the current plan aside (for `bonsai task --restart`)."""
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest = self.dir / "archive" / stamp
+        dest.mkdir(parents=True, exist_ok=True)
+        for p in (self.state_path, self.plan_path, self.journal_path, self.logs):
+            if p.exists():
+                p.rename(dest / p.name)
+        return dest
+
+    # ------------------------------------------------------------ reading
+    def load(self) -> dict:
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise PlanError(f"no plan in {self.dir}") from None
+        except ValueError as exc:
+            raise PlanError(f"{self.state_path} is not valid JSON: {exc}") from None
+        if not isinstance(data, dict) or not isinstance(data.get("tasks", []), list):
+            raise PlanError(f"{self.state_path} has an unexpected shape")
+        return data
+
+    @staticmethod
+    def tasks(state: dict) -> list[Task]:
+        out = []
+        for raw in state.get("tasks") or []:
+            if not isinstance(raw, dict):
+                continue
+            est = raw.get("estimate_pct")
+            out.append(Task(
+                id=str(raw.get("id", "?")),
+                title=" ".join(str(raw.get("title") or "").split()),
+                status=str(raw.get("status") or "pending"),
+                effort=str(raw.get("effort") or ""),
+                estimate_pct=int(est) if isinstance(est, (int, float)) else None,
+                read_files=list(raw.get("read_files") or []),
+                raw=raw,
+            ))
+        return out
+
+    @classmethod
+    def next_task(cls, state: dict) -> Task | None:
+        """The task the next session works on: in_progress first, then the first pending."""
+        tasks = cls.tasks(state)
+        for t in tasks:
+            if t.status == "in_progress":
+                return t
+        for t in tasks:
+            if t.status == "pending":
+                return t
+        return None
+
+    @classmethod
+    def overall_status(cls, state: dict) -> str:
+        tasks = cls.tasks(state)
+        if state.get("status") == "blocked" or any(t.status == "blocked" for t in tasks):
+            return "blocked"
+        if tasks and all(t.status == "done" for t in tasks):
+            return "done"
+        if any(t.status in ("done", "in_progress") for t in tasks):
+            return "in_progress"
+        return "pending"
+
+    @classmethod
+    def counts(cls, state: dict) -> tuple[int, int]:
+        tasks = cls.tasks(state)
+        return sum(t.status == "done" for t in tasks), len(tasks)
+
+    def normalize(self) -> dict:
+        """Fix `status` and `next_task_id` from the task list. Returns the state."""
+        state = self.load()
+        nxt = self.next_task(state)
+        want_status = self.overall_status(state)
+        want_next = nxt.id if nxt else None
+        if state.get("status") != want_status or state.get("next_task_id") != want_next:
+            state["status"] = want_status
+            state["next_task_id"] = want_next
+            write_json_atomic(self.state_path, state)
+        return state
+
+    def fingerprint(self) -> str:
+        """Changes whenever the plan, journal or working tree changes (stall detection)."""
+        h = hashlib.sha256()
+        for p in (self.state_path, self.plan_path, self.journal_path):
+            try:
+                h.update(p.read_bytes())
+            except OSError:
+                pass
+        try:
+            out = subprocess.run(["git", "-C", str(self.project), "status", "--porcelain"],
+                                 capture_output=True, timeout=30).stdout
+            h.update(out)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return h.hexdigest()
+
+    def journal_tail(self, n: int = 5) -> list[dict]:
+        try:
+            lines = self.journal_path.read_text(encoding="utf-8").splitlines()[-n:]
+        except OSError:
+            return []
+        out = []
+        for line in lines:
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+        return out
+
+    # ------------------------------------------------------------ checkpoint
+    def checkpoint(self, task_id: str = "", next_action: str = "", done: str = "", remaining: str = "",
+                   files: str = "", command: str = "", result: str = "", read_ranges: str = "",
+                   status: str = "in_progress") -> str:
+        """Record progress for a task (used by the agent via `bonsai checkpoint`)."""
+        if status not in STATUSES:
+            raise PlanError(f"status must be one of {', '.join(STATUSES)}")
+        state = self.load()
+        tasks = state.get("tasks") or []
+        if not task_id:
+            nxt = self.next_task(state)
+            task_id = nxt.id if nxt else ""
+        task = next((t for t in tasks if isinstance(t, dict) and str(t.get("id")) == task_id), None)
+        if task is None:
+            raise PlanError(f"task {task_id or '?'} not found in {self.state_path}")
+        if status == "in_progress" and not (next_action or task.get("next_action")):
+            raise PlanError("--next is required while a task is in progress")
+
+        event = {
+            "event": {"done": "task_done", "blocked": "task_blocked"}.get(status, "progress"),
+            "task_id": task_id,
+            "status": status,
+            "time": now(),
+            "next_action": next_action or "",
+            "done": _split(done),
+            "remaining": _split(remaining),
+            "files_changed": _split(files),
+            "last_command": command,
+            "result": result,
+            "read_ranges": _split(read_ranges),
+        }
+        self.dir.mkdir(parents=True, exist_ok=True)
+        with open(self.journal_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+        task["status"] = status
+        if status == "done":
+            task["progress"] = None
+            task.pop("next_action", None)
+            if command or result:
+                task["evidence"] = {"command": command, "result": result, "time": event["time"]}
+        else:
+            task["progress"] = {k: event[k] for k in ("time", "done", "remaining", "files_changed",
+                                                     "last_command", "result", "next_action",
+                                                     "read_ranges")}
+            if next_action:
+                task["next_action"] = next_action
+        if event["read_ranges"]:
+            task["read_ranges"] = event["read_ranges"]
+        if result:
+            state["last_result"] = result
+        if status == "blocked":
+            state["status"] = "blocked"
+        nxt = self.next_task(state)
+        state["next_task_id"] = nxt.id if nxt else None
+        if status != "blocked":
+            state["status"] = self.overall_status(state)
+        write_json_atomic(self.state_path, state)
+        self._update_plan_md(state)
+
+        if status == "done":
+            following = f" The supervisor starts {nxt.id} in a fresh session." if nxt else " The plan is complete."
+            return (f"{task_id} is done.{following} STOP NOW: do not start another task; end your turn "
+                    "with the task id, evidence and files changed.")
+        if status == "blocked":
+            return f"{task_id} is blocked: {result or next_action}. STOP NOW and end your turn."
+        return f"checkpoint {task_id}: {next_action or task.get('next_action')}"
+
+    def _update_plan_md(self, state: dict) -> None:
+        """Keep the `Status:` / `Next:` lines and task checkboxes in PLAN.md current."""
+        try:
+            text = self.plan_path.read_text(encoding="utf-8")
+        except OSError:
+            return
+        nxt = self.next_task(state)
+        nxt_line = f"Next: {nxt.id} - {nxt.title}" if nxt else "Next: (none)"
+        text = re.sub(r"(?m)^Status:.*$", f"Status: {state.get('status')}", text, count=1)
+        text = re.sub(r"(?m)^Next:.*$", nxt_line, text, count=1)
+        for t in self.tasks(state):
+            box = "x" if t.status == "done" else ("!" if t.status == "blocked" else " ")
+            text = re.sub(rf"(?m)^(\s*- )\[[ xX!~]\]( {re.escape(t.id)}\b)", rf"\g<1>[{box}]\g<2>", text)
+        self.plan_path.write_text(text, encoding="utf-8")
+
+    # ------------------------------------------------------------ lock
+    def lock_owner(self) -> int | None:
+        """PID of a live runner holding the lock, else None (stale locks are ignored)."""
+        p = self.lock_path
+        try:
+            if p.is_dir():  # lock directory from bonsai 1.x
+                pid = int((p / "pid").read_text().strip() or 0)
+            else:
+                pid = int(p.read_text().strip() or 0)
+        except (OSError, ValueError):
+            return None
+        try:
+            os.kill(pid, 0)
+            return pid
+        except ProcessLookupError:
+            return None
+        except PermissionError:
+            return pid
+
+    def acquire_lock(self) -> None:
+        owner = self.lock_owner()
+        if owner and owner != os.getpid():
+            raise PlanError(f"a task runner is already working on this project (pid {owner})")
+        self.release_lock(force=True)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(str(os.getpid()))
+
+    def release_lock(self, force: bool = False) -> None:
+        p = self.lock_path
+        if not (p.exists() or p.is_dir()):
+            return
+        if not force and self.lock_owner() not in (None, os.getpid()):
+            return
+        if p.is_dir():
+            import shutil
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            try:
+                p.unlink()
+            except FileNotFoundError:
+                pass
