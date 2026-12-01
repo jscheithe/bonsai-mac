@@ -31,6 +31,9 @@ bonsai eval run parson-json-pointer --mode single  # one long Kilo session
 bonsai eval run parson-json-pointer -p max         # another profile
 ```
 
+Runs require Kilo's sandbox (`bonsai setup` turns it on), because the agent
+works without asking for approval. See [Security](../README.md#security).
+
 A run clones the task's repository at the pinned commit into `runs/<id>/repo/`
 and removes the remote. In multi-session mode the agent's work is committed
 after every session, so `repo/` has a readable history.
@@ -114,7 +117,11 @@ the `repo/` of an earlier run.
 ```
 
 Checks run in the working copy with `$TASK_DIR` set to the task directory and
-pass when they exit 0. `repo` can also be a local path, relative to the task
+pass when they exit 0. They run inside a sandbox, because they build and run code
+the agent wrote: no network, no access to your home folder except the working
+copy and the task directory, and writes only to the working copy and a temp
+folder. bonsai tests the sandbox before use and refuses to run checks if it
+doesn't hold. `--unsafe-no-sandbox` overrides that; use it only in a VM. `repo` can also be a local path, relative to the task
 directory.
 
 ## Tasks

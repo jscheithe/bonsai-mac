@@ -194,6 +194,37 @@ def require_kilo_setup() -> Path:
     return k
 
 
+def require_sandbox(k: Path, project: Path, unsafe: bool = False) -> bool:
+    """Auto-approved runs need Kilo's sandbox (no writes outside the project, no network).
+
+    Returns True if it is safe to continue. With `unsafe`, problems are only warned about.
+    """
+    sb = kilo.sandbox_config(k, project)
+    problems = []
+    if sb is None:
+        problems.append("could not read Kilo's configuration (`kilo debug config`)")
+    elif sb.get("enabled") is not True:
+        problems.append("Kilo's sandbox is off")
+    elif sb.get("network", "deny") != "deny":
+        problems.append("Kilo's sandbox allows network access (sandbox.network is not \"deny\")")
+    if not problems:
+        extra = sb.get("writable_paths") or []
+        ui.ok("Kilo sandbox on: no network, writes only inside the project"
+              + (f" and {', '.join(map(str, extra))}" if extra else ""))
+        return True
+    if unsafe:
+        for p in problems:
+            ui.warn(f"{p}; running anyway (--unsafe-no-sandbox)")
+        return True
+    for p in problems:
+        ui.fail(p)
+    ui.hint("bonsai task approves every action of the agent automatically. Without the sandbox that")
+    ui.hint("means full access to your files and the internet, steered by whatever text the model reads.")
+    ui.hint("turn it on:  bonsai setup   (or \"sandbox\": {\"enabled\": true} in your Kilo config)")
+    ui.hint("--unsafe-no-sandbox skips this check; only use it in a VM or a throwaway user account")
+    return False
+
+
 def keep_awake() -> subprocess.Popen | None:
     """Prevent idle sleep while this process runs (macOS)."""
     if not cfg.is_mac():
@@ -264,6 +295,7 @@ class TaskOptions:
     verbose: bool = False
     keep_failed: bool = False
     use_daemon: bool = True
+    unsafe_no_sandbox: bool = False
 
 
 def session_message(task: Task) -> str:
@@ -361,7 +393,8 @@ def plan_quality_notes(state: dict) -> list[str]:
     tasks = [t for t in Plan.tasks(state) if t.id != "T0"]
     notes = []
     if 0 < len(tasks) < 6:
-        notes.append(f"T0 produced only {len(tasks)} tasks; big tasks tend to overflow the context. "
+        notes.append(f"T0 produced only {len(tasks)} task{'s' if len(tasks) != 1 else ''}; "
+                     "big tasks tend to overflow the context. "
                      "If the goal is more than a small change, consider `bonsai task --restart` "
                      "with a more detailed goal.")
     big = [t.id for t in tasks if t.effort in ("medium", "large")
@@ -467,6 +500,9 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
         return 1
 
     k = require_kilo_setup()
+    check_dir = plan.project if plan.project.exists() else Path.cwd()
+    if not require_sandbox(k, check_dir, opts.unsafe_no_sandbox):
+        return 1
     profile = settings.profile(opts.profile or settings.task_profile)
     if profile.context < 90_000:
         ui.warn(f"{profile.name} has a {profile.context // 1024}K window; long tasks work best with "
@@ -494,7 +530,12 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     if opts.use_daemon:
         with ui.Spinner("connecting to the Kilo daemon") as sp:
             daemon = kilo.ensure_daemon(k)
-            if daemon:
+            if daemon and daemon.stale:
+                sp.failed("the Kilo daemon started before your Kilo config last changed and may not "
+                          "enforce the current sandbox settings; using standalone sessions")
+                ui.hint("to watch in Kilo's TUI again, restart it when nothing uses it: kilo daemon restart")
+                daemon = None
+            elif daemon:
                 sp.update(text=f"Kilo daemon {daemon.url}")
             else:
                 sp.failed("Kilo daemon unavailable; running sessions standalone "

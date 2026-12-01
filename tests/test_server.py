@@ -77,3 +77,17 @@ class LaunchAgentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SecretScanTests(unittest.TestCase):
+    def test_patterns(self):
+        from bonsai.secrets import scan_text
+        text = "\n".join([
+            "nothing here",
+            "-----BEGIN RSA " + "PRIVATE KEY-----",
+            "aws AKIA" + "ABCDEFGHIJKLMNOP",
+            "token gh" + "p_" + "a" * 36,
+            "the word sk-learn is fine",
+        ])
+        kinds = {kind for _, kind in scan_text(text)}
+        self.assertEqual(kinds, {"private key", "AWS access key", "GitHub token"})

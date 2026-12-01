@@ -10,6 +10,14 @@
       ▀▀███████████▀▀
 </pre>
 
+> [!WARNING]
+> **AI-generated, vibe-coded project.** Almost all code and documentation here was
+> written by AI coding agents (including Claude), steered by a human who tested the
+> behaviour but did not review every line. There are automated tests and a security
+> design (below), but no independent review or audit. It gives an AI agent
+> automatic control over files on your computer. Read [Security](#security) before
+> you run long tasks, and use it at your own risk.
+
 **bonsai** runs [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF),
 a 2-bit 27B model, entirely on an Apple Silicon Mac with 16 GB of memory. It uses
 the model with the [Kilo](https://kilo.ai) coding agent. Nothing leaves your machine.
@@ -38,8 +46,9 @@ bonsai setup
 ```
 
 `bonsai setup` installs llama.cpp and llama-swap with Homebrew if they are missing.
-It also downloads the 7.1 GB model and registers the model and agent with Kilo.
-It asks before installing anything and is safe to rerun.
+It also downloads the 7.1 GB model (and checks its SHA-256), registers the model
+and agent with Kilo, and turns on Kilo's sandbox (see [Security](#security)).
+It asks before installing or changing anything and is safe to rerun.
 
 If you already have LM Studio, setup reuses its bundled `llama-server` and any
 model file it has downloaded.
@@ -147,6 +156,40 @@ The measurements behind the profiles, and why other settings lost, are in
   attached to it sees them live.
 - A task plan lives in the project's `.bonsai/` folder. Logs and the lock are
   git-ignored there. The agent records progress with `bonsai checkpoint`.
+
+## Security
+
+`bonsai task` and `bonsai eval run` let the agent act **without asking**: every
+file edit and shell command it chooses runs automatically. The model can be
+steered by anything it reads, such as code comments, READMEs or test output
+("prompt injection"). Treat it like running a stranger's script in your project.
+What bonsai does about that:
+
+| risk | protection | what remains |
+|---|---|---|
+| The agent changes or deletes files outside the project | bonsai refuses to auto-approve unless **Kilo's sandbox** is on. `bonsai setup` turns it on. Shell commands and file tools can then write only inside the project (plus Kilo's own state folder and any `sandbox.writable_paths` you add). | Everything inside the project can be changed. Use git and review the diff. |
+| The agent sends data to the internet | Kilo's sandbox blocks network access from commands and tools (`sandbox.network: "deny"`; bonsai refuses `"allow"`). | The model itself runs on your Mac, so nothing leaves through it. |
+| The agent reads your secrets (`~/.ssh`, tokens, browser data) | **Not prevented.** Kilo's sandbox restricts writes and network, not reads. | The agent can copy what it reads into project files, logs and commits. Review changes before you push them. For untrusted repositories, use a separate macOS user account (see below). |
+| Eval checks run code the agent wrote | Checks run in a separate sandbox (Seatbelt on macOS, bubblewrap on Linux): no network, no access to your home folder, writes only to the run and temp folders. bonsai tests that sandbox before every use and refuses to run checks if it doesn't hold. | |
+| Eval results get published with secrets in them | Run artifacts are scanned for common key and token formats. Hits are flagged in `report.md`, and `eval analyze --model` refuses to send such a run anywhere. | The scanner only knows common formats. Read what you publish. |
+| Other programs use the model server | It only listens on `127.0.0.1`. | It has no password, so any program on your Mac (and, in theory, a malicious web page through DNS rebinding) can use the model and read its request log. Run `bonsai stop` when you don't need it. |
+| Tampered downloads | The model download is checked against the SHA-256 that Hugging Face publishes. llama.cpp and llama-swap come from Homebrew, Kilo from npm. | llama-swap comes from its author's own Homebrew tap, not homebrew-core. |
+| Eval tasks from other people | — | A task's checks are shell commands. Only run tasks you trust. |
+
+`--unsafe-no-sandbox` turns these guards off. Only use it inside a virtual
+machine or a throwaway user account.
+
+**Stronger isolation.** The model needs the Mac's GPU, so it can't run inside a
+container or VM. A VM for just the agent would also compete with the model for
+the same 16 GB. The cheap option is a **separate standard macOS user account**
+for running agents on code you don't trust. Your own files (`~/.ssh`,
+`~/Documents`, browser data) are then off limits to it by normal file
+permissions, at no memory cost.
+
+Kilo's sandbox was tested with bonsai on Linux (bubblewrap): writes outside the
+project and network access were blocked, for both `kilo run` and the daemon.
+On macOS Kilo uses Seatbelt. See Kilo's
+[sandboxing docs](https://kilo.ai/docs/getting-started/settings/sandboxing).
 
 ## Troubleshooting
 

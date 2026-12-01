@@ -92,20 +92,36 @@ def brew_install(tool: str, assume_yes: bool) -> bool:
 # --------------------------------------------------------------------------
 # Model download with a progress line
 
-def remote_size(url: str) -> int:
+def remote_info(url: str) -> tuple[int, str]:
+    """(size, sha256) of a Hugging Face LFS file from its response headers."""
     try:
         out = subprocess.run(["curl", "-sIL", "--max-time", "30", url], capture_output=True, text=True,
                              timeout=40).stdout
     except (OSError, subprocess.SubprocessError):
-        return 0
+        return 0, ""
     sizes = re.findall(r"(?im)^(?:content-length|x-linked-size):\s*(\d+)", out)
-    return max((int(s) for s in sizes), default=0)
+    sha = re.search(r'(?im)^x-linked-etag:\s*"?([0-9a-f]{64})"?', out)
+    return max((int(s) for s in sizes), default=0), (sha.group(1) if sha else "")
+
+
+def sha256_file(path: Path, label: str) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    total = path.stat().st_size
+    done = 0
+    with ui.Spinner(label) as sp, open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(8 * 2**20), b""):
+            h.update(chunk)
+            done += len(chunk)
+            sp.update(detail=f"{ui.progress_bar(done / total)} {ui.gib(done)} / {ui.gib(total)}")
+        sp.update(detail="")
+    return h.hexdigest()
 
 
 def download(url: str, dest: Path) -> bool:
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
-    total = remote_size(url)
+    total, expected_sha = remote_info(url)
     cmd = ["curl", "-fL", "--retry", "5", "--retry-delay", "3", "-C", "-", "-sS", "-o", str(part), url]
     sp = ui.Spinner(f"downloading {dest.name}").begin()
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -138,12 +154,49 @@ def download(url: str, dest: Path) -> bool:
     if size < cfg.MODEL_MIN_BYTES or (total and size != total):
         sp.failed(f"download incomplete ({ui.gib(size)}); rerun `bonsai setup` to resume")
         return False
-    part.rename(dest)
     sp.done(f"downloaded {dest.name} ({ui.gib(size)})")
+    if expected_sha:
+        actual = sha256_file(part, "verifying the checksum")
+        if actual != expected_sha:
+            part.unlink()
+            ui.fail(f"checksum mismatch (expected {expected_sha[:12]}…, got {actual[:12]}…); "
+                    "the download was deleted, rerun `bonsai setup`")
+            return False
+        ui.ok(f"SHA-256 matches Hugging Face ({expected_sha[:12]}…)")
+    else:
+        ui.warn("Hugging Face did not report a checksum; the file was only checked by size")
+    part.rename(dest)
     return True
 
 
 # --------------------------------------------------------------------------
+
+def ensure_sandbox(kilo_bin: Path, assume_yes: bool) -> bool:
+    """Make sure Kilo's sandbox is on (bonsai task auto-approves agent actions). True if changed."""
+    sb = kilo.sandbox_config(kilo_bin, Path.home())
+    if sb is None:
+        ui.warn("could not read Kilo's sandbox settings (`kilo debug config`)")
+        return False
+    if sb.get("enabled") is True and sb.get("network", "deny") == "deny":
+        extra = sb.get("writable_paths") or []
+        ui.ok("Kilo sandbox on: no network, writes only inside the project"
+              + (f" and {', '.join(map(str, extra))}" if extra else ""))
+        return False
+    ui.warn("Kilo's sandbox is off (or allows network). `bonsai task` approves every agent action "
+            "automatically and refuses to run without it.")
+    if not ui.confirm("Turn on Kilo's sandbox (no network, writes only inside the project) for all Kilo "
+                      "sessions?", default=True, assume_yes=assume_yes):
+        ui.hint('to do it yourself: "sandbox": {"enabled": true, "network": "deny"} in your Kilo config')
+        return False
+    path = kilo.enable_sandbox()
+    sb = kilo.sandbox_config(kilo_bin, Path.home()) or {}
+    if sb.get("enabled") is True and sb.get("network", "deny") == "deny":
+        ui.ok(f"Kilo sandbox on {ui.muted('(' + ui.home_path(path) + ')')}")
+        return True
+    ui.fail("your own Kilo config overrides it; set \"sandbox\": {\"enabled\": true, \"network\": \"deny\"} "
+            f"in {ui.home_path(cfg.kilo_config_dir())}/kilo.jsonc")
+    return True
+
 
 def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = False) -> int:
     settings = Settings.load()
@@ -240,6 +293,8 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
         files = kilo.install_agent_files(settings)
         ui.ok(f"Kilo agent `{cfg.KILO_AGENT}` and command `/bonsai-next` "
               f"{ui.muted(ui.home_path(cfg.kilo_config_dir()))}")
+        if kilo_bin:
+            changed = ensure_sandbox(kilo_bin, assume_yes) or changed
         if kilo_bin and (changed or any(c for _, c in files)) and kilo.restart_daemon_if_running(kilo_bin):
             ui.ok("restarted the Kilo daemon so it picks up the new config")
     except kilo.KiloError as exc:

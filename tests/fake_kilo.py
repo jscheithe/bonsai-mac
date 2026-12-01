@@ -25,6 +25,10 @@ if log:
 if args[:1] == ["--version"]:
     print("7.8.40")
     sys.exit(0)
+if args[:2] == ["debug", "config"]:
+    # $FAKE_KILO_SANDBOX: JSON for the resolved `sandbox` block (default: on)
+    print(json.dumps({"sandbox": json.loads(os.environ.get("FAKE_KILO_SANDBOX", '{"enabled": true}'))}))
+    sys.exit(0)
 if args[:1] == ["daemon"]:
     sys.exit(1)  # no daemon: the runner must fall back to standalone sessions
 if args[:2] == ["session", "delete"]:

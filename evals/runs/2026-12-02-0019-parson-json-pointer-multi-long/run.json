@@ -1,0 +1,52 @@
+{
+  "id": "2026-12-02-0019-parson-json-pointer-multi-long",
+  "task": "parson-json-pointer",
+  "mode": "multi",
+  "profile": "long",
+  "model": "bonsai/bonsai-long",
+  "context": 98304,
+  "kv": "q4_0",
+  "variant": "high",
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-02T00:19:28",
+  "status": "interrupted",
+  "bonsai": "2.0.0",
+  "kilo": "7.8.32",
+  "machine": "Apple M1 Pro · 16 GB",
+  "finished": "2026-12-02T00:40:24",
+  "seconds": 1255,
+  "changed_files": [],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 1,
+    "seconds": 1246,
+    "tools": 13,
+    "tool_errors": 0,
+    "input_tokens": 43600,
+    "output_tokens": 2011,
+    "peak_context": 29373,
+    "compactions": 0,
+    "tasks_done": "0/1"
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 362",
+      "seconds": 1.0,
+      "output": "checks/make-test.txt"
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": false,
+      "exit": 1,
+      "summary": "FAIL: pointer tests do not link (missing or misdeclared API?)",
+      "seconds": 0.1,
+      "output": "checks/hidden-pointer-tests.txt"
+    }
+  ],
+  "outside_allowed": []
+}

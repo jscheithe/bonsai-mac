@@ -204,6 +204,31 @@ class TaskLoopTests(IsolatedTest):
         self.assertIn("was moved, replaced or deleted", out)
         self.assertNotIn("invalid state.json", out)
 
+    def test_refuses_to_auto_approve_without_the_sandbox(self):
+        self.script(step("bonsai checkpoint --task T0 --status done"))
+        for sandbox, reason in (('{"enabled": false}', "sandbox is off"),
+                                ('{}', "sandbox is off"),
+                                ('{"enabled": true, "network": "allow"}', "allows network")):
+            os.environ["FAKE_KILO_SANDBOX"] = sandbox
+            try:
+                rc, out = self.run_task("Build it")
+            finally:
+                del os.environ["FAKE_KILO_SANDBOX"]
+            self.assertEqual(rc, 1, sandbox)
+            self.assertIn(reason, out)
+            self.assertEqual(self.kilo_runs(), [])
+            self.assertFalse(Plan(self.project).exists())  # nothing created before the check
+
+    def test_unsafe_flag_runs_without_the_sandbox(self):
+        self.script(step("bonsai checkpoint --task T0 --status done"))
+        os.environ["FAKE_KILO_SANDBOX"] = '{"enabled": false}'
+        try:
+            rc, out = self.run_task("Build it", unsafe_no_sandbox=True)
+        finally:
+            del os.environ["FAKE_KILO_SANDBOX"]
+        self.assertEqual(rc, 0, out)
+        self.assertIn("running anyway (--unsafe-no-sandbox)", out)
+
     def test_goal_with_existing_plan_is_refused(self):
         Plan(self.project).create("old goal")
         rc, out = self.run_task("new goal")
@@ -273,6 +298,7 @@ class ActiveRunTests(IsolatedTest):
 
     def test_registry_is_cleared_after_a_run(self):
         with mock.patch.object(task, "require_kilo_setup", return_value=Path("/bin/false")), \
+                mock.patch.object(task, "require_sandbox", return_value=True), \
                 mock.patch.object(task, "ensure_server"), mock.patch.object(task, "keep_awake"), \
                 mock.patch.object(task.kilo, "ensure_daemon", return_value=None), \
                 mock.patch.object(task, "_loop", side_effect=lambda *a: (self.assertIsNotNone(task.active_project()), 0)[1]):

@@ -1,0 +1,166 @@
+$ sh "$TASK_DIR/check/run.sh"
+(exit 1)
+
+ok: parson.c compiles with -std=c89 -pedantic-errors
+FAIL: pointer tests do not link (missing or misdeclared API?)
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:26:27: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   26 |     const JSON_Value *v = json_value_get_pointer(root, ptr);
+      |                           ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:26:23: error: incompatible integer to pointer conversion initializing 'const JSON_Value *' (aka 'const struct json_value_t *') with an expression of type 'int' [-Wint-conversion]
+   26 |     const JSON_Value *v = json_value_get_pointer(root, ptr);
+      |                       ^   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:32:50: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   32 |     CHECK("get: empty pointer resolves to root", json_value_get_pointer(root, "") == root);
+      |                                                  ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:32:83: warning: comparison between pointer and integer ('int' and 'JSON_Value *' (aka 'struct json_value_t *')) [-Wpointer-integer-compare]
+   32 |     CHECK("get: empty pointer resolves to root", json_value_get_pointer(root, "") == root);
+      |                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:37:49: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   37 |     CHECK("get: invalid escape ~2 is rejected", json_value_get_pointer(root, "/a~2b") == NULL);
+      |                                                 ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:37:87: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   37 |     CHECK("get: invalid escape ~2 is rejected", json_value_get_pointer(root, "/a~2b") == NULL);
+      |                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:38:42: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   38 |     CHECK("get: dangling ~ is rejected", json_value_get_pointer(root, "/m~") == NULL);
+      |                                          ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:38:78: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   38 |     CHECK("get: dangling ~ is rejected", json_value_get_pointer(root, "/m~") == NULL);
+      |                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:39:57: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   39 |     CHECK("get: pointer without leading / is rejected", json_value_get_pointer(root, "a") == NULL);
+      |                                                         ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:39:91: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   39 |     CHECK("get: pointer without leading / is rejected", json_value_get_pointer(root, "a") == NULL);
+      |                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:42:44: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   42 |     CHECK("get: leading zero is rejected", json_value_get_pointer(root, "/arr/01") == NULL);
+      |                                            ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:42:84: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   42 |     CHECK("get: leading zero is rejected", json_value_get_pointer(root, "/arr/01") == NULL);
+      |                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:43:37: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   43 |     CHECK("get: \"-\" is rejected", json_value_get_pointer(root, "/arr/-") == NULL);
+      |                                     ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:43:76: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   43 |     CHECK("get: \"-\" is rejected", json_value_get_pointer(root, "/arr/-") == NULL);
+      |                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:44:38: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   44 |     CHECK("get: index out of range", json_value_get_pointer(root, "/arr/3") == NULL);
+      |                                      ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:44:77: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   44 |     CHECK("get: index out of range", json_value_get_pointer(root, "/arr/3") == NULL);
+      |                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:45:37: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   45 |     CHECK("get: non-numeric index", json_value_get_pointer(root, "/arr/1a") == NULL);
+      |                                     ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:45:77: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   45 |     CHECK("get: non-numeric index", json_value_get_pointer(root, "/arr/1a") == NULL);
+      |                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:46:34: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   46 |     CHECK("get: negative index", json_value_get_pointer(root, "/arr/-1") == NULL);
+      |                                  ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:46:74: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   46 |     CHECK("get: negative index", json_value_get_pointer(root, "/arr/-1") == NULL);
+      |                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:47:37: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   47 |     CHECK("get: empty index token", json_value_get_pointer(root, "/arr/") == NULL);
+      |                                     ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:47:75: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   47 |     CHECK("get: empty index token", json_value_get_pointer(root, "/arr/") == NULL);
+      |                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:49:11: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   49 |           json_value_get_pointer(root, "/arr/18446744073709551617") == NULL);
+      |           ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:49:69: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   49 |           json_value_get_pointer(root, "/arr/18446744073709551617") == NULL);
+      |           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:50:49: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   50 |     CHECK("get: traversal into a string fails", json_value_get_pointer(root, "/s/0") == NULL);
+      |                                                 ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:50:86: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   50 |     CHECK("get: traversal into a string fails", json_value_get_pointer(root, "/s/0") == NULL);
+      |                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:51:49: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   51 |     CHECK("get: traversal into a number fails", json_value_get_pointer(root, "/a/b/c") == NULL);
+      |                                                 ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:51:88: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   51 |     CHECK("get: traversal into a number fails", json_value_get_pointer(root, "/a/b/c") == NULL);
+      |                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:52:42: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   52 |     CHECK("get: null value is returned", json_value_get_pointer(root, "/n") != NULL &&
+      |                                          ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:52:77: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   52 |     CHECK("get: null value is returned", json_value_get_pointer(root, "/n") != NULL &&
+      |                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:53:31: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const JSON_Value *' (aka 'const struct json_value_t *') [-Wint-conversion]
+   53 |           json_value_get_type(json_value_get_pointer(root, "/n")) == JSONNull);
+      |                               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+./parson.h:252:58: note: passing argument to parameter 'value' here
+  252 | JSON_Value_Type json_value_get_type   (const JSON_Value *value);
+      |                                                          ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:55:31: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   55 |     CHECK("get: missing key", json_value_get_pointer(root, "/missing") == NULL);
+      |                               ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:55:72: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   55 |     CHECK("get: missing key", json_value_get_pointer(root, "/missing") == NULL);
+      |                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:57:11: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   57 |           json_value_get_pointer(root, "/a") == json_object_get_value(json_object(root), "a"));
+      |           ^
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:57:46: warning: comparison between pointer and integer ('int' and 'JSON_Value *' (aka 'struct json_value_t *')) [-Wpointer-integer-compare]
+   57 |           json_value_get_pointer(root, "/a") == json_object_get_value(json_object(root), "a"));
+      |           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~/s/bonsai/evals/tasks/parson-json-pointer/check/pointer_test.c:17:9: note: expanded from macro 'CHECK'
+   17 |     if (cond) { passed++; } \
+      |         ^~~~
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+16 warnings and 20 errors generated.

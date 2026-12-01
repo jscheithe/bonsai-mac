@@ -8,6 +8,14 @@ from helpers import FAKE_KILO, IsolatedTest
 
 from bonsai import evals, kilo
 from bonsai.config import Settings
+from bonsai.sandbox import Sandbox
+
+
+def run_plain(self, command, cwd, timeout, extra_env=None):
+    """Stand-in for Sandbox.run in tests that are not about the sandbox itself."""
+    res = subprocess.run(command, shell=True, cwd=cwd, env=dict(os.environ, **(extra_env or {})),
+                         capture_output=True, text=True, timeout=timeout)
+    return res.returncode, res.stdout + res.stderr
 
 
 class _EvalBase(IsolatedTest):
@@ -47,9 +55,12 @@ class _EvalBase(IsolatedTest):
         settings = Settings.load()
         kilo.write_provider(settings)
         kilo.install_agent_files(settings)
-        p = mock.patch.object(evals, "ensure_server")
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (mock.patch.object(evals, "ensure_server"),
+                  mock.patch.object(Sandbox, "verify", return_value=[]),
+                  mock.patch.object(Sandbox, "kind", new_callable=mock.PropertyMock, return_value="test"),
+                  mock.patch.object(Sandbox, "run", run_plain)):
+            p.start()
+            self.addCleanup(p.stop)
 
     def tearDown(self):
         os.environ["PATH"] = self._path
@@ -152,3 +163,28 @@ class AuthoringTests(_EvalBase):
                          "pointer tests: 3 passed, 1 failed")
         self.assertEqual(evals._check_summary("building\nFAIL: missing symbol\nld: error\n"),
                          "FAIL: missing symbol")
+
+
+class SandboxGateTests(_EvalBase):
+    def test_checks_refuse_to_run_without_a_working_sandbox(self):
+        with mock.patch.object(Sandbox, "verify", return_value=["sandboxed commands can reach the network"]):
+            with self.assertRaises(evals.EvalError):
+                self.capture(evals.check_task, self.root, "hello")
+            evals.ALLOW_UNSANDBOXED = True
+            try:
+                rc, out = self.capture(evals.check_task, self.root, "hello")
+            finally:
+                evals.ALLOW_UNSANDBOXED = False
+        self.assertIn("WITHOUT a sandbox", out)
+
+    def test_secrets_in_artifacts_are_flagged_and_block_analysis(self):
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rdir = next((self.root / "runs").iterdir())
+        key = "-----BEGIN OPENSSH " + "PRIVATE KEY-----"
+        (rdir / "logs" / "iter-01.jsonl").write_text(json.dumps({"type": "text", "part": {"text": key}}) + "\n")
+        rc, out = self.capture(evals.report, rdir, self.root)
+        self.assertIn("possible secrets", out)
+        self.assertIn("Possible secrets", (rdir / "report.md").read_text())
+        rc, out = self.capture(evals.analyze, self.root, rdir.name, model="cloud/model")
+        self.assertEqual(rc, 1)
+        self.assertIn("may contain secrets", out)

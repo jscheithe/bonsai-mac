@@ -212,6 +212,7 @@ def cmd_task(a, s: Settings) -> int:
         directory=Path(a.dir).expanduser(), goal=" ".join(a.goal).strip(), restart=a.restart,
         profile=a.profile or "", variant=a.variant, max_iter=a.max_iter, max_minutes=a.max_minutes,
         commit=a.commit, verbose=a.verbose, keep_failed=a.keep_failed, use_daemon=not a.no_daemon,
+        unsafe_no_sandbox=a.unsafe_no_sandbox,
     )
     if opts.goal.startswith("@") and Path(opts.goal[1:]).expanduser().is_file():
         opts.goal = Path(opts.goal[1:]).expanduser().read_text().strip()
@@ -266,6 +267,7 @@ def cmd_autostart(a, s: Settings) -> int:
 
 def cmd_eval(a, s: Settings) -> int:
     from . import evals
+    evals.ALLOW_UNSANDBOXED = bool(getattr(a, "unsafe_no_sandbox", False))
     try:
         if a.evals:
             root = Path(a.evals).resolve()
@@ -288,7 +290,7 @@ def cmd_eval(a, s: Settings) -> int:
         if a.eval_cmd == "report":
             return evals.report_cmd(root, a.run)
         if a.eval_cmd == "analyze":
-            return evals.analyze(root, a.run, model=a.model or "")
+            return evals.analyze(root, a.run, model=a.model or "", force=a.force)
     except evals.EvalError as exc:
         ui.fail(str(exc))
         return 1
@@ -360,6 +362,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-v", "--verbose", action="store_true", help="show all assistant text and raw output")
     sp.add_argument("--keep-failed", action="store_true", help="keep Kilo sessions of failed runs")
     sp.add_argument("--no-daemon", action="store_true", help="do not use the shared Kilo daemon")
+    sp.add_argument("--unsafe-no-sandbox", action="store_true",
+                    help="run even if Kilo's sandbox is off (only in a VM or throwaway account)")
 
     sp = add("watch", cmd_watch, "Follow the running task from any directory (terminal view, or Kilo with --tui).")
     sp.add_argument("-d", "--dir", help="project to watch (default: the running task, else this directory)")
@@ -403,6 +407,7 @@ def build_parser() -> argparse.ArgumentParser:
     e = esub.add_parser("check", help="run a task's checks on its baseline or on a solution")
     e.add_argument("task")
     e.add_argument("--against", metavar="DIR", help="a working copy to check instead of the baseline")
+    e.add_argument("--unsafe-no-sandbox", action="store_true", help="run checks without a sandbox (VM only)")
     e = esub.add_parser("run", help="start a run of a task")
     e.add_argument("task")
     e.add_argument("--mode", choices=("multi", "single"), default="multi",
@@ -410,11 +415,15 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("-p", "--profile", help="profile (default from task.json, else `long`)")
     e.add_argument("--variant", default="high")
     e.add_argument("--dry-run", action="store_true")
+    e.add_argument("--unsafe-no-sandbox", action="store_true",
+                   help="run without Kilo's sandbox and without the check sandbox (VM only)")
     e = esub.add_parser("report", help="rerun the checks and rewrite report.md")
     e.add_argument("run", help="run id (or a unique part of it)")
+    e.add_argument("--unsafe-no-sandbox", action="store_true", help="run checks without a sandbox (VM only)")
     e = esub.add_parser("analyze", help="write an AI analysis bundle; with --model, run it through Kilo")
     e.add_argument("run", help="run id (or a unique part of it)")
     e.add_argument("-m", "--model", help="Kilo model for the analysis, e.g. anthropic/claude-sonnet-4-5")
+    e.add_argument("--force", action="store_true", help="send it even if it may contain secrets")
 
     add("version", cmd_version, "Print the version.")
     return p

@@ -12,7 +12,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -21,9 +23,14 @@ from . import __version__, events, kilo, ui
 from . import config as cfg
 from .config import Settings
 from .plan import Plan
-from .task import TaskOptions, ensure_server, require_kilo_setup, run_kilo, run_task
+from .sandbox import Sandbox
+from .secrets import scan_tree
+from .task import TaskOptions, ensure_server, require_kilo_setup, require_sandbox, run_kilo, run_task
 
 CHECK_OUTPUT_LIMIT = 20_000
+# Checks run code the agent wrote; they only run unsandboxed when the user says so
+# (--unsafe-no-sandbox), e.g. inside a VM.
+ALLOW_UNSANDBOXED = False
 PATCH_LIMIT = 80_000
 
 
@@ -124,6 +131,8 @@ def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", pro
         ui.hint("dry run: nothing cloned or started")
         return 0
     k = require_kilo_setup()
+    if not require_sandbox(k, root, ALLOW_UNSANDBOXED):
+        return 1
 
     rdir.mkdir(parents=True, exist_ok=False)
     try:
@@ -149,10 +158,13 @@ def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", pro
         if mode == "multi":
             opts = TaskOptions(directory=repo, goal=prompt, profile=profile.name, variant=variant,
                                commit=True, max_iter=int(spec.get("max_iter", 30)),
-                               max_minutes=int(spec.get("max_minutes", 600)))
+                               max_minutes=int(spec.get("max_minutes", 600)),
+                               unsafe_no_sandbox=ALLOW_UNSANDBOXED)
             rc = run_task(opts, settings)
             status = {0: "complete", 2: "stopped", 130: "interrupted"}.get(rc, "failed")
         else:
+            if not require_sandbox(k, repo, ALLOW_UNSANDBOXED):
+                raise EvalError("Kilo's sandbox is required for auto-approved runs")
             ensure_server(settings, profile)
             log = rdir / "logs" / "iter-01.jsonl"
             argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", spec.get("agent", "code"),
@@ -306,31 +318,57 @@ def run_checks(rdir: Path, root: Path, info: dict, repo: Path | None = None) -> 
     """Run the task's checks in `repo` (default: the run's working copy); output goes to rdir/checks."""
     _, spec = load_task(root, info["task"])
     tdir = root / "tasks" / info["task"]
-    repo = repo or rdir / "repo"
+    repo = (repo or rdir / "repo").resolve()
     results = []
     (rdir / "checks").mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, TASK_DIR=str(tdir.resolve()))
-    for check in spec.get("checks", []):
-        slug = re.sub(r"[^a-z0-9]+", "-", check["name"].lower()).strip("-")
-        with ui.Spinner(f"check: {check['name']}") as sp:
-            start = time.monotonic()
-            try:
-                res = subprocess.run(check["run"], shell=True, cwd=repo, env=env, capture_output=True,
-                                     text=True, timeout=int(check.get("timeout", 600)))
-                out, rc = res.stdout + res.stderr, res.returncode
-            except subprocess.TimeoutExpired as exc:
-                out, rc = f"timed out after {exc.timeout}s", 124
-            text = scrub(out, repo)
-            if len(text) > CHECK_OUTPUT_LIMIT:
-                text = text[:CHECK_OUTPUT_LIMIT // 2] + "\n…\n" + text[-CHECK_OUTPUT_LIMIT // 2:]
-            (rdir / "checks" / f"{slug}.txt").write_text(f"$ {check['run']}\n(exit {rc})\n\n{text}")
-            summary = _check_summary(out)
-            results.append({"name": check["name"], "passed": rc == 0, "exit": rc, "summary": summary,
-                            "seconds": round(time.monotonic() - start, 1), "output": f"checks/{slug}.txt"})
-            if rc == 0:
-                sp.update(text=f"check: {check['name']} {ui.muted(summary)}")
+    task_env = {"TASK_DIR": str(tdir.resolve())}
+    tmp = Path(tempfile.mkdtemp(prefix="bonsai-check-"))
+    try:
+        sb = Sandbox(writable=[repo], readable=[tdir.resolve()], tmp=tmp)
+        with ui.Spinner("testing the check sandbox") as sp:
+            problems = sb.verify()
+            if not problems:
+                sp.update(text=f"checks sandboxed ({sb.kind}): no network, no home folder, "
+                               "writes only to the working copy")
             else:
-                sp.failed(f"check: {check['name']} failed (exit {rc}) {ui.muted(summary)}")
+                sp.failed("the check sandbox does not hold on this machine")
+        if problems:
+            for p in problems:
+                ui.hint(p)
+            if not ALLOW_UNSANDBOXED:
+                ui.hint("checks build and run code the agent wrote, so they only run sandboxed")
+                ui.hint("override only inside a VM or a throwaway account: --unsafe-no-sandbox")
+                raise EvalError("checks not run: no working sandbox")
+            ui.warn("running checks WITHOUT a sandbox (--unsafe-no-sandbox)")
+        sandboxed = not problems
+        for check in spec.get("checks", []):
+            slug = re.sub(r"[^a-z0-9]+", "-", check["name"].lower()).strip("-")
+            timeout = int(check.get("timeout", 600))
+            with ui.Spinner(f"check: {check['name']}") as sp:
+                start = time.monotonic()
+                if sandboxed:
+                    rc, out = sb.run(check["run"], repo, timeout, task_env)
+                else:
+                    try:
+                        res = subprocess.run(check["run"], shell=True, cwd=repo, env=dict(os.environ, **task_env),
+                                             capture_output=True, text=True, timeout=timeout)
+                        out, rc = res.stdout + res.stderr, res.returncode
+                    except subprocess.TimeoutExpired as exc:
+                        out, rc = f"timed out after {exc.timeout}s", 124
+                text = scrub(out, repo)
+                if len(text) > CHECK_OUTPUT_LIMIT:
+                    text = text[:CHECK_OUTPUT_LIMIT // 2] + "\n…\n" + text[-CHECK_OUTPUT_LIMIT // 2:]
+                (rdir / "checks" / f"{slug}.txt").write_text(f"$ {check['run']}\n(exit {rc})\n\n{text}")
+                summary = _check_summary(out)
+                results.append({"name": check["name"], "passed": rc == 0, "exit": rc, "summary": summary,
+                                "seconds": round(time.monotonic() - start, 1), "output": f"checks/{slug}.txt",
+                                "sandboxed": sandboxed})
+                if rc == 0:
+                    sp.update(text=f"check: {check['name']} {ui.muted(summary)}")
+                else:
+                    sp.failed(f"check: {check['name']} failed (exit {rc}) {ui.muted(summary)}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     return results
 
 
@@ -354,6 +392,8 @@ def report(rdir: Path, root: Path) -> int:
     allowed = spec.get("allowed_files")
     outside = [f for f in info.get("changed_files", []) if allowed and f not in allowed]
     info["outside_allowed"] = outside
+    findings = [f for f in scan_tree(rdir) if f["file"] not in ("run.json", "report.md")]
+    info["secret_findings"] = findings
     _write_info(rdir, info)
 
     m = info.get("metrics") or {}
@@ -397,6 +437,10 @@ def report(rdir: Path, root: Path) -> int:
     lines.append(f"- files changed: {', '.join(info.get('changed_files', [])) or 'none'}")
     if outside:
         lines.append(f"- **outside the allowed files:** {', '.join(outside)}")
+    if findings:
+        lines += ["", "## ⚠ Possible secrets", "",
+                  "Do not publish this run before checking these lines:", ""]
+        lines += [f"- `{f['file']}` line {f['line']}: {f['kind']}" for f in findings]
     lines += ["", "Artifacts: `changes.patch`, `commits.txt`, `logs/`, `plan/`, `checks/`.",
               "Interpretation: `bonsai eval analyze` writes `analysis.md`.", ""]
     (rdir / "report.md").write_text("\n".join(lines))
@@ -413,6 +457,9 @@ def report(rdir: Path, root: Path) -> int:
            ("report", ui.home_path(rdir / "report.md"))])
     if outside:
         ui.warn(f"changed files outside the allowed set: {', '.join(outside)}")
+    if findings:
+        ui.warn(f"possible secrets in {len(findings)} place(s) of this run's artifacts; "
+                "do not publish it before checking report.md")
     ui.say("")
     return 0 if checks and passed == len(checks) else 1
 
@@ -455,9 +502,17 @@ def condensed_transcript(rdir: Path) -> str:
     return "\n".join(out)
 
 
-def analyze(root: Path, run_ref: str, model: str = "") -> int:
+def analyze(root: Path, run_ref: str, model: str = "", force: bool = False) -> int:
     rdir = resolve_run(root, run_ref)
     info = json.loads((rdir / "run.json").read_text())
+    findings = [f for f in scan_tree(rdir) if f["file"] not in ("run.json", "report.md", "analysis-prompt.md")]
+    if findings:
+        for f in findings[:10]:
+            ui.warn(f"possible secret: {f['file']} line {f['line']} ({f['kind']})")
+        if model and not force:
+            ui.fail("not sending this run to a model: it may contain secrets")
+            ui.hint("check and remove them, or pass --force")
+            return 1
     _, spec = load_task(root, info["task"])
 
     def read(rel: str, limit: int = 0) -> str:

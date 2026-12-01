@@ -122,11 +122,66 @@ def agent_installed() -> bool:
 # --------------------------------------------------------------------------
 # Daemon
 
+# --------------------------------------------------------------------------
+# Sandbox
+
+USER_CONFIG_FILES = ("config.json", "kilo.json", "kilo.jsonc", "opencode.json", "opencode.jsonc")
+
+
+def sandbox_config(kilo: Path, directory: Path) -> dict | None:
+    """The sandbox settings Kilo would use for `directory` (`kilo debug config`).
+    None if they cannot be read."""
+    try:
+        res = subprocess.run([str(kilo), "debug", "config"], cwd=str(directory), capture_output=True,
+                             text=True, timeout=60)
+        out = res.stdout
+        data = json.loads(out[out.find("{"):])
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    sb = data.get("sandbox") if isinstance(data, dict) else None
+    return sb if isinstance(sb, dict) else {}
+
+
+def enable_sandbox() -> Path:
+    """Turn Kilo's sandbox on (writes, network deny) in the config.json bonsai manages."""
+    path = config_file()
+    data: dict = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text() or "{}")
+        except ValueError as exc:
+            raise KiloError(f"{path} is not valid JSON ({exc})")
+    sb = data.setdefault("sandbox", {})
+    sb["enabled"] = True
+    sb["network"] = "deny"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    os.replace(tmp, path)
+    return path
+
+
+def config_mtime() -> float:
+    newest = 0.0
+    for name in USER_CONFIG_FILES:
+        try:
+            newest = max(newest, (cfg.kilo_config_dir() / name).stat().st_mtime)
+        except OSError:
+            pass
+    return newest
+
+
 @dataclass
 class Daemon:
     url: str
     username: str
     password: str
+    started: float = 0.0   # epoch seconds
+
+    @property
+    def stale(self) -> bool:
+        """Started before the Kilo config last changed: it may run with old (e.g. unsandboxed) settings."""
+        return bool(self.started) and config_mtime() > self.started
 
     def env(self) -> dict:
         env = dict(os.environ)
@@ -177,7 +232,13 @@ def ensure_daemon(kilo: Path) -> Daemon | None:
     url = state.get("url") or (data.get("state") or {}).get("url")
     if not url or not state.get("password"):
         return None
-    return Daemon(url=url, username=state.get("username") or "kilo", password=state["password"])
+    started = 0.0
+    try:
+        from datetime import datetime
+        started = datetime.fromisoformat(str(state.get("startedAt", "")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        pass
+    return Daemon(url=url, username=state.get("username") or "kilo", password=state["password"], started=started)
 
 
 def restart_daemon_if_running(kilo: Path) -> bool:
