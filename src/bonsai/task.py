@@ -211,6 +211,9 @@ def require_sandbox(k: Path, project: Path, unsafe: bool = False) -> bool:
         extra = sb.get("writable_paths") or []
         ui.ok("Kilo sandbox on: no network, writes only inside the project"
               + (f" and {', '.join(map(str, extra))}" if extra else ""))
+        if kilo.remote_enabled(k, project):
+            ui.info("Kilo remote mode is on: these sessions are relayed to the Kilo app, and anyone "
+                    "signed in to your Kilo account can message this agent")
         return True
     if unsafe:
         for p in problems:

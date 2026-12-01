@@ -90,6 +90,32 @@ Stop with Ctrl-C at any time and resume with `bonsai task`. From any other
 terminal and any directory, `bonsai watch` follows the running task, and
 `bonsai watch --tui` shows it live in Kilo's interface.
 
+### Tip: follow long runs from your phone
+
+Kilo's **remote mode** relays sessions to the Kilo app (iOS/Android) and to
+app.kilo.ai, so you can follow a long `bonsai task` run, answer questions or
+send a follow-up while you're away. Turn it on with `kilo remote`, `/remote`
+in a Kilo session, `KILO_REMOTE=1`, or `"remote_control": true` in your Kilo
+config ([Kilo blog](https://blog.kilo.ai/p/use-custom-models-on-remote-sessions)).
+After a config change, run `kilo daemon restart` so task sessions pick it up.
+bonsai notes at the start of a run when remote mode is on.
+
+Know what you're switching on:
+
+- **Your Kilo account becomes a remote control for this Mac.** Anyone signed in
+  to it can send instructions to an agent that bonsai lets act without asking.
+  Use a strong, unique password (and two-factor sign-in if your account offers
+  it), and enable the app lock on your phone.
+- **Session content leaves your Mac.** Prompts, the code the agent reads and
+  writes, and command output are relayed through Kilo's service. Don't use
+  remote mode for code or data that must stay local.
+- **The app can start new sessions** in the directory remote mode was started
+  from, or in its subfolders. Start `kilo remote` in your project folder, not in
+  your home folder.
+- Remote sessions still run on your Mac under your Kilo config, so the sandbox
+  should still apply. bonsai's tests cover the sandbox locally, but not with
+  remote mode. Turn remote mode off when you don't need it.
+
 ## Commands
 
 | command | what it does |

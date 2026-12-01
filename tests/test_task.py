@@ -219,6 +219,16 @@ class TaskLoopTests(IsolatedTest):
             self.assertEqual(self.kilo_runs(), [])
             self.assertFalse(Plan(self.project).exists())  # nothing created before the check
 
+    def test_remote_mode_is_announced(self):
+        self.script(step("bonsai checkpoint --task T0 --status done"))
+        os.environ["FAKE_KILO_REMOTE"] = "1"
+        try:
+            rc, out = self.run_task("Build it")
+        finally:
+            del os.environ["FAKE_KILO_REMOTE"]
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Kilo remote mode is on", out)
+
     def test_unsafe_flag_runs_without_the_sandbox(self):
         self.script(step("bonsai checkpoint --task T0 --status done"))
         os.environ["FAKE_KILO_SANDBOX"] = '{"enabled": false}'

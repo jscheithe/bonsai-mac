@@ -27,7 +27,8 @@ if args[:1] == ["--version"]:
     sys.exit(0)
 if args[:2] == ["debug", "config"]:
     # $FAKE_KILO_SANDBOX: JSON for the resolved `sandbox` block (default: on)
-    print(json.dumps({"sandbox": json.loads(os.environ.get("FAKE_KILO_SANDBOX", '{"enabled": true}'))}))
+    print(json.dumps({"sandbox": json.loads(os.environ.get("FAKE_KILO_SANDBOX", '{"enabled": true}')),
+                      "remote_control": os.environ.get("FAKE_KILO_REMOTE") == "1"}))
     sys.exit(0)
 if args[:1] == ["daemon"]:
     sys.exit(1)  # no daemon: the runner must fall back to standalone sessions

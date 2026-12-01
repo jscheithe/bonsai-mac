@@ -128,9 +128,8 @@ def agent_installed() -> bool:
 USER_CONFIG_FILES = ("config.json", "kilo.json", "kilo.jsonc", "opencode.json", "opencode.jsonc")
 
 
-def sandbox_config(kilo: Path, directory: Path) -> dict | None:
-    """The sandbox settings Kilo would use for `directory` (`kilo debug config`).
-    None if they cannot be read."""
+def resolved_config(kilo: Path, directory: Path) -> dict | None:
+    """The configuration Kilo would use in `directory` (`kilo debug config`); None if unreadable."""
     try:
         res = subprocess.run([str(kilo), "debug", "config"], cwd=str(directory), capture_output=True,
                              text=True, timeout=60)
@@ -138,8 +137,22 @@ def sandbox_config(kilo: Path, directory: Path) -> dict | None:
         data = json.loads(out[out.find("{"):])
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
-    sb = data.get("sandbox") if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else None
+
+
+def sandbox_config(kilo: Path, directory: Path) -> dict | None:
+    """The sandbox settings Kilo would use for `directory`. None if they cannot be read."""
+    data = resolved_config(kilo, directory)
+    if data is None:
+        return None
+    sb = data.get("sandbox")
     return sb if isinstance(sb, dict) else {}
+
+
+def remote_enabled(kilo: Path, directory: Path) -> bool:
+    """Kilo's remote mode (session relay to the Kilo app/web) switched on by config or env."""
+    data = resolved_config(kilo, directory) or {}
+    return bool(data.get("remote_control")) or os.environ.get("KILO_REMOTE") not in (None, "", "0")
 
 
 def enable_sandbox() -> Path:
