@@ -178,11 +178,14 @@ everything needed to review the result. Keep `repo/` locally to rerun the checks
 
 ```sh
 bonsai eval report <run>                      # rerun the checks, rewrite report.md
+bonsai eval report --all                      # the same for every finished run without report.md
 bonsai eval analyze <run>                     # write analysis-prompt.md
 bonsai eval analyze <run> --model anthropic/claude-sonnet-4-5
 ```
 
-`<run>` can be any unique part of the run id.
+`<run>` can be any unique part of the run id. `--all` skips runs that already
+have a report (add `--force` to redo them, e.g. after changing a check) and runs
+still marked running.
 
 `analyze` bundles the prompt, metrics, check output, integrity findings, patch,
 final plan, journal and a condensed transcript (one line per tool call, thinking and messages cut

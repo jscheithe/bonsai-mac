@@ -109,6 +109,51 @@ class EvalTests(_EvalBase):
         self.assertIn("## Patch", bundle)
         self.assertIn("Write hello.txt", bundle)
 
+    def test_report_all_writes_missing_reports(self):
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        self.assertEqual(rc, 0, out)
+        done = next((self.root / "runs").iterdir())
+        live = self.root / "runs" / "2026-01-01-hello-multi-long"     # status running: left alone
+        live.mkdir()
+        (live / "run.json").write_text(json.dumps({"id": live.name, "task": "hello", "status": "running"}))
+        bad = self.root / "runs" / "2026-01-02-hello-broken"
+        bad.mkdir()
+        (bad / "run.json").write_text("{not json")
+
+        rc, out = self.capture(evals.report_all, self.root)          # done has a report: nothing to do
+        self.assertEqual(rc, 1, out)                                  # the broken run.json is reported
+        self.assertIn("every finished run already has a report", out)
+        self.assertIn("--force rewrites", out)
+        self.assertIn(f"bonsai eval report {live.name}", out)
+        self.assertIn(bad.name, out)
+
+        bad.joinpath("run.json").unlink()                             # not a run any more
+        (done / "report.md").unlink()
+        rc, out = self.capture(evals.report_all, self.root)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("reported 1 run, 1 with every check passing", out)
+        self.assertTrue((done / "report.md").exists())
+        self.assertFalse((live / "report.md").exists())
+
+        (done / "report.md").write_text("stale")
+        rc, out = self.capture(evals.report_all, self.root, force=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("| has hello | pass |", (done / "report.md").read_text())
+
+        with mock.patch.object(Sandbox, "verify", return_value=["no sandbox here"]):
+            rc, out = self.capture(evals.report_all, self.root, force=True)
+        self.assertEqual(rc, 1)
+        self.assertIn("stopped before the other runs", out)
+
+    def test_report_arguments(self):
+        from bonsai import cli
+        for argv, msg in ((["eval", "--evals", str(self.root), "report"], "name one run"),
+                          (["eval", "--evals", str(self.root), "report", "x", "--all"], "name one run"),
+                          (["eval", "--evals", str(self.root), "report", "x", "--force"], "--force goes with --all")):
+            rc, out = self.capture(cli.main, argv)
+            self.assertEqual(rc, 1, argv)
+            self.assertIn(msg, out)
+
     def test_build_noise_is_not_a_change(self):
         script = json.loads((self.tmp / "script.json").read_text())
         script[0]["shell"].append("mkdir -p test.dSYM/Contents && touch test.dSYM/Contents/Info.plist .DS_Store")

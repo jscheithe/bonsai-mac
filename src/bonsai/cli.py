@@ -318,7 +318,11 @@ def cmd_eval(a, s: Settings) -> int:
                 return suites.list_all(root, s)
             return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes)
         if a.eval_cmd == "report":
-            return evals.report_cmd(root, a.run)
+            if a.all == bool(a.run):
+                raise evals.EvalError("name one run, or --all for every run without a report")
+            if a.force and not a.all:
+                raise evals.EvalError("--force goes with --all (a named run is always reported again)")
+            return evals.report_all(root, force=a.force) if a.all else evals.report_cmd(root, a.run)
         if a.eval_cmd == "analyze":
             return evals.analyze(root, a.run, model=a.model or "", force=a.force)
     except evals.EvalError as exc:
@@ -466,8 +470,15 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("-y", "--yes", action="store_true", help="start without asking")
     e.add_argument("--unsafe-no-sandbox", action="store_true",
                    help="run without Kilo's sandbox and without the check sandbox (VM only)")
-    e = esub.add_parser("report", help="rerun the checks and rewrite report.md")
-    e.add_argument("run", help="run id (or a unique part of it)")
+    e = esub.add_parser("report", help="rerun the checks and rewrite report.md",
+                        epilog="examples:\n  bonsai eval report 1411-parson     # one run, always rewritten\n"
+                               "  bonsai eval report --all          # every finished run without report.md\n"
+                               "  bonsai eval report --all --force  # every finished run",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    e.add_argument("run", nargs="?", help="run id (or a unique part of it)")
+    e.add_argument("--all", action="store_true",
+                   help="every finished run that has no report.md yet (runs still marked running are skipped)")
+    e.add_argument("--force", action="store_true", help="with --all: also rewrite reports that exist")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help="run checks without a sandbox (VM only)")
     e = esub.add_parser("analyze", help="write an AI analysis bundle; with --model, run it through Kilo")
     e.add_argument("run", help="run id (or a unique part of it)")

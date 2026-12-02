@@ -77,7 +77,7 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
     <code>allowed_files</code>, scans for secrets and for peeking at hidden checks, and writes <code>report.md</code>
     and the final <code>run.json</code>.</li>
 </ol>
-<p><code>bonsai eval report &lt;run&gt;</code> (<a class="ref" href="api-evals.html#report_cmd"><code>evals.report_cmd()</code></a>) reruns steps 6–7 on an existing run.</p>
+<p><code>bonsai eval report &lt;run&gt;</code> (<a class="ref" href="api-evals.html#report_cmd"><code>evals.report_cmd()</code></a>) reruns steps 6–7 on an existing run; <code>bonsai eval report --all</code> (<a class="ref" href="api-evals.html#report_all"><code>evals.report_all()</code></a>) does it for every finished run that has no <code>report.md</code> yet, or with <code>--force</code> for every finished run.</p>
 
 <h2 id="checks">Running checks safely</h2>
 <p>Checks build and run code the agent wrote, so <a class="ref" href="api-evals.html#run_checks"><code>evals.run_checks()</code></a> runs them in a separate OS sandbox

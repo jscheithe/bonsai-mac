@@ -40,6 +40,10 @@ class EvalError(RuntimeError):
     pass
 
 
+class NoSandbox(EvalError):
+    """The check sandbox does not work on this machine: no run can be checked."""
+
+
 def find_root(start: Path | None = None) -> Path:
     here = (start or Path.cwd()).resolve()
     for d in (here, *here.parents):
@@ -510,7 +514,7 @@ def run_checks(rdir: Path, root: Path, info: dict, repo: Path | None = None) -> 
             if not ALLOW_UNSANDBOXED:
                 ui.hint("checks build and run code the agent wrote, so they only run sandboxed")
                 ui.hint("override only inside a VM or a throwaway account: --unsafe-no-sandbox")
-                raise EvalError("checks not run: no working sandbox")
+                raise NoSandbox("checks not run: no working sandbox")
             ui.warn("running checks WITHOUT a sandbox (--unsafe-no-sandbox)")
         sandboxed = not problems
         for check in spec.get("checks", []):
@@ -838,12 +842,71 @@ def resolve_run(root: Path, ref: str) -> Path:
 
 
 def report_cmd(root: Path, ref: str) -> int:
-    rdir = resolve_run(root, ref)
+    return _report_one(root, resolve_run(root, ref))
+
+
+def _report_one(root: Path, rdir: Path) -> int:
     info = json.loads((rdir / "run.json").read_text())
     if (rdir / "repo").is_dir() and info.get("status") != "running":
         finalize(rdir, root)
         return 0
     return report(rdir, root)
+
+
+def report_all(root: Path, force: bool = False) -> int:
+    """`bonsai eval report --all`: write report.md for every finished run that has none,
+    or with `force` for every finished run. Runs still marked running are left alone.
+
+    Returns 1 if a run could not be reported; failing checks are results, not errors."""
+    runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) \
+        if (root / "runs").is_dir() else []
+    todo, have, running, broken = [], [], [], []
+    for rdir in runs:
+        try:
+            info = json.loads((rdir / "run.json").read_text())
+        except (OSError, ValueError) as exc:
+            broken.append((rdir.name, f"run.json: {exc}"))
+            continue
+        if info.get("status") == "running":
+            running.append(rdir.name)
+        elif (rdir / "report.md").exists() and not force:
+            have.append(rdir.name)
+        else:
+            todo.append(rdir)
+    if not runs:
+        ui.hint("no runs yet: bonsai eval run <task>")
+        return 0
+    done = passed = 0
+    for i, rdir in enumerate(todo, 1):
+        ui.heading(f"{rdir.name}  {ui.muted(f'{i}/{len(todo)}')}")
+        try:
+            _report_one(root, rdir)
+            checks = json.loads((rdir / "run.json").read_text()).get("checks") or []
+        except NoSandbox as exc:
+            ui.fail(str(exc))
+            ui.hint("no run can be checked on this machine; stopped before the other runs")
+            return 1
+        except (OSError, ValueError, EvalError) as exc:
+            ui.fail(f"{rdir.name}: {exc}")
+            broken.append((rdir.name, str(exc)))
+            continue
+        done += 1
+        passed += bool(checks) and all(c.get("passed") for c in checks)
+    ui.say("")
+    if todo:
+        ui.ok(f"reported {done} run{'' if done == 1 else 's'}"
+              + (f", {passed} with every check passing" if done else ""))
+    else:
+        ui.ok("every finished run already has a report")
+    if have:
+        ui.hint(f"{len(have)} run{' has' if len(have) == 1 else 's have'} a report already; "
+                "--force rewrites those too")
+    for name in running:
+        ui.hint(f"skipped {name}: still marked running; once it has ended: bonsai eval report {name}")
+    for name, why in broken:
+        ui.warn(f"{name}: not reported ({why})")
+    ui.say("")
+    return 1 if broken else 0
 
 
 # --------------------------------------------------------------------------
