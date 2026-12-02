@@ -107,13 +107,16 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
     it.</li>
   <li><strong>Stall detection.</strong> Same fingerprint as before the session → a warning; twice in a row → exit 1.</li>
 </ol>
-<p>When the loop ends, <a class="ref" href="api-task.html#_final"><code>task._final()</code></a> prints the reason, this run's totals (<a class="ref" href="api-task.html#run_totals"><code>task.run_totals()</code></a>: tool calls,
-tokens, peak context, average speed, memory peaks) and the time across all runs of this plan. With two sessions or
-more, <a class="ref" href="api-task.html#print_run_report"><code>task.print_run_report()</code></a> adds a table with one row per session (<a class="ref" href="api-task.html#session_table"><code>task.session_table()</code></a>: result, time, tools,
-peak context, speed, wired memory, swap, start-up) and, from three sessions on, one sparkline per measure
-(<a class="ref" href="api-task.html#trend_rows"><code>task.trend_rows()</code></a>, drawn by <a class="ref" href="api-ui.html#sparkline"><code>ui.sparkline()</code></a>) with its minimum, average and maximum, so the session that took
-longest or needed the most memory stands out. Each line is scaled to the run's own range, so small differences look
-large: read the numbers beside it before worrying about a tall bar. Eval reports get the same table.</p>
+<p>When the loop ends, <a class="ref" href="api-task.html#_final"><code>task._final()</code></a> first shows how the sessions compared. With two sessions or more,
+<a class="ref" href="api-task.html#print_run_report"><code>task.print_run_report()</code></a> prints a table with one row per session (<a class="ref" href="api-task.html#session_table"><code>task.session_table()</code></a>: result, time, tools,
+peak context, speed, wired memory, swap, start-up) and, from three sessions on, a trend table: one sparkline per
+measure with its minimum, average and maximum (<a class="ref" href="api-task.html#trend_rows"><code>task.trend_rows()</code></a>, drawn by <a class="ref" href="api-ui.html#sparkline"><code>ui.sparkline()</code></a>), so the session that
+took longest or needed the most memory stands out. Each sparkline is scaled to the run's own range, so small
+differences look large: read the numbers beside it before worrying about a tall bar. The bars are capped so a row fits
+the terminal (<a class="ref" href="api-task.html#trend_bars"><code>task.trend_bars()</code></a>); with more sessions than bars, neighbouring sessions are averaged into one bar.
+Last comes the reason the run ended and a summary of the run (<a class="ref" href="api-task.html#run_summary"><code>task.run_summary()</code></a>) laid out like the one after each
+session: sessions and how they ended, work, tokens, speed and memory, then the time across all runs of this plan.
+Eval reports get the same sessions table.</p>
 
 <h2 id="run-kilo">5. Inside run_kilo: events, guards, ending a session</h2>
 <p><a class="ref" href="api-task.html#run_kilo"><code>task.run_kilo()</code></a> is the piece that runs and supervises one <code>kilo run</code>:</p>

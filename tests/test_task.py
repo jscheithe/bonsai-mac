@@ -525,7 +525,7 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(task.status_interval(None), 600)
 
     def test_run_report_table_and_trends(self):
-        from bonsai import task
+        from bonsai import task, ui
         recs = [dict(n=i + 1, task=f"T{i}", seconds=sec, tools=5, tool_errors=err, peak_context=pc,
                      avg_tok_per_s=sp, peak_wired_gb=12.0, swap_growth_gb=sw, first_step_s=44, task_status=st,
                      rc=rc, ended_early=early, context_full=full)
@@ -538,16 +538,58 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual([r[2] for r in rows], ["done", "context full", "failed", "done"])
         self.assertEqual(rows[1][4], "5 (1✗)")
         self.assertEqual(rows[1][5], "80.0K  81%")
-        trends = dict(task.trend_rows(recs, 98304))
-        self.assertTrue(trends["peak ctx"].startswith("▂█▁▃"), trends["peak ctx"])
-        self.assertIn("(20–81% of 96K)", trends["peak ctx"])
-        self.assertIn("min +0.0 · avg", trends["swap"])
-        self.assertIn("max +2.0 GB", trends["swap"])
-        self.assertIn("min 5.0 · avg 5.8 · max 6.2 t/s", trends["speed"])
+        rows, bars = task.trend_rows(recs, columns=100)
+        trends = {ui.strip_ansi(r[0]): r[1:] for r in rows}
+        self.assertEqual(bars, 4)
+        self.assertEqual(trends["peak ctx"], ["▂█▁▃", "20.0K", "42.5K", "80.0K"])
+        self.assertEqual(trends["speed"][1:], ["5.0 t/s", "5.8 t/s", "6.2 t/s"])
+        self.assertEqual(trends["swap"][1:], ["+0.0 GB", "+0.6 GB", "+2.0 GB"])
         rc, out = self.capture(task.print_run_report, recs, 98304)
-        self.assertIn("trends, one bar per session", out)
+        lines = out.splitlines()
+        start = next(i for i, line in enumerate(lines) if "trends" in line)
+        ends = {len(line.rstrip()) for line in lines[start + 1:] if line.strip()}
+        self.assertEqual(len(ends), 1, out)                       # the right edge lines up
+        rc, out = self.capture(task.print_run_report, recs, 98304)
+        self.assertIn("trends, oldest first (one bar per session)", out)
         rc, out = self.capture(task.print_run_report, recs[:1], 98304)
         self.assertEqual(out.strip(), "")                     # one session: the totals say it all
+
+    def test_trend_lines_fit_the_terminal(self):
+        from bonsai import task
+        recs = [dict(seconds=300 + 97 * i, peak_context=20000 + 331 * i, avg_tok_per_s=5 + (i % 7) / 10,
+                     peak_wired_gb=11.5 + (i % 5) / 10, swap_growth_gb=(i % 4) * 0.8) for i in range(120)]
+        for columns in (60, 80, 100, 120, 200):
+            rc, out = self.capture(task.print_run_report, recs, 98304, columns)
+            lines = out.splitlines()
+            start = next(i for i, line in enumerate(lines) if "trends" in line)
+            longest = max(len(line) for line in lines[start:])
+            _, bars = task.trend_rows(recs, columns=columns)
+            self.assertLessEqual(bars, task.TREND_MAX_BARS)
+            if bars > task.TREND_MIN_BARS:
+                self.assertLess(longest, columns, (columns, out))
+            if columns >= 80:
+                self.assertGreater(bars, task.TREND_MIN_BARS, columns)
+        self.assertEqual(task.trend_rows(recs[:9], columns=200)[1], 9)     # never more bars than sessions
+        rc, out = self.capture(task.print_run_report, recs, 98304, 100)
+        self.assertIn("120 sessions in", out)
+
+    def test_run_summary(self):
+        from bonsai import task, ui
+        recs = [dict(seconds=600, steps=6, tools=5, tool_errors=1, first_step_s=44, peak_context=30000,
+                     input_tokens=20000, cache_read_tokens=800000, output_tokens=3000, avg_tok_per_s=6.0,
+                     peak_wired_gb=11.9, min_available_gb=1.1, swap_growth_gb=0.0, memory_pressure="normal",
+                     task_status="done", rc=-15, ended_early="T1 is finished"),
+                dict(seconds=1500, steps=12, tools=9, first_step_s=53, peak_context=60000, input_tokens=30000,
+                     cache_read_tokens=400000, output_tokens=5000, avg_tok_per_s=5.4, peak_wired_gb=12.2,
+                     min_available_gb=0.7, swap_growth_gb=3.3, memory_pressure="warn", task_status="in_progress",
+                     rc=-15, ended_early="context full", context_full=True)]
+        rows = {k: ui.strip_ansi(v) for k, v in task.run_summary(recs, 98304, 2200)}
+        self.assertEqual(rows["this run"], "2 sessions in 36m40s · 1 done, 1 context full")
+        self.assertEqual(rows["work"], "18 steps · 14 tool calls, 1 failed · start-up 44s–53s")
+        self.assertEqual(rows["tokens"], "context peak 60.0K of 96K (61%) · 1.2M in (1.2M from cache) · 8.0K out")
+        self.assertEqual(rows["speed"], "5.7 t/s average · 5.4–6.0 per session")
+        self.assertEqual(rows["memory"], "wired peak 12.2 GB · available ≥ 0.7 GB · swap +3.3 GB · pressure warn")
+        self.assertEqual(task.run_summary([], 98304), [])
 
     def test_our_own_abort_is_not_an_error(self):
         from bonsai import events

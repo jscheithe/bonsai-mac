@@ -241,6 +241,8 @@ def time_limit(minutes: float, now=None) -> str:
 
 def tokens(n) -> str:
     n = int(n or 0)
+    if n >= 999_950:
+        return f"{n / 1_000_000:.1f}M"
     if n >= 1000:
         return f"{n / 1000:.1f}K"
     return str(n)

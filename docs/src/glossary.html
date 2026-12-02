@@ -14,11 +14,12 @@
 <tr><td>ended early</td><td>A session the runner stopped on purpose (task done, context full, time limit). Not a failure ([[task.RunResult]]).</td></tr>
 <tr><td>fingerprint</td><td>Hash of the plan files and <code>git status</code>, compared across a session to detect "no progress" ([[plan.Plan.fingerprint]]).</td></tr>
 <tr><td>GGUF</td><td>llama.cpp's model file format.</td></tr>
-<tr><td>iteration</td><td>One session of a task run; numbered <code>#NN</code>, logged as <code>iter-NN.jsonl</code>.</td></tr>
+<tr><td>iteration</td><td>The code's and the log files' name for a session: numbered <code>#NN</code>, logged as <code>iter-NN.jsonl</code>.</td></tr>
 <tr><td>journal</td><td><code>.bonsai/JOURNAL.jsonl</code>, append-only history of checkpoints.</td></tr>
 <tr><td>KV cache</td><td>The server's per-token memory of the conversation; its format (<code>f16</code>/<code>q4_0</code>) sets memory per token.</td></tr>
 <tr><td>llama-swap</td><td>The proxy on port 1235 that starts the llama-server for the requested profile ([[server.swap_config]]).</td></tr>
 <tr><td>multi / single mode</td><td>Eval modes: the task loop with many short sessions vs one long Kilo session.</td></tr>
+<tr><td>plan</td><td>Everything <code>bonsai task</code> keeps for one goal in <code>.bonsai/</code>: the task list, <code>PLAN.md</code>, the journal and the logs. It can take several runs to finish.</td></tr>
 <tr><td>normalise</td><td>The runner recomputing plan status and next task from the task list ([[plan.Plan.normalize]]).</td></tr>
 <tr><td>one-task guard</td><td>Ends a session shortly after its task is done or blocked ([[task.OneTaskGuard]]).</td></tr>
 <tr><td>pin</td><td>The exact model build bonsai-mac expects: commit, SHA-256 and size ([[config.MODEL_SHA256]]).</td></tr>
@@ -26,10 +27,12 @@
 <tr><td>program-running git setting</td><td>A repository config key that makes git execute something: fsmonitor, filter or diff drivers, hooks path, includes… ([[gitsafe.RISKY_KEYS]]).</td></tr>
 <tr><td>prompt injection</td><td>Text the model reads (code, docs, output) that steers what it does.</td></tr>
 <tr><td>reasoning budget</td><td>Server-side cap on thinking tokens per answer ([[config.Profile]] <code>reasoning_budget</code>).</td></tr>
+<tr><td>run</td><td>One call of <code>bonsai task</code>, from start until the plan is complete or the runner stops. A run has one or more sessions.</td></tr>
 <tr><td>runner</td><td>The <code>bonsai task</code> process: unsandboxed, trusted, supervises the sessions ([[task.run_task]]).</td></tr>
-<tr><td>session</td><td>One Kilo conversation (one <code>kilo run</code>). bonsai-mac gives each task a fresh one.</td></tr>
+<tr><td>session</td><td>One Kilo conversation (one <code>kilo run</code>), always working on one task. A task gets a fresh session; one that fills the context or hits the time limit continues in another.</td></tr>
 <tr><td>step</td><td>One model request and its tool calls; Kilo emits a <code>step_finish</code> event per step.</td></tr>
 <tr><td>suite</td><td>A text file of eval runs that resumes where it stopped ([[suites.run]]).</td></tr>
+<tr><td>task</td><td>One entry of the plan's task list, <code>T0</code> … <code>TN</code>: a small unit of work with its own check. Not to be confused with the <code>bonsai task</code> command, which runs the whole plan.</td></tr>
 <tr><td>T0</td><td>The first task of every plan: break the goal into small tasks.</td></tr>
 <tr><td>target</td><td>What a task run talks to: a local profile or another Kilo model ([[task.Target]]).</td></tr>
 <tr><td>variant</td><td>Kilo's reasoning effort: <code>low</code>, <code>medium</code>, <code>high</code>.</td></tr>
