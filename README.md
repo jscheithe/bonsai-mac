@@ -240,7 +240,7 @@ What bonsai-mac does about that:
 | Eval results get published with secrets in them | Run artifacts are scanned for common key and token formats. Hits are flagged in `report.md`, and `eval analyze --model` refuses to send such a run anywhere. | The scanner only knows common formats. Read what you publish. |
 | Other programs use the model server | It only listens on `127.0.0.1`. | It has no password, so any program on your Mac (and, in theory, a malicious web page through DNS rebinding) can use the model and read its request log. Run `bonsai stop` when you don't need it. |
 | Tampered downloads | The model comes from a pinned commit of the Hugging Face repository and must match a SHA-256 built into bonsai-mac (a file that doesn't match is deleted). `bonsai setup` also checks a model it finds elsewhere, e.g. from LM Studio, once. llama.cpp and llama-swap come from Homebrew, Kilo from npm. | llama-swap comes from its author's own Homebrew tap, not homebrew-core. |
-| Eval tasks from other people | — | A task's checks are shell commands. Only run tasks you trust. |
+| Eval problems from other people | — | A problem's checks are shell commands. Only run problems you trust. |
 
 `--unsafe-no-sandbox` turns these guards off. Only use it inside a virtual
 machine or a throwaway user account.

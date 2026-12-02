@@ -8,7 +8,7 @@ if ! cc -std=c89 -pedantic-errors -Wall -Wextra -c parson.c -o "$tmp.o"; then
   exit 1
 fi
 echo "ok: parson.c compiles with -std=c89 -pedantic-errors"
-cc -std=c99 -I. "$TASK_DIR/check/find_test.c" "$tmp.o" -o "$tmp" || {
+cc -std=c99 -I. "$PROBLEM_DIR/check/find_test.c" "$tmp.o" -o "$tmp" || {
   echo "FAIL: find tests do not link (missing or misdeclared API?)"
   exit 1
 }

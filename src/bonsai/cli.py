@@ -294,7 +294,7 @@ def cmd_eval(a, s: Settings) -> int:
             try:
                 root = evals.find_root()
             except evals.EvalError:
-                root = Path.cwd() / "evals"  # first task: start a collection here
+                root = Path.cwd() / "evals"  # first problem: start a collection here
         else:
             try:
                 root = evals.find_root()
@@ -306,11 +306,11 @@ def cmd_eval(a, s: Settings) -> int:
         if a.eval_cmd == "list":
             return evals.list_runs(root)
         if a.eval_cmd == "new":
-            return evals.new_task(root, a.name, a.repo, a.commit, a.description)
+            return evals.new_problem(root, a.name, a.repo, a.commit, a.description)
         if a.eval_cmd == "check":
-            return evals.check_task(root, a.task, a.against or "")
+            return evals.check_problem(root, a.problem, a.against or "")
         if a.eval_cmd == "run":
-            return evals.run(root, a.task, s, mode=a.mode, profile_name=a.profile or "", variant=a.variant,
+            return evals.run(root, a.problem, s, mode=a.mode, profile_name=a.profile or "", variant=a.variant,
                              dry_run=a.dry_run, model=a.model or "", max_minutes=a.max_minutes or 0)
         if a.eval_cmd == "suite":
             from . import suites
@@ -439,26 +439,26 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("eval", cmd_eval, "Repeatable agent runs collected in evals/runs/ for later analysis.")
     sp.add_argument("--evals", help="evals directory (default: ./evals or the nearest parent)")
     esub = sp.add_subparsers(dest="eval_cmd", parser_class=_Parser)
-    esub.add_parser("list", help="tasks and runs")
-    e = esub.add_parser("new", help="scaffold a new task in evals/tasks/")
-    e.add_argument("name", help="task name, e.g. parson-json-pointer")
+    esub.add_parser("list", help="problems and runs")
+    e = esub.add_parser("new", help="scaffold a new problem in evals/problems/")
+    e.add_argument("name", help="problem name, e.g. parson-json-pointer")
     e.add_argument("--repo", required=True, help="git URL (or path) of the project")
     e.add_argument("--commit", default="", help="commit to pin (default: the repo's current HEAD)")
     e.add_argument("--description", default="", help="one line for `bonsai eval list`")
-    e = esub.add_parser("check", help="run a task's checks on its baseline or on a solution")
-    e.add_argument("task")
+    e = esub.add_parser("check", help="run a problem's checks on its baseline or on a solution")
+    e.add_argument("problem")
     e.add_argument("--against", metavar="DIR", help="a working copy to check instead of the baseline")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help="run checks without a sandbox (VM only)")
-    e = esub.add_parser("run", help="start a run of a task")
-    e.add_argument("task")
+    e = esub.add_parser("run", help="start a run of a problem")
+    e.add_argument("problem")
     e.add_argument("--mode", choices=("multi", "single"), default="multi",
                    help="multi: bonsai task loop (default); single: one Kilo session")
-    e.add_argument("-p", "--profile", help="local profile (default from task.json, else `long`)")
+    e.add_argument("-p", "--profile", help="local profile (default from problem.json, else `long`)")
     e.add_argument("-m", "--model", help="any Kilo model instead, e.g. anthropic/claude-sonnet-4-5 (see `kilo models`)")
     e.add_argument("--variant", default="high", help="reasoning effort variant (default high)")
     e.add_argument("--max-minutes", type=float,
                    help="time limit for the whole run, both modes "
-                        f"(default from task.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
+                        f"(default from problem.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
     e.add_argument("--dry-run", action="store_true")
     e.add_argument("--unsafe-no-sandbox", action="store_true",
                    help="run without Kilo's sandbox and without the check sandbox (VM only)")

@@ -1,5 +1,5 @@
 {
-  "description": "easy: one small array search function for parson (measures task overhead)",
+  "description": "easy: one small array search function for parson (measures the overhead of the task loop)",
   "repo": "https://github.com/kgabis/parson.git",
   "commit": "ec53fb6",
   "prompt": "PROMPT.md",
@@ -8,6 +8,6 @@
   "max_iter": 15,
   "checks": [
     {"name": "make test", "run": "make test >/dev/null && ./test", "timeout": 300},
-    {"name": "hidden find tests", "run": "sh \"$TASK_DIR/check/run.sh\"", "timeout": 120}
+    {"name": "hidden find tests", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 120}
   ]
 }

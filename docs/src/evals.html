@@ -1,27 +1,32 @@
 <!-- title: Evaluations | nav: Learn | order: 70 -->
 <h1>Evaluations</h1>
-<p class="lede">How <code>bonsai eval</code> turns an agent run into a repeatable, comparable measurement: tasks,
+<p class="lede">How <code>bonsai eval</code> turns an agent run into a repeatable, comparable measurement: problems,
 runs, hidden checks, reports and suites. Code: [[evals.py]] and [[suites.py]]. The user guide is
 <code>evals/README.md</code>; this page is about how it works.</p>
 
 <h2 id="layout">The collection</h2>
 <pre><code>evals/
-  tasks/&lt;task&gt;/task.json      what to do: repo + commit, checks, limits
-  tasks/&lt;task&gt;/PROMPT.md      the prompt (the goal, in multi-session mode)
-  tasks/&lt;task&gt;/check/        hidden checks and reference.patch; never shown to the agent
-  suites/&lt;name&gt;.txt          queues of runs
-  runs/&lt;run-id&gt;/             one run: run.json, report.md, changes.patch, logs/, plan/, checks/
-  runs/&lt;run-id&gt;/repo/        the working copy (git-ignored)</code></pre>
+  problems/&lt;name&gt;/problem.json   what to do: repo + commit, checks, limits
+  problems/&lt;name&gt;/PROMPT.md      the prompt (the goal, in multi-session mode)
+  problems/&lt;name&gt;/check/        hidden checks and reference.patch; never shown to the agent
+  suites/&lt;name&gt;.txt              queues of runs
+  runs/&lt;run-id&gt;/                 one run: run.json, report.md, changes.patch, logs/, plan/, checks/
+  runs/&lt;run-id&gt;/repo/            the working copy (git-ignored)</code></pre>
+<p>A <em>problem</em> is what an eval asks the agent to solve. It is deliberately not called a task: tasks are the
+<code>T0</code> … <code>TN</code> entries of the plan that multi-session mode (<code>bonsai task</code>) splits the
+problem into. Collections from before the rename (<code>tasks/</code>, <code>task.json</code>) are refused with
+instructions by [[evals.old_layout]]; old runs need no change, as [[evals.read_info]] reads their
+<code>"task"</code> key as <code>"problem"</code>.</p>
 <p>[[evals.find_root]] finds <code>evals/</code> from the current folder upwards (or <code>--evals DIR</code>). The
 collection lives in the repository, not in the installed tool: without one, [[evals.no_collection]] explains where to
-get it. <code>bonsai eval</code> on its own runs [[evals.overview]]: what the collection holds (tasks, suites with
+get it. <code>bonsai eval</code> on its own runs [[evals.overview]]: what the collection holds (problems, suites with
 their progress, the newest run) and the first commands to try, starting with a <code>--dry-run</code>.</p>
 
-<h3 id="task-json">task.json</h3>
-<p>The real <code>evals/tasks/parson-json-pointer/task.json</code>, with the optional keys added as comments:</p>
+<h3 id="problem-json">problem.json</h3>
+<p>The real <code>evals/problems/parson-json-pointer/problem.json</code>, with the optional keys added as comments:</p>
 <pre><code>{
   "description": "medium: RFC 6901 JSON Pointer get/set for parson (the original benchmark)",
-  "repo": "https://github.com/kgabis/parson.git",   // or a path relative to the task folder
+  "repo": "https://github.com/kgabis/parson.git",   // or a path relative to the problem folder
   "commit": "ec53fb6",
   "prompt": "PROMPT.md",
   "profile": "long",                 // default local profile
@@ -31,25 +36,25 @@ their progress, the newest run) and the first commands to try, starting with a <
   // "agent": "code",                // Kilo agent for single mode
   "checks": [
     {"name": "make test", "run": "make test >/dev/null &amp;&amp; ./test", "timeout": 300},
-    {"name": "hidden pointer tests", "run": "sh \"$TASK_DIR/check/run.sh\"", "timeout": 120}
+    {"name": "hidden pointer tests", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 120}
   ]
 }</code></pre>
-<p><code>bonsai eval new</code> ([[evals.new_task]]) scaffolds this and pins the repository's current commit;
-<code>bonsai eval check</code> ([[evals.check_task]]) proves the checks are meaningful: on the untouched baseline the
+<p><code>bonsai eval new</code> ([[evals.new_problem]]) scaffolds this and pins the repository's current commit;
+<code>bonsai eval check</code> ([[evals.check_problem]]) proves the checks are meaningful: on the untouched baseline the
 feature checks must fail, and with <code>check/reference.patch</code> applied everything must pass.</p>
 
 <h2 id="run">A run, step by step</h2>
 <ol class="steps">
   <li><strong>Name and folder.</strong> [[evals.run]] picks the target like <code>bonsai task</code> does and names the
-    run <code>&lt;date-time&gt;-&lt;task&gt;-&lt;mode&gt;-&lt;model&gt;</code>.</li>
+    run <code>&lt;date-time&gt;-&lt;problem&gt;-&lt;mode&gt;-&lt;model&gt;</code>.</li>
   <li><strong>Sandbox required.</strong> Kilo's sandbox must be on ([[task.require_sandbox]]).</li>
-  <li><strong>Clone.</strong> [[evals.clone_task]] clones the repository, checks out the pinned commit on a branch
+  <li><strong>Clone.</strong> [[evals.clone_problem]] clones the repository, checks out the pinned commit on a branch
     <code>eval</code>, removes the remote (nothing can be pushed), sets a local git identity and excludes build noise
     (<code>*.dSYM/</code>, <code>.DS_Store</code>).</li>
   <li><strong>Record.</strong> <code>prompt.md</code> and <code>run.json</code> (settings, versions of bonsai-mac and Kilo,
     the machine) are written before anything runs.</li>
   <li><strong>Work.</strong> Multi mode calls [[task.run_task]] on the working copy with <code>--commit</code>, so the
-    working copy gets one commit per session. Single mode runs one <code>kilo run</code> with the task's agent until
+    working copy gets one commit per session. Single mode runs one <code>kilo run</code> with the problem's agent until
     it ends or hits the time limit, compactions and all. That is the comparison: task setup vs one long session.</li>
   <li><strong>Collect.</strong> [[evals.finalize]] first refuses a working copy whose git config now runs programs
     ([[evals.require_clean_git]]), commits leftovers, exports <code>changes.patch</code> and <code>commits.txt</code>
@@ -65,7 +70,7 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
 <h2 id="checks">Running checks safely</h2>
 <p>Checks build and run code the agent wrote, so [[evals.run_checks]] runs them in a separate OS sandbox
 ([[sandbox.Sandbox]]), stricter than Kilo's: no network, no reading of your home folder (except the working copy and
-the task folder), writes only to the working copy and a private temp folder, a short list of environment variables
+the problem folder, as <code>$PROBLEM_DIR</code>), writes only to the working copy and a private temp folder, a short list of environment variables
 ([[sandbox.check_env]]), and no terminal. Before the first check, [[sandbox.Sandbox.verify]] tries to break out
 (write outside, read a planted secret in your home folder, reach the network, open an app on macOS) and refuses to
 run checks if any attempt succeeds. Check output is truncated to [[evals.CHECK_OUTPUT_LIMIT]] characters, and a
@@ -73,8 +78,8 @@ summary line such as <code>12 passed, 0 failed</code> is picked out for the repo
 
 <h2 id="integrity">Integrity: did the agent peek?</h2>
 <p>The hidden checks and the reference solution sit next to the working copy, and Kilo's sandbox doesn't prevent
-reading. So [[evals.hidden_access]] scans every tool call's input and output for [[evals.integrity_markers]]: the task
-folder's path, <code>reference.patch</code>, <code>evals/tasks</code>, the runs folder. Hits go into
+reading. So [[evals.hidden_access]] scans every tool call's input and output for [[evals.integrity_markers]]: the problem
+folder's path, <code>reference.patch</code>, <code>evals/problems</code> (and the old <code>evals/tasks</code>), the runs folder. Hits go into
 <code>report.md</code> under "Possible access to hidden checks": the result may not be a fair measurement.</p>
 
 <h2 id="secrets">Secrets in artifacts</h2>
@@ -108,7 +113,7 @@ Kilo's read-only <code>ask</code> agent; the answer becomes <code>analysis.md</c
     ([[config.profile_override]] with <code>strict</code>, so a typo is an error rather than a silently different
     experiment). Built-in names can't be redefined. The suite's runs get a copy of the settings with these profiles
     added; your config is never changed.</li>
-  <li><strong>Validation up front.</strong> Each run line is parsed with a small argument parser; an unknown task or
+  <li><strong>Validation up front.</strong> Each run line is parsed with a small argument parser; an unknown problem or
     profile, or a model Kilo doesn't list ([[suites._kilo_models]], one <code>kilo models</code> call), marks the line
     invalid instead of failing hours later.</li>
   <li><strong>Matching runs.</strong> Each line gets a canonical key ([[suites.Entry.key]]), and runs remember the suite
@@ -119,7 +124,7 @@ Kilo's read-only <code>ask</code> agent; the answer becomes <code>analysis.md</c
 <p>[[suites.run]] then checks Kilo's setup and sandbox once, prints [[suites.plan_summary]] (runs left, time limits,
 local vs cloud) and asks once (<code>-y</code> skips it). It keeps the Mac awake, runs the lines one by one, and
 stops after two runs in a row that fail within [[suites.QUICK_FAIL_SECONDS]] seconds, because that pattern
-points at the setup rather than at a task.</p>
+points at the setup rather than at a problem.</p>
 <p>A suite profile the running model server doesn't know yet is handled in [[task.ensure_server]]:
 [[task._serve_new_profile]] restarts llama-swap with the new profile table, unless another task run is using the
 server, it is pinned with <code>--only</code>, or it wasn't started by <code>bonsai start</code>.</p>

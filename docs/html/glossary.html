@@ -40,6 +40,7 @@
 <tr><td>normalise</td><td>The runner recomputing plan status and next task from the task list (<a class="ref" href="api-plan.html#Plan-normalize"><code>plan.Plan.normalize()</code></a>).</td></tr>
 <tr><td>one-task guard</td><td>Ends a session shortly after its task is done or blocked (<a class="ref" href="api-task.html#OneTaskGuard"><code>task.OneTaskGuard</code></a>).</td></tr>
 <tr><td>pin</td><td>The exact model build bonsai-mac expects: commit, SHA-256 and size (<a class="ref" href="api-config.html#MODEL_SHA256"><code>config.MODEL_SHA256</code></a>).</td></tr>
+<tr><td>problem</td><td>What an eval asks the agent to solve: a repository at a pinned commit, a prompt and hidden checks, in <code>evals/problems/&lt;name&gt;/</code> (<a class="ref" href="api-evals.html#load_problem"><code>evals.load_problem()</code></a>). Called an eval task before; renamed so that <em>task</em> means only the plan's <code>T0</code> … <code>TN</code>.</td></tr>
 <tr><td>profile</td><td>A server configuration: context size, KV format, output reserve, reasoning budget (<a class="ref" href="api-config.html#Profile"><code>config.Profile</code></a>). Kilo sees it as model <code>bonsai/bonsai-&lt;name&gt;</code>.</td></tr>
 <tr><td>program-running git setting</td><td>A repository config key that makes git execute something: fsmonitor, filter or diff drivers, hooks path, includes… (<a class="ref" href="api-gitsafe.html#RISKY_KEYS"><code>gitsafe.RISKY_KEYS</code></a>).</td></tr>
 <tr><td>prompt injection</td><td>Text the model reads (code, docs, output) that steers what it does.</td></tr>
@@ -49,7 +50,7 @@
 <tr><td>session</td><td>One Kilo conversation (one <code>kilo run</code>), always working on one task. A task gets a fresh session; one that fills the context or hits the time limit continues in another.</td></tr>
 <tr><td>step</td><td>One model request and its tool calls; Kilo emits a <code>step_finish</code> event per step.</td></tr>
 <tr><td>suite</td><td>A text file of eval runs that resumes where it stopped (<a class="ref" href="api-suites.html#run"><code>suites.run()</code></a>).</td></tr>
-<tr><td>task</td><td>One entry of the plan's task list, <code>T0</code> … <code>TN</code>: a small unit of work with its own check. Not to be confused with the <code>bonsai task</code> command, which runs the whole plan.</td></tr>
+<tr><td>task</td><td>One entry of the plan's task list, <code>T0</code> … <code>TN</code>: a small unit of work with its own check. The <code>bonsai task</code> command runs the whole plan. In an eval, what the agent solves is a <em>problem</em>, not a task.</td></tr>
 <tr><td>T0</td><td>The first task of every plan: break the goal into small tasks.</td></tr>
 <tr><td>target</td><td>What a task run talks to: a local profile or another Kilo model (<a class="ref" href="api-task.html#Target"><code>task.Target</code></a>).</td></tr>
 <tr><td>variant</td><td>Kilo's reasoning effort: <code>low</code>, <code>medium</code>, <code>high</code>.</td></tr>

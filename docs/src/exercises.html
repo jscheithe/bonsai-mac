@@ -47,7 +47,7 @@ does that cost in a task run?</summary>
 start-up (under a minute with a warm prompt cache, minutes without). Whether speed wins depends on the task; that is what the eval suites measure.</p></details>
 
 <details><summary>10. An eval run shows a perfect score but "Possible access to hidden checks". What does that mean?</summary>
-<p>A tool call's input or output mentioned the task folder, <code>reference.patch</code> or another run
+<p>A tool call's input or output mentioned the problem folder, <code>reference.patch</code> or another run
 ([[evals.hidden_access]]). Kilo's sandbox doesn't block reading, so the agent may have looked at the answer; treat the
 score as suspect and read the transcript.</p></details>
 

@@ -41,16 +41,16 @@ effect with an eval suite before and after: prompt changes that look obviously b
 <p>Runner-side behaviour (when a session ends) lives in the guards: [[task.OneTaskGuard]], [[task.ContextGuard]] and
 the stop conditions in [[task._loop]]. Each has tests in <code>tests/test_task.py</code>.</p>
 
-<h2 id="eval-task">Add an eval task</h2>
+<h2 id="eval-problem">Add an eval problem</h2>
 <ol class="steps">
-  <li><code>bonsai eval new my-task --repo https://github.com/org/project.git</code> pins the current commit and writes
-    a skeleton ([[evals.new_task]]).</li>
+  <li><code>bonsai eval new my-problem --repo https://github.com/org/project.git</code> pins the current commit and writes
+    a skeleton ([[evals.new_problem]]).</li>
   <li>Write <code>PROMPT.md</code>: everything a hidden check tests must be stated there.</li>
-  <li>Write the hidden checks in <code>check/run.sh</code> (it runs in the working copy, with <code>$TASK_DIR</code> set,
+  <li>Write the hidden checks in <code>check/run.sh</code> (it runs in the working copy, with <code>$PROBLEM_DIR</code> set,
     inside the check sandbox: no network) and put a known-good solution in <code>check/reference.patch</code>.</li>
-  <li><code>bonsai eval check my-task</code>: feature checks must fail on the baseline, and everything must pass with
-    the reference ([[evals.check_task]]). Break the reference on purpose once to see that a test notices.</li>
-  <li><code>bonsai eval run my-task --dry-run</code>, then for real.</li>
+  <li><code>bonsai eval check my-problem</code>: feature checks must fail on the baseline, and everything must pass with
+    the reference ([[evals.check_problem]]). Break the reference on purpose once to see that a test notices.</li>
+  <li><code>bonsai eval run my-problem --dry-run</code>, then for real.</li>
   <li>To compare setups, add lines to a suite in <code>evals/suites/</code>. A profile only the experiment needs goes
     in the suite file itself (<code>profile name {json}</code>), not in everyone's config. Write the comment block at
     the top for a newcomer: what the suite compares and roughly how long it takes; it is shown before the suite

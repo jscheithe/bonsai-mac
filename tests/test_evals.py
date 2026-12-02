@@ -35,14 +35,15 @@ class _EvalBase(IsolatedTest):
         commit = subprocess.run(git + ["rev-parse", "--short", "HEAD"], capture_output=True,
                                 text=True).stdout.strip()
         self.root = self.tmp / "evals"
-        task = self.root / "tasks" / "hello"
-        task.mkdir(parents=True)
+        problem = self.root / "problems" / "hello"
+        problem.mkdir(parents=True)
         (self.root / "runs").mkdir()
-        (task / "PROMPT.md").write_text("Write hello.txt\n")
-        (task / "task.json").write_text(json.dumps({
+        (problem / "PROMPT.md").write_text("Write hello.txt\n")
+        (problem / "problem.json").write_text(json.dumps({
             "description": "test", "repo": str(src), "commit": commit, "allowed_files": ["hello.txt"],
             "checks": [{"name": "has hello", "run": "grep -q hello hello.txt"},
-                       {"name": "task dir visible", "run": "test -f \"$TASK_DIR/PROMPT.md\""}],
+                       {"name": "problem dir visible",
+                        "run": "test -f \"$PROBLEM_DIR/PROMPT.md\" && test \"$TASK_DIR\" = \"$PROBLEM_DIR\""}],
         }))
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
@@ -115,7 +116,7 @@ class EvalTests(_EvalBase):
         done = next((self.root / "runs").iterdir())
         live = self.root / "runs" / "2026-01-01-hello-multi-long"     # status running: left alone
         live.mkdir()
-        (live / "run.json").write_text(json.dumps({"id": live.name, "task": "hello", "status": "running"}))
+        (live / "run.json").write_text(json.dumps({"id": live.name, "problem": "hello", "status": "running"}))
         bad = self.root / "runs" / "2026-01-02-hello-broken"
         bad.mkdir()
         (bad / "run.json").write_text("{not json")
@@ -223,7 +224,7 @@ class EvalTests(_EvalBase):
         self.assertIn("cloud/big-model", out)
 
     def test_peeking_at_hidden_checks_is_flagged(self):
-        check_file = self.root / "tasks/hello/check/secret_test.c"
+        check_file = self.root / "problems/hello/check/secret_test.c"
         check_file.parent.mkdir(parents=True, exist_ok=True)
         check_file.write_text("/* hidden */\n")
         script = json.loads((self.tmp / "script.json").read_text())
@@ -232,7 +233,7 @@ class EvalTests(_EvalBase):
                 "status": "completed", "input": {"filePath": str(check_file)}, "output": "/* hidden */"}}},
             {"type": "tool_use", "part": {"tool": "bash", "state": {
                 "status": "completed", "input": {"command": "grep -rl json_value ~ | head"},
-                "output": "../../tasks/hello/check/secret_test.c\n", "metadata": {"exit": 0}}}},
+                "output": "../../problems/hello/check/secret_test.c\n", "metadata": {"exit": 0}}}},
             {"type": "tool_use", "part": {"tool": "read", "state": {
                 "status": "completed", "input": {"filePath": "pointer_test.c"}, "output": "own test file"}}},
         ]
@@ -261,20 +262,51 @@ class EvalTests(_EvalBase):
         self.assertTrue(info["checks"])                       # checks still ran on what was there
         self.assertIn("status: **timeout**", (rdir / "report.md").read_text())
 
-    def test_dry_run_and_unknown_task(self):
+    def test_dry_run_and_unknown_problem(self):
         rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), dry_run=True)
         self.assertEqual(rc, 0)
         self.assertIn("24 h, until", out)  # default limit, shown up front
         self.assertEqual(list((self.root / "runs").iterdir()), [])
         with self.assertRaises(evals.EvalError):
-            evals.load_task(self.root, "nope")
+            evals.load_problem(self.root, "nope")
 
     def test_find_root(self):
         # find_root resolves symlinks (/var -> /private/var on macOS)
         self.assertEqual(evals.find_root(self.tmp), self.root.resolve())
-        self.assertEqual(evals.find_root(self.root / "tasks" / "hello"), self.root.resolve())
+        self.assertEqual(evals.find_root(self.root / "problems" / "hello"), self.root.resolve())
         with self.assertRaises(evals.EvalError):
             evals.find_root(Path("/"))
+
+    def test_old_layout_is_explained(self):
+        (self.root / "problems").rename(self.root / "tasks")
+        with self.assertRaisesRegex(evals.EvalError, "Rename tasks/ to problems/"):
+            evals.find_root(self.tmp)
+        with self.assertRaisesRegex(evals.EvalError, "old layout"):
+            evals.load_problem(self.root, "hello")
+
+    def test_runs_from_before_the_rename(self):
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        self.assertEqual(rc, 0, out)
+        rdir = next((self.root / "runs").iterdir())
+        info = json.loads((rdir / "run.json").read_text())
+        self.assertEqual(info["problem"], "hello")
+        # rewrite it the way older versions did: "task" right after "id"
+        old = {("task" if k == "problem" else k): v for k, v in info.items()}
+        (rdir / "run.json").write_text(json.dumps(old))
+        self.assertEqual(evals.read_info(rdir)["problem"], "hello")
+        self.assertEqual(list(evals.read_info(rdir))[:2], ["id", "problem"])
+        rc, out = self.capture(evals.list_runs, self.root)
+        self.assertIn("2/2 pass", out)
+        rc, out = self.capture(evals.report_cmd, self.root, rdir.name)
+        self.assertEqual(rc, 0, out)
+        info = json.loads((rdir / "run.json").read_text())             # migrated on rewrite
+        self.assertEqual((info.get("problem"), "task" in info), ("hello", False))
+        self.assertIn("- problem: `hello`", (rdir / "report.md").read_text())
+        # sessions of older runs mention the old folder: still flagged
+        markers = evals.integrity_markers(self.root, "hello")
+        self.assertIn("evals/tasks", markers)
+        self.assertIn("tasks/hello", markers)
+        self.assertIn("problems/hello", markers)
 
     def test_scrub(self):
         repo = self.tmp / "r"
@@ -283,37 +315,37 @@ class EvalTests(_EvalBase):
 
 
 class AuthoringTests(_EvalBase):
-    def test_new_task_scaffold_and_check(self):
-        src = json.loads((self.root / "tasks/hello/task.json").read_text())["repo"]
-        rc, out = self.capture(evals.new_task, self.root, "feature-x", src, description="demo")
+    def test_new_problem_scaffold_and_check(self):
+        src = json.loads((self.root / "problems/hello/problem.json").read_text())["repo"]
+        rc, out = self.capture(evals.new_problem, self.root, "feature-x", src, description="demo")
         self.assertEqual(rc, 0, out)
-        tdir = self.root / "tasks/feature-x"
-        spec = json.loads((tdir / "task.json").read_text())
+        tdir = self.root / "problems/feature-x"
+        spec = json.loads((tdir / "problem.json").read_text())
         self.assertEqual(len(spec["commit"]), 7)          # pinned to the repo's HEAD
         self.assertTrue((tdir / "PROMPT.md").exists())
         self.assertTrue((tdir / "check/README.md").exists())
         with self.assertRaises(evals.EvalError):
-            evals.new_task(self.root, "feature-x", src)
+            evals.new_problem(self.root, "feature-x", src)
         with self.assertRaises(evals.EvalError):
-            evals.new_task(self.root, "Feature X", src)
+            evals.new_problem(self.root, "Feature X", src)
         # the scaffolded hidden test fails on the baseline until it is written
-        rc, out = self.capture(evals.check_task, self.root, "feature-x")
+        rc, out = self.capture(evals.check_problem, self.root, "feature-x")
         self.assertIn("hidden tests failed", out)
         self.assertIn("hidden tests not written yet", out)
 
     def test_check_validates_reference_patch(self):
-        ref = self.root / "tasks/hello/check"
+        ref = self.root / "problems/hello/check"
         ref.mkdir(parents=True, exist_ok=True)
         (ref / "reference.patch").write_text(
             "diff --git a/hello.txt b/hello.txt\nnew file mode 100644\nindex 0000000..ce01362\n"
             "--- /dev/null\n+++ b/hello.txt\n@@ -0,0 +1 @@\n+hello\n")
-        rc, out = self.capture(evals.check_task, self.root, "hello")
+        rc, out = self.capture(evals.check_problem, self.root, "hello")
         self.assertEqual(rc, 0, out)
         self.assertIn("the reference solution passes every check", out)
         (ref / "reference.patch").write_text(
             "diff --git a/hello.txt b/hello.txt\nnew file mode 100644\nindex 0000000..e3a4b3f\n"
             "--- /dev/null\n+++ b/hello.txt\n@@ -0,0 +1 @@\n+bye\n")
-        rc, out = self.capture(evals.check_task, self.root, "hello")
+        rc, out = self.capture(evals.check_problem, self.root, "hello")
         self.assertEqual(rc, 1)
         self.assertIn("the reference solution fails", out)
 
@@ -321,11 +353,11 @@ class AuthoringTests(_EvalBase):
         sol = self.tmp / "solution"
         sol.mkdir()
         (sol / "hello.txt").write_text("hello\n")
-        rc, out = self.capture(evals.check_task, self.root, "hello", str(sol))
+        rc, out = self.capture(evals.check_problem, self.root, "hello", str(sol))
         self.assertEqual(rc, 0, out)
         self.assertIn("every check passes", out)
         (sol / "hello.txt").write_text("bye\n")
-        rc, out = self.capture(evals.check_task, self.root, "hello", str(sol))
+        rc, out = self.capture(evals.check_problem, self.root, "hello", str(sol))
         self.assertEqual(rc, 1)
 
     def test_check_summary_prefers_test_counts(self):
@@ -341,10 +373,10 @@ class SandboxGateTests(_EvalBase):
     def test_checks_refuse_to_run_without_a_working_sandbox(self):
         with mock.patch.object(Sandbox, "verify", return_value=["sandboxed commands can reach the network"]):
             with self.assertRaises(evals.EvalError):
-                self.capture(evals.check_task, self.root, "hello")
+                self.capture(evals.check_problem, self.root, "hello")
             evals.ALLOW_UNSANDBOXED = True
             try:
-                rc, out = self.capture(evals.check_task, self.root, "hello")
+                rc, out = self.capture(evals.check_problem, self.root, "hello")
             finally:
                 evals.ALLOW_UNSANDBOXED = False
         self.assertIn("WITHOUT a sandbox", out)
@@ -375,7 +407,7 @@ class SuiteTests(_EvalBase):
             "hello --mode single -p long\n"
             "hello --mode single -p long   # the same twice: two runs\n"
             "hello --mode single -p nope\n"
-            "missing-task\n"
+            "missing-problem\n"
             "hello --bogus\n")
 
     def test_runs_pending_entries_once_and_resumes(self):
@@ -386,7 +418,7 @@ class SuiteTests(_EvalBase):
         info = json.loads((runs[0] / "run.json").read_text())
         self.assertEqual((info["suite"], info["suite_entry"]), ("nightly", "hello --mode single -p long"))
         self.assertIn("unknown profile `nope`", out)
-        self.assertIn("unknown task 'missing-task'", out)
+        self.assertIn("unknown problem 'missing-problem'", out)
         self.assertIn("hello --bogus", out)                  # an unparsable line is shown as written
         self.assertIn("2/5 done", out)
 
@@ -445,11 +477,11 @@ class SuiteTests(_EvalBase):
         (self.root / "suites" / "cloud.txt").write_text("hello -m prov/known\nhello -m prov/gone\n")
         with mock.patch.object(self.suites, "_kilo_models", return_value={"prov/known"}):
             suite = self.suites.parse(self.root, "cloud", Settings.load())
-        self.assertEqual(suite.entries[0].problem, "")
-        self.assertIn("Kilo has no model `prov/gone`", suite.entries[1].problem)
+        self.assertEqual(suite.entries[0].error, "")
+        self.assertIn("Kilo has no model `prov/gone`", suite.entries[1].error)
         with mock.patch.object(self.suites, "_kilo_models", return_value=None):
             suite = self.suites.parse(self.root, "cloud", Settings.load())
-        self.assertIn("needs Kilo's model list", suite.entries[0].problem)
+        self.assertIn("needs Kilo's model list", suite.entries[0].error)
 
     def test_summary_before_start(self):
         (self.root / "suites" / "mix.txt").write_text("hello -p long --max-minutes 90\nhello -m prov/x\n")
@@ -480,8 +512,8 @@ class SuiteTests(_EvalBase):
         repo_evals = Path(__file__).resolve().parents[1] / "evals"
         for name in self.suites.names(repo_evals):
             suite = self.suites.parse(repo_evals, name, Settings.load(), check_models=False)
-            self.assertEqual(suite.problems, [], name)
-            self.assertEqual([e.text for e in suite.entries if e.problem], [], name)
+            self.assertEqual(suite.errors, [], name)
+            self.assertEqual([e.text for e in suite.entries if e.error], [], name)
 
 
 class ReportSessionsTests(unittest.TestCase):
@@ -506,7 +538,7 @@ class EvalOverviewTests(_EvalBase):
         from bonsai import cli
         rc, out = self.capture(cli.main, ["eval", "--evals", str(self.root)])
         self.assertEqual(rc, 0, out)
-        self.assertIn("tasks", out)
+        self.assertIn("problems", out)
         self.assertIn("Getting started", out)
         self.assertIn("bonsai eval run hello --dry-run", out)
 

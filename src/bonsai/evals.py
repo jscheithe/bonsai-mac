@@ -1,11 +1,15 @@
 """`bonsai eval`: repeatable agent runs, kept as a collection for later analysis.
 
-    evals/tasks/<task>/task.json     what to do (repo + commit, prompt, checks)
-    evals/runs/<run-id>/             one run: run.json, report.md, changes.patch,
-                                     logs/, plan/, checks/  (all path-free text)
-    evals/runs/<run-id>/repo/        the working copy with its own git history
-                                     (the agent commits there; ignored by the
-                                     outer repo because it is a nested repo)
+    evals/problems/<name>/problem.json   what to do (repo + commit, prompt, checks)
+    evals/runs/<run-id>/                 one run: run.json, report.md, changes.patch,
+                                         logs/, plan/, checks/  (all path-free text)
+    evals/runs/<run-id>/repo/            the working copy with its own git history
+                                         (the agent commits there; ignored by the
+                                         outer repo because it is a nested repo)
+
+An eval *problem* is what the agent is asked to solve. It is not a *task*: those
+are the T0 … TN entries of the plan that `bonsai task` (the multi-session mode)
+splits a goal into.
 """
 from __future__ import annotations
 
@@ -47,23 +51,46 @@ class NoSandbox(EvalError):
 def find_root(start: Path | None = None) -> Path:
     here = (start or Path.cwd()).resolve()
     for d in (here, *here.parents):
-        if d.name == "evals" and (d / "tasks").is_dir():
-            return d
-        if (d / "evals" / "tasks").is_dir():
-            return d / "evals"
+        for root in ((d,) if d.name == "evals" else ()) + (d / "evals",):
+            if (root / "problems").is_dir():
+                return root
+            if (root / "tasks").is_dir():
+                old_layout(root)
     raise EvalError("no evals/ directory found here or above; pass --evals DIR")
 
 
-def load_task(root: Path, name: str) -> tuple[Path, dict]:
-    tdir = root / "tasks" / name
+def old_layout(root: Path) -> None:
+    """Collections made before eval tasks were called problems."""
+    if (root / "tasks").is_dir() and not (root / "problems").is_dir():
+        raise EvalError(f"{ui.home_path(root)} uses the old layout: eval tasks are now called problems. "
+                        "Rename tasks/ to problems/ and each task.json to problem.json, and use "
+                        "$PROBLEM_DIR in checks ($TASK_DIR still works). Existing runs need no change")
+
+
+def problem_names(root: Path) -> list[str]:
+    d = root / "problems"
+    return sorted(p.name for p in d.iterdir() if (p / "problem.json").exists()) if d.is_dir() else []
+
+
+def load_problem(root: Path, name: str) -> tuple[Path, dict]:
+    old_layout(root)
+    pdir = root / "problems" / name
     try:
-        spec = json.loads((tdir / "task.json").read_text())
+        spec = json.loads((pdir / "problem.json").read_text())
     except FileNotFoundError:
-        names = ", ".join(sorted(p.name for p in (root / "tasks").iterdir() if (p / "task.json").exists()))
-        raise EvalError(f"unknown task '{name}' (available: {names or 'none'})") from None
+        names = ", ".join(problem_names(root))
+        raise EvalError(f"unknown problem '{name}' (available: {names or 'none'})") from None
     except ValueError as exc:
-        raise EvalError(f"{tdir / 'task.json'}: {exc}") from None
-    return tdir, spec
+        raise EvalError(f"{pdir / 'problem.json'}: {exc}") from None
+    return pdir, spec
+
+
+def read_info(rdir: Path) -> dict:
+    """A run's run.json. Runs made before the rename keep the problem under "task"."""
+    info = json.loads((rdir / "run.json").read_text())
+    if "task" in info and "problem" not in info:
+        info = {("problem" if k == "task" else k): v for k, v in info.items()}
+    return info
 
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
@@ -99,7 +126,7 @@ REPO_URL = "https://github.com/jscheithe/bonsai-mac"
 def no_collection() -> None:
     """What to do when there is no evals/ folder (e.g. after installing with uv)."""
     ui.fail("no evals/ folder here or in a folder above")
-    ui.hint("evals live next to your projects, not in the installed tool. The example tasks and suites")
+    ui.hint("evals live next to your projects, not in the installed tool. The example problems and suites")
     ui.hint("are in the bonsai-mac repository:")
     ui.say(f"      git clone {REPO_URL} && cd bonsai-mac && bonsai eval")
     ui.hint("or start your own collection in this folder:  bonsai eval new <name> --repo <git url>")
@@ -109,13 +136,13 @@ def no_collection() -> None:
 def overview(root: Path, settings: Settings) -> int:
     """`bonsai eval` without a subcommand: what is here and how to start."""
     from . import suites
-    tasks = sorted(p.name for p in (root / "tasks").iterdir() if (p / "task.json").exists())
+    problems = problem_names(root)
     runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) \
         if (root / "runs").is_dir() else []
     ui.heading(f"Evals  {ui.muted(ui.home_path(root))}")
-    ui.say("    An eval runs one task (a repository at a pinned commit, a prompt and hidden checks) on one")
+    ui.say("    An eval runs one problem (a repository at a pinned commit, a prompt and hidden checks) on one")
     ui.say("    model, then checks the result in a sandbox and writes a report, so setups can be compared.")
-    rows = [["tasks", str(len(tasks)), ", ".join(tasks) or ui.muted("none yet"), "bonsai eval list"]]
+    rows = [["problems", str(len(problems)), ", ".join(problems) or ui.muted("none yet"), "bonsai eval list"]]
     suite_bits = []
     for name in suites.names(root):
         try:
@@ -128,7 +155,7 @@ def overview(root: Path, settings: Settings) -> int:
     newest = ""
     if runs:
         try:
-            info = json.loads((runs[-1] / "run.json").read_text())
+            info = read_info(runs[-1])
             newest = f"newest {runs[-1].name} ({info.get('status', '?')})"
         except (OSError, ValueError):
             newest = f"newest {runs[-1].name}"
@@ -139,8 +166,8 @@ def overview(root: Path, settings: Settings) -> int:
         pad = " " * (w[2] - len(ui.strip_ansi(what)))
         ui.say(f"    {label.ljust(w[0])}  {count.rjust(w[1])}  {what}{pad}  {ui.muted(cmd)}")
     ui.heading("Getting started")
-    first = tasks[0] if tasks else ""
-    if "parson-array-find" in tasks:
+    first = problems[0] if problems else ""
+    if "parson-array-find" in problems:
         first = "parson-array-find"
     steps = []
     if first:
@@ -151,8 +178,8 @@ def overview(root: Path, settings: Settings) -> int:
         name = suites.names(root)[0] if "local" not in suites.names(root) else "local"
         steps += [(f"bonsai eval suite {name} --list", "a planned series of runs, and what it compares"),
                   (f"bonsai eval suite {name}", "work through it; Ctrl-C stops, rerun to continue")]
-    if not tasks:
-        steps += [("bonsai eval new <name> --repo <git url>", "create the first task")]
+    if not problems:
+        steps += [("bonsai eval new <name> --repo <git url>", "create the first problem")]
     pad = max(len(c) for c, _ in steps)
     for cmd, what in steps:
         ui.say(f"    {ui.accent(cmd.ljust(pad))}  {ui.muted(what)}")
@@ -165,15 +192,15 @@ def overview(root: Path, settings: Settings) -> int:
 
 
 def list_runs(root: Path) -> int:
-    tasks = sorted(p.name for p in (root / "tasks").iterdir() if (p / "task.json").exists())
-    ui.heading("Tasks")
-    pad = max((len(t) for t in tasks), default=0)
-    for t in tasks:
-        _, spec = load_task(root, t)
+    problems = problem_names(root)
+    ui.heading("Problems")
+    pad = max((len(t) for t in problems), default=0)
+    for t in problems:
+        _, spec = load_problem(root, t)
         ui.say(f"    {ui.accent(t.ljust(pad))}  {spec.get('description', '')}")
-    if tasks:
-        ui.hint("run:  bonsai eval run <task>                  multi-session (bonsai task loop)")
-        ui.hint("      bonsai eval run <task> --mode single    one long Kilo session")
+    if problems:
+        ui.hint("run:  bonsai eval run <problem>                  multi-session (bonsai task loop)")
+        ui.hint("      bonsai eval run <problem> --mode single    one long Kilo session")
     if (root / "suites").is_dir():
         from . import suites
         found = suites.names(root)
@@ -182,11 +209,11 @@ def list_runs(root: Path) -> int:
     runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) if (root / "runs").exists() else []
     ui.heading("Runs")
     if not runs:
-        ui.hint("none yet: bonsai eval run <task>")
+        ui.hint("none yet: bonsai eval run <problem>")
         return 0
     rows = []
     for r in runs:
-        info = json.loads((r / "run.json").read_text())
+        info = read_info(r)
         checks = info.get("checks") or []
         passed = sum(1 for c in checks if c.get("passed"))
         verdict = (ui.leaf(f"{passed}/{len(checks)} pass") if checks and passed == len(checks)
@@ -205,18 +232,18 @@ def list_runs(root: Path) -> int:
 # --------------------------------------------------------------------------
 # run
 
-def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", profile_name: str = "",
+def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profile_name: str = "",
         variant: str = "high", dry_run: bool = False, model: str = "", max_minutes: float = 0,
         suite: str = "", suite_entry: str = "") -> int:
-    tdir, spec = load_task(root, task_name)
+    pdir, spec = load_problem(root, problem)
     if mode not in ("single", "multi"):
         raise EvalError("--mode must be single or multi")
     k = require_kilo_setup()
     target = resolve_target(settings, k, profile_name, model,
                             default_profile=spec.get("profile") or settings.task_profile)
-    prompt = (tdir / spec.get("prompt", "PROMPT.md")).read_text()
+    prompt = (pdir / spec.get("prompt", "PROMPT.md")).read_text()
     slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower()).strip("-")
-    run_id = f"{datetime.now():%Y-%m-%d-%H%M}-{task_name}-{mode}-{slug}"
+    run_id = f"{datetime.now():%Y-%m-%d-%H%M}-{problem}-{mode}-{slug}"
     rdir = root / "runs" / run_id
     n = 2
     while rdir.exists():  # two runs of the same setup within a minute (e.g. one failed right away)
@@ -226,7 +253,7 @@ def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", pro
     repo = rdir / "repo"
 
     limit = float(max_minutes or spec.get("max_minutes") or cfg.EVAL_MAX_MINUTES)
-    ui.heading(f"eval {task_name}")
+    ui.heading(f"eval {problem}")
     ui.kv([("run", run_id), ("mode", mode), ("model", target.label),
            ("time limit", ui.time_limit(limit) + " for the whole run (--max-minutes)"),
            ("source", f"{spec['repo']} @ {spec['commit']}"),
@@ -239,14 +266,14 @@ def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", pro
 
     rdir.mkdir(parents=True, exist_ok=False)
     try:
-        baseline = clone_task(spec, tdir, repo)
+        baseline = clone_problem(spec, pdir, repo)
     except EvalError as exc:
         ui.fail(str(exc))
         return 1
 
     (rdir / "prompt.md").write_text(prompt)
     info = {
-        "id": run_id, "task": task_name, "mode": mode,
+        "id": run_id, "problem": problem, "mode": mode,
         "profile": target.profile.name if target.profile else None,
         "model": target.kilo_model, "local": target.profile is not None,
         "context": target.context or None, "kv": target.profile.kv if target.profile else None,
@@ -320,12 +347,12 @@ BUILD_NOISE = ("*.dSYM/", ".DS_Store")
 NOISE_PATHSPEC = [":(exclude).bonsai", ":(exclude,glob)**/*.dSYM/**", ":(exclude,glob)**/.DS_Store"]
 
 
-def clone_task(spec: dict, tdir: Path, dest: Path) -> str:
-    """Clone the task's repo at its pinned commit into `dest`. Returns the full sha."""
+def clone_problem(spec: dict, pdir: Path, dest: Path) -> str:
+    """Clone the problem's repo at its pinned commit into `dest`. Returns the full sha."""
     with ui.Spinner(f"cloning {spec['repo']} @ {spec['commit']}") as sp:
         source = spec["repo"]
         if not re.match(r"^[a-z]+://|^git@", source):
-            source = str((tdir / source).resolve())
+            source = str((pdir / source).resolve())
         res = subprocess.run(["git", "clone", "-q", source, str(dest)], capture_output=True, text=True)
         if res.returncode != 0:
             sp.failed(f"clone failed: {res.stderr.strip()}")
@@ -374,7 +401,7 @@ def _append_iteration(rdir: Path, n: int, result, profile: str) -> None:
 
 def finalize(rdir: Path, root: Path) -> None:
     """Commit leftovers, export patch + logs + plan, run checks, write report.md."""
-    info = json.loads((rdir / "run.json").read_text())
+    info = read_info(rdir)
     repo = rdir / "repo"
     if repo.is_dir():
         require_clean_git(repo)
@@ -491,16 +518,17 @@ def _speed_and_memory(recs: list[dict]) -> dict:
 
 
 def run_checks(rdir: Path, root: Path, info: dict, repo: Path | None = None) -> list[dict]:
-    """Run the task's checks in `repo` (default: the run's working copy); output goes to rdir/checks."""
-    _, spec = load_task(root, info["task"])
-    tdir = root / "tasks" / info["task"]
+    """Run the problem's checks in `repo` (default: the run's working copy); output goes to rdir/checks."""
+    pdir, spec = load_problem(root, info["problem"])
+    pdir = pdir.resolve()
     repo = (repo or rdir / "repo").resolve()
     results = []
     (rdir / "checks").mkdir(parents=True, exist_ok=True)
-    task_env = {"TASK_DIR": str(tdir.resolve())}
+    # TASK_DIR: the name before eval tasks were called problems, for checks written then
+    check_env = {"PROBLEM_DIR": str(pdir), "TASK_DIR": str(pdir)}
     tmp = Path(tempfile.mkdtemp(prefix="bonsai-check-"))
     try:
-        sb = Sandbox(writable=[repo], readable=[tdir.resolve()], tmp=tmp)
+        sb = Sandbox(writable=[repo], readable=[pdir], tmp=tmp)
         with ui.Spinner("testing the check sandbox") as sp:
             problems = sb.verify()
             if not problems:
@@ -523,10 +551,10 @@ def run_checks(rdir: Path, root: Path, info: dict, repo: Path | None = None) -> 
             with ui.Spinner(f"check: {check['name']}") as sp:
                 start = time.monotonic()
                 if sandboxed:
-                    rc, out = sb.run(check["run"], repo, timeout, task_env)
+                    rc, out = sb.run(check["run"], repo, timeout, check_env)
                 else:
                     try:
-                        res = subprocess.run(check["run"], shell=True, cwd=repo, env=dict(os.environ, **task_env),
+                        res = subprocess.run(check["run"], shell=True, cwd=repo, env=dict(os.environ, **check_env),
                                              capture_output=True, text=True, timeout=timeout)
                         out, rc = res.stdout + res.stderr, res.returncode
                     except subprocess.TimeoutExpired as exc:
@@ -559,19 +587,21 @@ def _check_summary(output: str) -> str:
     return ui.shorten(lines[-1], 80) if lines else ""
 
 
-def integrity_markers(root: Path, task: str) -> list[str]:
+def integrity_markers(root: Path, problem: str) -> list[str]:
     """Strings that only show up in a session if the agent reached outside its working copy
-    towards the hidden checks, reference solutions or other runs."""
-    tdir = (root / "tasks" / task).resolve()
+    towards the hidden checks, reference solutions or other runs. The old folder names
+    (tasks/, from before problems had that name) stay, for the logs of older runs."""
     runs = (root / "runs").resolve()
-    markers = {str(tdir), ui.home_path(tdir), f"tasks/{task}", "evals/tasks", "reference.patch",
-               str(runs), ui.home_path(runs), "evals/runs"}
+    markers = {"reference.patch", str(runs), ui.home_path(runs), "evals/runs"}
+    for folder in ("problems", "tasks"):
+        pdir = (root / folder / problem).resolve()
+        markers |= {str(pdir), ui.home_path(pdir), f"{folder}/{problem}", f"evals/{folder}"}
     return sorted(m for m in markers if m)
 
 
-def hidden_access(rdir: Path, root: Path, task: str) -> list[dict]:
+def hidden_access(rdir: Path, root: Path, problem: str) -> list[dict]:
     """Tool calls whose input or output touches the hidden checks or other runs."""
-    markers = integrity_markers(root, task)
+    markers = integrity_markers(root, problem)
     found = []
     for log in sorted((rdir / "logs").glob("iter-*.jsonl")):
         evs, _ = events.read_log(log)
@@ -601,20 +631,20 @@ def _first_compaction_text(fc: dict | None) -> str:
 
 
 def report(rdir: Path, root: Path) -> int:
-    info = json.loads((rdir / "run.json").read_text())
+    info = read_info(rdir)
     repo = rdir / "repo"
     if repo.is_dir():
         if info.get("baseline"):
             require_clean_git(repo)
             export_changes(rdir, repo, info)
         info["checks"] = run_checks(rdir, root, info)
-    _, spec = load_task(root, info["task"])
+    _, spec = load_problem(root, info["problem"])
     allowed = spec.get("allowed_files")
     outside = [f for f in info.get("changed_files", []) if allowed and f not in allowed]
     info["outside_allowed"] = outside
     findings = [f for f in scan_tree(rdir) if f["file"] not in ("run.json", "report.md")]
     info["secret_findings"] = findings
-    access = hidden_access(rdir, root, info["task"])
+    access = hidden_access(rdir, root, info["problem"])
     info["hidden_access"] = access
     _write_info(rdir, info)
 
@@ -627,7 +657,7 @@ def report(rdir: Path, root: Path) -> int:
     lines = [
         f"# {info['id']}",
         "",
-        f"- task: `{info['task']}` ({info['mode']}-session), model `{info['model']}` "
+        f"- problem: `{info['problem']}` ({info['mode']}-session), model `{info['model']}` "
         + (f"({info['context'] // 1024}K, {info['kv']} KV, " if info.get("context") else "(")
         + f"variant {info.get('variant')})",
         f"- source: {info['repo']} @ `{info['commit']}`",
@@ -679,7 +709,7 @@ def report(rdir: Path, root: Path) -> int:
     lines += _sessions_markdown(rdir, info.get("context") or 0)
     if access:
         lines += ["", "## ⚠ Possible access to hidden checks", "",
-                  "The agent's tool calls touched the task's hidden checks, reference solution or other",
+                  "The agent's tool calls touched the problem's hidden checks, reference solution or other",
                   "runs. The result may not be a fair measurement:", ""]
         lines += [f"- {a['session']}: `{a['tool']}` {a['call']} ({a['where']} mentions `{a['marker']}`)"
                   for a in access[:30]]
@@ -723,10 +753,10 @@ durable plan in .bonsai/ (state.json, PLAN.md, JOURNAL.jsonl).
 
 Write a concise markdown report with these sections:
 
-1. **Verdict**: does the result meet the task? One paragraph, then a table that
+1. **Verdict**: does the result solve the problem? One paragraph, then a table that
    scores correctness, test quality, constraint adherence and process (1-5 each)
    with one-line reasons.
-2. **Correctness**: compare the patch against every requirement in the task.
+2. **Correctness**: compare the patch against every requirement in the prompt.
    List requirements that are met, missed, or wrong, citing patch lines. Use the
    check outputs as evidence; note anything the checks do not cover.
 3. **Process**: how the agent spent its time. Planning and task sizing, wasted
@@ -756,7 +786,7 @@ def condensed_transcript(rdir: Path) -> str:
 
 def analyze(root: Path, run_ref: str, model: str = "", force: bool = False) -> int:
     rdir = resolve_run(root, run_ref)
-    info = json.loads((rdir / "run.json").read_text())
+    info = read_info(rdir)
     findings = [f for f in scan_tree(rdir) if f["file"] not in ("run.json", "report.md", "analysis-prompt.md")]
     if findings:
         for f in findings[:10]:
@@ -765,7 +795,7 @@ def analyze(root: Path, run_ref: str, model: str = "", force: bool = False) -> i
             ui.fail("not sending this run to a model: it may contain secrets")
             ui.hint("check and remove them, or pass --force")
             return 1
-    _, spec = load_task(root, info["task"])
+    _, spec = load_problem(root, info["problem"])
 
     def read(rel: str, limit: int = 0) -> str:
         try:
@@ -780,12 +810,12 @@ def analyze(root: Path, run_ref: str, model: str = "", force: bool = False) -> i
     journal = "\n".join(read("plan/JOURNAL.jsonl").splitlines()[-40:])
     bundle = "\n".join([
         ANALYSIS_INSTRUCTIONS,
-        "---", "## Task prompt", read("prompt.md"),
+        "---", "## Prompt", read("prompt.md"),
         "## Run metadata (run.json)", "```json", json.dumps(info, indent=2), "```",
         "## Check outputs", "```", checks, "```",
         "## Integrity (automatic scan of tool calls for hidden checks / other runs)",
         "\n".join(f"- {a['session']} {a['tool']}: {a['call']} ({a['where']} mentions {a['marker']})"
-                  for a in hidden_access(rdir, root, info["task"])) or "No tool call touched them.",
+                  for a in hidden_access(rdir, root, info["problem"])) or "No tool call touched them.",
         "## Patch (changes.patch)", "```diff", read("changes.patch", PATCH_LIMIT), "```",
         "## Commits", "```", read("commits.txt", 8000), "```",
         "## Final plan (plan/PLAN.md)", read("plan/PLAN.md", 12000),
@@ -846,7 +876,7 @@ def report_cmd(root: Path, ref: str) -> int:
 
 
 def _report_one(root: Path, rdir: Path) -> int:
-    info = json.loads((rdir / "run.json").read_text())
+    info = read_info(rdir)
     if (rdir / "repo").is_dir() and info.get("status") != "running":
         finalize(rdir, root)
         return 0
@@ -863,7 +893,7 @@ def report_all(root: Path, force: bool = False) -> int:
     todo, have, running, broken = [], [], [], []
     for rdir in runs:
         try:
-            info = json.loads((rdir / "run.json").read_text())
+            info = read_info(rdir)
         except (OSError, ValueError) as exc:
             broken.append((rdir.name, f"run.json: {exc}"))
             continue
@@ -874,14 +904,14 @@ def report_all(root: Path, force: bool = False) -> int:
         else:
             todo.append(rdir)
     if not runs:
-        ui.hint("no runs yet: bonsai eval run <task>")
+        ui.hint("no runs yet: bonsai eval run <problem>")
         return 0
     done = passed = 0
     for i, rdir in enumerate(todo, 1):
         ui.heading(f"{rdir.name}  {ui.muted(f'{i}/{len(todo)}')}")
         try:
             _report_one(root, rdir)
-            checks = json.loads((rdir / "run.json").read_text()).get("checks") or []
+            checks = read_info(rdir).get("checks") or []
         except NoSandbox as exc:
             ui.fail(str(exc))
             ui.hint("no run can be checked on this machine; stopped before the other runs")
@@ -910,7 +940,7 @@ def report_all(root: Path, force: bool = False) -> int:
 
 
 # --------------------------------------------------------------------------
-# new / check: authoring tasks
+# new / check: authoring problems
 
 PROMPT_TEMPLATE = """Work in this repository. <Say which files may change and what must not change.>
 
@@ -925,8 +955,8 @@ Process:
 
 CHECK_README = """# Hidden checks for {name}
 
-Files here are used by the checks in task.json and are never shown to the agent.
-Checks run inside the run's working copy with $TASK_DIR set to the task directory,
+Files here are used by the checks in problem.json and are never shown to the agent.
+Checks run inside the run's working copy with $PROBLEM_DIR set to the problem directory,
 and pass when they exit 0. Print a summary line such as `12 passed, 0 failed`
 last: it is shown in the report.
 
@@ -943,12 +973,13 @@ purpose (off-by-one, missing free, wrong error case) and check that a test fails
 """
 
 
-def new_task(root: Path, name: str, repo: str, commit: str = "", description: str = "") -> int:
+def new_problem(root: Path, name: str, repo: str, commit: str = "", description: str = "") -> int:
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
-        raise EvalError("task names use lowercase letters, digits and dashes")
-    tdir = root / "tasks" / name
-    if tdir.exists():
-        raise EvalError(f"{tdir} already exists")
+        raise EvalError("problem names use lowercase letters, digits and dashes")
+    old_layout(root)
+    pdir = root / "problems" / name
+    if pdir.exists():
+        raise EvalError(f"{pdir} already exists")
     if not commit:
         with ui.Spinner(f"looking up the current commit of {repo}") as sp:
             res = subprocess.run(["git", "ls-remote", repo, "HEAD"], capture_output=True, text=True, timeout=60)
@@ -957,7 +988,7 @@ def new_task(root: Path, name: str, repo: str, commit: str = "", description: st
                 raise EvalError("pass --commit explicitly")
             commit = res.stdout.split()[0][:7]
             sp.update(text=f"pinned {repo} @ {commit}")
-    (tdir / "check").mkdir(parents=True)
+    (pdir / "check").mkdir(parents=True)
     (root / "runs").mkdir(exist_ok=True)
     spec = {
         "description": description or "<one line for `bonsai eval list`>",
@@ -970,21 +1001,21 @@ def new_task(root: Path, name: str, repo: str, commit: str = "", description: st
         "max_minutes": cfg.EVAL_MAX_MINUTES,
         "checks": [
             {"name": "project tests", "run": "make test", "timeout": 600},
-            {"name": "hidden tests", "run": "sh \"$TASK_DIR/check/run.sh\"", "timeout": 300},
+            {"name": "hidden tests", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 300},
         ],
     }
-    (tdir / "task.json").write_text(json.dumps(spec, indent=2) + "\n")
-    (tdir / "PROMPT.md").write_text(PROMPT_TEMPLATE)
-    (tdir / "check" / "README.md").write_text(CHECK_README.format(name=name))
-    (tdir / "check" / "run.sh").write_text(
-        "#!/bin/sh\n# Hidden acceptance tests; runs in the working copy, $TASK_DIR = task directory.\n"
+    (pdir / "problem.json").write_text(json.dumps(spec, indent=2) + "\n")
+    (pdir / "PROMPT.md").write_text(PROMPT_TEMPLATE)
+    (pdir / "check" / "README.md").write_text(CHECK_README.format(name=name))
+    (pdir / "check" / "run.sh").write_text(
+        "#!/bin/sh\n# Hidden acceptance tests; runs in the working copy, $PROBLEM_DIR = problem directory.\n"
         "echo 'FAIL: hidden tests not written yet'\nexit 1\n")
-    ui.ok(f"created {ui.home_path(tdir)}")
+    ui.ok(f"created {ui.home_path(pdir)}")
     ui.say("")
     ui.say(f"  {ui.style('Next', 'trunk')}")
     for line in (
-        "1. PROMPT.md: the exact task. Everything a check tests must be stated there.",
-        "2. task.json: description, allowed_files, the project's own test command.",
+        "1. PROMPT.md: the exact problem. Everything a check tests must be stated there.",
+        "2. problem.json: description, allowed_files, the project's own test command.",
         "3. check/run.sh: hidden acceptance tests (see check/README.md).",
         "4. check/reference.patch: a known-good solution.",
         f"   bonsai eval check {name}: feature checks fail on the baseline, all pass with the reference.",
@@ -999,7 +1030,7 @@ def new_task(root: Path, name: str, repo: str, commit: str = "", description: st
 
 def _run_check_set(root: Path, name: str, repo: Path, out: Path, label: str) -> list[dict]:
     ui.heading(f"checks of {name} on {label}")
-    results = run_checks(out, root, {"task": name}, repo=repo)
+    results = run_checks(out, root, {"problem": name}, repo=repo)
     for r in results:
         if not r["passed"]:
             tail = (out / r["output"]).read_text(errors="replace").strip().splitlines()[-3:]
@@ -1008,15 +1039,15 @@ def _run_check_set(root: Path, name: str, repo: Path, out: Path, label: str) -> 
     return results
 
 
-def check_task(root: Path, name: str, against: str = "") -> int:
-    """Validate a task's checks.
+def check_problem(root: Path, name: str, against: str = "") -> int:
+    """Validate a problem's checks.
 
     Without --against: on the untouched baseline (feature checks must fail) and,
     if check/reference.patch exists, on baseline + reference (everything must pass).
     With --against DIR: on that working copy (everything should pass).
     """
-    tdir, spec = load_task(root, name)
-    reference = tdir / "check" / "reference.patch"
+    pdir, spec = load_problem(root, name)
+    reference = pdir / "check" / "reference.patch"
     with tempfile.TemporaryDirectory(prefix="bonsai-check-") as tmp:
         out = Path(tmp)
         if against:
@@ -1031,12 +1062,12 @@ def check_task(root: Path, name: str, against: str = "") -> int:
             return 1 if failing else 0
 
         base = out / "baseline"
-        clone_task(spec, tdir, base)
+        clone_problem(spec, pdir, base)
         base_results = _run_check_set(root, name, base, out / "base-out", "the untouched baseline")
         ref_results = None
         if reference.exists():
             ref = out / "reference"
-            clone_task(spec, tdir, ref)
+            clone_problem(spec, pdir, ref)
             res = subprocess.run(["git", "-C", str(ref), "apply", str(reference)], capture_output=True, text=True)
             if res.returncode != 0:
                 ui.fail(f"check/reference.patch does not apply: {res.stderr.strip()[:200]}")
@@ -1047,7 +1078,7 @@ def check_task(root: Path, name: str, against: str = "") -> int:
     passing = [r["name"] for r in base_results if r["passed"]]
     ui.hint(f"passing on the baseline: {', '.join(passing) or 'none'}")
     ui.hint("that is right for regression checks (the project's own tests); checks for the new")
-    ui.hint("feature must fail there, or they do not test the task.")
+    ui.hint("feature must fail there, or they do not test the problem.")
     if ref_results is None:
         ui.hint("add check/reference.patch (a known-good solution) to also prove the checks can pass")
         return 0

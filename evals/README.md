@@ -5,13 +5,13 @@ interpreted later, by hand or by a stronger model.
 
 ```
 evals/
-  tasks/<task>/            what to do
-    task.json              source repo + commit, checks, allowed files, limits
+  problems/<name>/         what the agent is asked to solve
+    problem.json           source repo + commit, checks, allowed files, limits
     PROMPT.md              the prompt (the goal, for multi-session runs)
     check/                 hidden acceptance tests (not in the agent's prompt) and
                            reference.patch, a known-good solution
   suites/<name>.txt        a list of runs to work through (`bonsai eval suite`)
-  runs/<run-id>/           one run, named <date>-<task>-<mode>-<profile>
+  runs/<run-id>/           one run, named <date>-<problem>-<mode>-<profile>
     run.json               settings, versions, status, metrics, check results
     report.md              human-readable summary
     prompt.md              the prompt as used
@@ -24,9 +24,19 @@ evals/
     repo/                  the working copy (not tracked, see below)
 ```
 
+An eval *problem* is not a *task*: tasks are the `T0` … `TN` steps of the plan
+that multi-session mode (`bonsai task`) splits a problem into.
+
+Collections from before this naming (`tasks/<name>/task.json`) need their
+folder renamed to `problems/` and each `task.json` to `problem.json`; bonsai-mac
+says so when it finds one. Checks may keep using `$TASK_DIR`. Runs made before
+the rename need nothing: they are listed, reported and analysed as they are, and
+`run.json` gets the new key (`"problem"` for `"task"`) the next time
+`bonsai eval report` rewrites it.
+
 ## Getting started
 
-The tasks and suites live in this repository, not in the installed tool, so run
+The problems and suites live in this repository, not in the installed tool, so run
 the commands from a clone (or pass `--evals DIR`):
 
 ```sh
@@ -37,14 +47,14 @@ bonsai eval run parson-array-find                  # the quickest real run (abou
 bonsai eval suite local --list                     # a planned series, and what it compares
 ```
 
-Every run works unattended: it clones the task's repository, lets the agent
+Every run works unattended: it clones the problem's repository, lets the agent
 work without asking (inside Kilo's sandbox), checks the result in a second
 sandbox and writes `runs/<run-id>/report.md`.
 
 ## Running
 
 ```sh
-bonsai eval list                                   # tasks and runs
+bonsai eval list                                   # problems and runs
 bonsai eval run parson-json-pointer                # multi-session (bonsai task loop, 96K `long`)
 bonsai eval run parson-json-pointer --mode single  # one long Kilo session
 bonsai eval run parson-json-pointer -p max         # another profile
@@ -73,7 +83,7 @@ bonsai eval suite local           # start or continue
 Two suites come with the collection:
 
 - **`local`**: the local experiments, quickest answers first. Task setup vs one
-  session on the easy task; the reference job on `long` and in one 128K session;
+  session on the easy problem; the reference job on `long` and in one 128K session;
   window vs speed with `fast` and a 36K `fast36` (defined in the suite); and the hard job in one
   session and with the task setup. About 2-4 days in total.
 - **`cloud`**: the same jobs on Qwen3.8 27B (the full-precision model Bonsai 2.5
@@ -84,9 +94,9 @@ Before a suite starts, bonsai-mac shows its description (the comment block at
 the top of the file), how many runs are left, their time limits and whether
 any send code to a cloud provider, and asks once (`-y` skips the question).
 Kilo's setup and sandbox are checked once up front, and two runs in a row that
-fail within two minutes stop the suite: that points at the setup, not the task.
+fail within two minutes stop the suite: that points at the setup, not the problem.
 
-A line that can't run (an unknown task, an unknown profile, or a model Kilo
+A line that can't run (an unknown problem, an unknown profile, or a model Kilo
 doesn't have) is shown as invalid and skipped. A run counts as finished when
 its status is `complete`, `timeout` or `stopped`.
 
@@ -105,7 +115,7 @@ restarts it, unless another task run uses it or it is pinned with
 
 ### Comparing with other models
 
-`--model` runs the same task, prompt and checks with any model you have in
+`--model` runs the same problem, prompt and checks with any model you have in
 Kilo (`kilo models` lists them), so results sit next to the local runs in
 `bonsai eval list`:
 
@@ -117,7 +127,7 @@ bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b --mode single
 `kilo/qwen/qwen3.8-27b` is the natural opponent. Ternary Bonsai 2.5 27B is a
 ternary compression of **Qwen3.8-27B**, and the model card claims it keeps 90% of
 the full model's agentic-coding score. Running the full-precision model through
-Kilo's gateway shows how much of that holds on a real multi-session task,
+Kilo's gateway shows how much of that holds on a real multi-session run,
 and how much time the local run costs in exchange for privacy and zero API
 spend. Kilo also hosts the previous Bonsai (`kilo/prism-ml/ternary-bonsai-2-27b`),
 which isolates the 2 → 2.5 improvement.
@@ -129,13 +139,13 @@ Reasoning settings differ between providers, so note the `--variant` you use;
 `run.json` records it.
 
 **Time limit.** A run may take 24 hours by default, in both modes. Set
-`max_minutes` in `task.json` or pass `--max-minutes` to change it; the start of
+`max_minutes` in `problem.json` or pass `--max-minutes` to change it; the start of
 the run shows when the limit ends. A session still running when it's reached is stopped cleanly,
 the run is recorded as `timeout`, and the checks run on whatever exists by then.
 Eval runs aren't resumed, so the limit is the total. `report.md` also records the
 first compaction: in which session, after how many minutes, steps and tool calls,
 and at what context size. For example, to see how far one 128K session gets on
-the hard task:
+the hard problem:
 
 ```sh
 bonsai eval run parson-json-patch --mode single -p max
@@ -158,7 +168,7 @@ bonsai eval run parson-json-pointer -p fast
 bonsai eval run parson-json-pointer -p fast36   # a custom profile: add it to config.json first (see the main README)
 ```
 
-A run clones the task's repository at the pinned commit into `runs/<id>/repo/`
+A run clones the problem's repository at the pinned commit into `runs/<id>/repo/`
 and removes the remote. In multi-session mode the agent's work is committed
 after every session, so `repo/` has a readable history.
 
@@ -195,25 +205,25 @@ changes to bonsai. With `--model`, the bundle runs through Kilo's read-only
 `ask` agent using any model you have configured in Kilo, and the answer is
 saved as `analysis.md`. Without it, paste `analysis-prompt.md` into any model.
 
-## Adding a task
+## Adding a problem
 
 ```sh
 bonsai eval new my-feature --repo https://github.com/owner/project.git   # pins the current HEAD
 ```
 
-This creates `tasks/my-feature/` with a `task.json`, a `PROMPT.md` template and a
+This creates `problems/my-feature/` with a `problem.json`, a `PROMPT.md` template and a
 `check/` folder for hidden tests. The rest is writing:
 
-1. **PROMPT.md**: the exact task. State every behaviour a hidden test checks,
+1. **PROMPT.md**: the exact problem. State every behaviour a hidden test checks,
    because the agent never sees `check/`.
-2. **task.json**: a one-line description, `allowed_files` (changes elsewhere are
+2. **problem.json**: a one-line description, `allowed_files` (changes elsewhere are
    flagged in the report), and the project's own test command.
 3. **check/run.sh**: hidden acceptance tests. Print a summary line such as
    `12 passed, 0 failed` last; it appears in the report.
 
 A capable AI coding agent does steps 1-3 well. Give it the repository, the
 goal, and `check/README.md`, and ask it for a precise prompt and tests that
-cover every stated requirement. The parson task is a worked example.
+cover every stated requirement. The parson problems are worked examples.
 
 4. **check/reference.patch**: a known-good solution, as `git diff` output from
    a solved copy. It can be your own implementation or `changes.patch` of a
@@ -227,22 +237,23 @@ bonsai eval check my-feature --against <dir>    # any other working copy
 ```
 
 On the baseline, the project's own tests should pass and the feature checks must
-fail. A feature check that passes on the baseline doesn't test the task. With the
+fail. A feature check that passes on the baseline doesn't test the problem. With the
 reference applied, every check must pass. To see whether the tests are strict
 enough, break the reference on purpose (an off-by-one, a missing free, a wrong
-error case) and confirm that a test fails. That's how the parson tasks were
+error case) and confirm that a test fails. That's how the parson problems were
 checked.
 
 The hidden checks keep the tests out of the prompt, but they aren't tamper-proof:
 Kilo's sandbox doesn't restrict reads, so an agent could find `check/` on disk.
 `bonsai eval report` therefore scans every tool call of every session, input and
-output, for the task's folder, `evals/tasks`, `reference.patch` and other runs.
+output, for the problem's folder, `evals/problems` (and the old `evals/tasks`), `reference.patch`
+and other runs.
 A direct read is caught, and so is a broad `grep` whose output reveals a hidden
 test. Hits appear in `report.md` under "Possible access to hidden checks", in
 `run.json` as `hidden_access`, and in the analysis bundle, which asks the model
 to judge whether the result is tainted.
 
-`task.json` reference:
+`problem.json` reference:
 
 ```json
 {
@@ -256,29 +267,29 @@ to judge whether the result is tainted.
   "max_minutes": 1440,
   "checks": [
     {"name": "unit tests", "run": "make test", "timeout": 300},
-    {"name": "hidden tests", "run": "sh \"$TASK_DIR/check/run.sh\""}
+    {"name": "hidden tests", "run": "sh \"$PROBLEM_DIR/check/run.sh\""}
   ]
 }
 ```
 
-Checks run in the working copy with `$TASK_DIR` set to the task directory and
+Checks run in the working copy with `$PROBLEM_DIR` set to the problem directory and
 pass when they exit 0. They run inside a sandbox, because they build and run code
 the agent wrote: no network, no access to your home folder except the working
-copy and the task directory, and writes only to the working copy and a temp
+copy and the problem directory, and writes only to the working copy and a temp
 folder. bonsai-mac tests the sandbox before use and refuses to run checks if it
-doesn't hold. `--unsafe-no-sandbox` overrides that; use it only in a VM. `repo` can also be a local path, relative to the task
+doesn't hold. `--unsafe-no-sandbox` overrides that; use it only in a VM. `repo` can also be a local path, relative to the problem
 directory.
 
-## Tasks
+## Problems
 
 All three use [kgabis/parson](https://github.com/kgabis/parson) at `ec53fb6`, so
 results are comparable across difficulty. Each hidden check builds `parson.c` as
 strict C89 and counts allocations through parson's allocator hooks, catching
-leaks, double frees and old values that were never freed. Each task has a
+leaks, double frees and old values that were never freed. Each problem has a
 reference solution, and every check was validated against the baseline (fails),
 the reference (passes) and deliberately broken references (fail).
 
-| task | size | what it measures |
+| problem | size | what it measures |
 |---|---|---|
 | `parson-array-find` | small: one function, ~20 lines | The overhead of the task setup. A single session should handle it easily, so compare `--mode single` with the multi-session default to see what planning and fresh sessions cost on a small job. 15 hidden checks. |
 | `parson-json-pointer` | medium: RFC 6901 get/set | The original benchmark. It fits in one 128K session with care. 44 hidden checks. |
