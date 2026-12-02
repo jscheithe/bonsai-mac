@@ -331,11 +331,26 @@ def list_models(kilo: Path) -> set[str]:
     return {line.strip() for line in out.splitlines() if re.fullmatch(r"[\w.@-]+/\S+", line.strip())}
 
 
+RUNNING_STATUSES = {"busy", "running", "retry", "working", "streaming", "generating"}
+
+
 @dataclass
 class Session:
     id: str
     title: str
     status: str = ""          # "idle" when nothing runs in it
+
+    @property
+    def running(self) -> bool:
+        """Only a status that says so counts: an unknown or missing one is not a reason to keep it."""
+        return self.status.strip().lower() in RUNNING_STATUSES
+
+
+def _status(value) -> str:
+    """A session's status from `kilo session list --format json`: a word, or an object such as {"type": "idle"}."""
+    if isinstance(value, dict):
+        value = value.get("type") or value.get("status") or ""
+    return str(value or "")
 
 
 def parse_session_list(out: str) -> list[Session]:
@@ -350,7 +365,7 @@ def parse_session_list(out: str) -> list[Session]:
             rows = json.loads(text)
         except ValueError:
             rows = []
-        return [Session(str(r.get("id")), str(r.get("title") or ""), str(r.get("status") or ""))
+        return [Session(str(r.get("id")), str(r.get("title") or ""), _status(r.get("status")))
                 for r in rows if isinstance(r, dict) and str(r.get("id", "")).startswith("ses_")]
     sessions = []
     for line in out.splitlines():

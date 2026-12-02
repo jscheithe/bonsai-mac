@@ -67,6 +67,15 @@ bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b   # any Kilo m
 Runs require Kilo's sandbox (`bonsai setup` turns it on), because the agent
 works without asking for approval. See [Security](../README.md#security).
 
+One run at a time uses the local model. Two runs that need different profiles
+would load them in turn, and every load ends the other run's request
+("upstream command exited prematurely"); even with the same profile, sharing it
+skews time and speed. So an eval run, or a suite with local runs, doesn't start
+while another run uses the local model; it names that run and how to stop it.
+Cloud runs can go alongside. When the model can't load or its process ends,
+bonsai shows the end of the server log, any other run using the server, and
+what takes the most memory.
+
 ### Suites: everything worth running, queued
 
 A suite is a text file in `suites/` with one run per line, written like the

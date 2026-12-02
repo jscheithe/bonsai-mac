@@ -30,7 +30,8 @@ from .config import Settings
 from .plan import Plan
 from .sandbox import Sandbox
 from .secrets import scan_tree
-from .task import (TaskOptions, ensure_target, keep_awake, require_kilo_setup, require_sandbox,
+from .task import (TaskOptions, ensure_target, keep_awake, local_model_free, register_runner,
+                   require_kilo_setup, require_sandbox, unregister_runner,
                    resolve_target, run_kilo, run_task, session_details, session_summary,
                    status_interval)
 
@@ -266,6 +267,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         return 0
     if not require_sandbox(k, root, ALLOW_UNSANDBOXED):
         return 1
+    if not local_model_free(target, exclusive=True):
+        return 1
 
     rdir.mkdir(parents=True, exist_ok=False)
     try:
@@ -308,6 +311,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         else:
             if not require_sandbox(k, repo, ALLOW_UNSANDBOXED):
                 raise EvalError("Kilo's sandbox is required for auto-approved runs")
+            register_runner(repo, local=target.profile is not None,
+                            profile=target.profile.name if target.profile else "", kind="single")
             ensure_target(settings, target)
             log = rdir / "logs" / "iter-01.jsonl"
             argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", spec.get("agent", "code"),
@@ -328,6 +333,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             _append_iteration(rdir, 1, result, target.name)
     except KeyboardInterrupt:
         status = "interrupted"
+    finally:
+        unregister_runner()
     info.update(status=status, finished=datetime.now().isoformat(timespec="seconds"),
                 seconds=round(time.monotonic() - start))
     if not (rdir / "run.json").exists():

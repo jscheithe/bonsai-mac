@@ -260,6 +260,15 @@ class TaskLoopTests(IsolatedTest):
         rc, out = self.run_task("Build it")
         self.assertIn("failed: Error: broken", out)
 
+    def test_a_dead_model_process_is_explained(self):
+        gone = [{"type": "error", "error": {"name": "E", "data": {
+            "message": "unspecific error: upstream command exited prematurely"}}}]
+        self.script(step(exit=1, events=gone), step(exit=1, events=gone))
+        with mock.patch.object(task, "explain_server_failure") as explain:
+            rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1)
+        self.assertEqual(explain.call_count, 2)
+
     def test_stall_detection(self):
         self.script(step(), step(), step())
         rc, out = self.run_task("Build it")
@@ -741,6 +750,11 @@ class CleanTests(IsolatedTest):
         as_json = task.kilo.parse_session_list('[{"id": "ses_a1", "title": "x #01 T0: y", "status": "idle"}, '
                                                '{"id": "nope"}]')
         self.assertEqual([(x.id, x.title) for x in as_json], [("ses_a1", "x #01 T0: y")])
+        # the JSON form may give the status as an object; only a running one counts as running
+        as_json = task.kilo.parse_session_list('[{"id": "ses_a", "title": "t", "status": {"type": "idle"}}, '
+                                               '{"id": "ses_b", "title": "t", "status": {"type": "busy"}}, '
+                                               '{"id": "ses_c", "title": "t"}]')
+        self.assertEqual([x.running for x in as_json], [False, True, False])
 
     def test_clean_all_finds_bonsai_sessions_by_title(self):
         from helpers import FIXTURES
@@ -793,6 +807,44 @@ class RunnerRegisterTests(IsolatedTest):
                     mock.patch.object(task.kilo, "restart_daemon_if_running", return_value=True) as restart:
                 rc, out = self.capture(task.restart_daemon_when_free, Path("/bin/kilo"), "so it sees them")
             restart.assert_called_once()
+
+    def test_single_eval_runs_count_while_their_process_lives(self):
+        task.runners_dir().mkdir(parents=True, exist_ok=True)
+        for pid in (os.getppid(), 999_999_999):
+            (task.runners_dir() / f"{pid}.json").write_text(json.dumps(
+                {"project": str(self.tmp), "pid": pid, "kind": "single", "local": True, "profile": "max"}))
+        self.assertEqual([r["pid"] for r in task.running_tasks()], [os.getppid()])
+        self.assertFalse((task.runners_dir() / "999999999.json").exists())
+
+    def test_one_local_model_at_a_time(self):
+        from bonsai.config import Settings
+        settings = Settings.load()
+        long_, max_ = task.Target.local(settings.profile("long")), task.Target.local(settings.profile("max"))
+        other = [{"project": str(self.tmp / "a"), "pid": 4242, "local": True, "profile": "max"}]
+        with mock.patch.object(task, "running_tasks", return_value=other):
+            rc, out = self.capture(task.local_model_free, long_, False)
+            self.assertFalse(rc)                                   # max there, long here: they'd swap
+            self.assertIn("load the two models in turn", out)
+            self.assertIn("kill 4242", out)
+            rc, out = self.capture(task.local_model_free, max_, False)
+            self.assertTrue(rc)                                    # the same model: shared, slower
+            rc, out = self.capture(task.local_model_free, max_, True)
+            self.assertFalse(rc)                                   # an eval run wants it alone
+            self.assertTrue(task.local_model_free(task.Target.other("cloud/x"), True))
+
+    def test_why_the_model_server_failed(self):
+        from bonsai import server
+        server.log_file().parent.mkdir(parents=True, exist_ok=True)
+        server.log_file().write_text("starting\n\x1b[31msrv  load_model: failed to allocate buffer\x1b[0m\n"
+                                     "[llama-swap] upstream command exited prematurely\n")
+        other = [{"project": str(self.tmp / "a"), "pid": 4242, "local": True, "profile": "max"}]
+        with mock.patch.object(task, "running_tasks", return_value=other), \
+                mock.patch.object(server, "memory_hogs", return_value=[("Safari", 3.2), ("node", 1.1)]):
+            rc, out = self.capture(task.explain_server_failure)
+        self.assertIn("another run uses the model server", out)
+        self.assertIn("failed to allocate buffer", out)
+        self.assertNotIn("\x1b[31m", out)
+        self.assertIn("most memory now: Safari 3.2 GB, node 1.1 GB", out)
 
     def test_stop_asks_while_a_local_run_uses_the_server(self):
         from bonsai import cli

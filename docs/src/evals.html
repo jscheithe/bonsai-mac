@@ -48,6 +48,10 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
   <li><strong>Name and folder.</strong> [[evals.run]] picks the target like <code>bonsai task</code> does and names the
     run <code>&lt;date-time&gt;-&lt;problem&gt;-&lt;mode&gt;-&lt;model&gt;</code>.</li>
   <li><strong>Sandbox required.</strong> Kilo's sandbox must be on ([[task.require_sandbox]]).</li>
+  <li><strong>The local model to itself.</strong> [[task.local_model_free]] refuses to start while another run uses
+    the local model ([[task.running_tasks]]): two profiles would be loaded in turn, each load ending the other run's
+    request, and even one shared model skews the measurement. A plain <code>bonsai task</code> may share a model with
+    a run using the same profile.</li>
   <li><strong>Clone.</strong> [[evals.clone_problem]] clones the repository, checks out the pinned commit on a branch
     <code>eval</code>, removes the remote (nothing can be pushed), sets a local git identity and excludes build noise
     (<code>*.dSYM/</code>, <code>.DS_Store</code>).</li>

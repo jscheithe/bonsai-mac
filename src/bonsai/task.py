@@ -225,10 +225,32 @@ def ensure_server(settings: Settings, profile: Profile, load: bool = True) -> No
             server.load_model(settings, profile.model_id)
         except server.ServerError as exc:
             sp.failed(str(exc))
-            ui.hint(f"server log: {ui.home_path(server.log_file())}")
-            ui.hint("free memory (close browsers), or try a smaller profile: --profile lite")
+            explain_server_failure()
             raise SystemExit(1)
         sp.update(text=f"{profile.model_id} loaded", detail="")
+
+
+SERVER_GONE = "upstream command exited prematurely"   # llama-swap: the model process ended while answering
+
+
+def explain_server_failure() -> None:
+    """The model process ended or wouldn't start: show why, as far as bonsai can tell."""
+    others = [r for r in running_tasks() if r.get("local", True)]
+    if others:
+        o = others[0]
+        ui.warn(f"another run uses the model server: {ui.home_path(o['project'])} "
+                f"({o.get('profile') or 'local'}, pid {o['pid']}); a different profile there unloads this one")
+    tail = server.log_tail(6)
+    if tail:
+        ui.hint(f"the server log ends with ({ui.home_path(server.log_file())}):")
+        for line in tail:
+            ui.hint("  " + ui.shorten(line, ui.width() - 10))
+    else:
+        ui.hint(f"server log: {ui.home_path(server.log_file())}")
+    users = server.memory_hogs(4)
+    if users:
+        ui.hint("most memory now: " + ", ".join(f"{name} {gb:.1f} GB" for name, gb in users))
+    ui.hint("free memory (close browsers), or try a smaller profile: --profile lite")
 
 
 def _serve_new_profile(settings: Settings, profile: Profile) -> None:
@@ -403,14 +425,29 @@ def runners_dir() -> Path:
     return cfg.state_dir() / "runners"
 
 
-def register_active(plan: Plan, local: bool = True, daemon: bool = False) -> None:
-    info = {"project": str(plan.project), "pid": os.getpid(), "local": local, "daemon": daemon,
-            "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+def register_runner(project: Path, local: bool, daemon: bool = False, profile: str = "",
+                    kind: str = "task") -> dict:
+    """Note this process as running sessions (kind "task": a `bonsai task` loop holding the
+    plan lock; "single": a single-session eval run, which has no plan)."""
+    info = {"project": str(project), "pid": os.getpid(), "local": local, "daemon": daemon, "profile": profile,
+            "kind": kind, "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    runners_dir().mkdir(parents=True, exist_ok=True)
+    (runners_dir() / f"{os.getpid()}.json").write_text(json.dumps(info) + "\n")
+    return info
+
+
+def unregister_runner() -> None:
+    try:
+        (runners_dir() / f"{os.getpid()}.json").unlink()
+    except OSError:
+        pass
+
+
+def register_active(plan: Plan, local: bool = True, daemon: bool = False, profile: str = "") -> None:
+    info = register_runner(plan.project, local, daemon, profile)
     path = active_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(info) + "\n")
-    runners_dir().mkdir(parents=True, exist_ok=True)
-    (runners_dir() / f"{os.getpid()}.json").write_text(json.dumps(info) + "\n")
 
 
 def unregister_active() -> None:
@@ -419,10 +456,17 @@ def unregister_active() -> None:
             active_file().unlink()
     except (OSError, ValueError):
         pass
+    unregister_runner()
+
+
+def _alive(pid: int) -> bool:
     try:
-        (runners_dir() / f"{os.getpid()}.json").unlink()
-    except OSError:
-        pass
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def running_tasks() -> list[dict]:
@@ -437,7 +481,7 @@ def running_tasks() -> list[dict]:
             continue
         if pid == os.getpid():
             continue
-        if Plan(project).lock_owner() == pid:
+        if Plan(project).lock_owner() == pid if info.get("kind", "task") == "task" else _alive(pid):
             found.append(info)
         else:
             try:
@@ -445,6 +489,32 @@ def running_tasks() -> list[dict]:
             except OSError:
                 pass
     return found
+
+
+def local_model_free(target: Target, exclusive: bool) -> bool:
+    """Can this run use the local model server? Two runs that need different profiles load
+    them in turn, and each load ends the other's request ("upstream command exited
+    prematurely"). With `exclusive` (eval runs: they measure the model alone) any other
+    local run is in the way."""
+    if target.profile is None:
+        return True
+    others = [r for r in running_tasks() if r.get("local", True)]
+    if not others:
+        return True
+    other = others[0]
+    theirs = other.get("profile") or ""
+    if not exclusive and theirs == target.profile.name:
+        ui.warn(f"another run uses the same model ({ui.home_path(other['project'])}); both run, each slower")
+        return True
+    ui.fail(f"another run uses the local model: {ui.home_path(other['project'])} "
+            f"({theirs or 'a local profile'}, pid {other['pid']})")
+    if theirs and theirs != target.profile.name:
+        ui.hint(f"with {target.profile.name} as well, the server would load the two models in turn and each load "
+                "would cut off the other run's session")
+    else:
+        ui.hint("an eval run measures the model alone; sharing it would skew time and speed")
+    ui.hint(f"wait for it to end, or stop it (Ctrl-C in its terminal, or: kill {other['pid']})")
+    return False
 
 
 def restart_daemon_when_free(k: Path, why: str) -> bool:
@@ -931,6 +1001,8 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
                 "resume from the checkpoint (`long` and `max` end less often)")
 
     # 2. Server and model.
+    if not local_model_free(target, exclusive=False):
+        return 1
     ensure_target(settings, target)
 
     # 3. Plan creation / lock.
@@ -946,7 +1018,7 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     except PlanError as exc:
         ui.fail(str(exc))
         return 1
-    register_active(plan, local=profile is not None, daemon=opts.use_daemon)
+    register_active(plan, local=profile is not None, daemon=opts.use_daemon, profile=profile.name if profile else "")
 
     caffeinate = keep_awake()
     daemon = None
@@ -1114,6 +1186,8 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             why = s.errors[-1] if s.errors else (result.stderr_tail[-1] if result.stderr_tail else f"exit {result.rc}")
             ui.fail(f"{task.id} failed: {ui.shorten(ui.safe(ui.strip_ansi(str(why))), 100)}  {ui.muted(summary)}")
             ui.kv(session_details(s, target.context))
+            if target.profile is not None and SERVER_GONE in str(why):
+                explain_server_failure()
             ui.hint(f"log: {ui.home_path(log_path)}")
             if s.session_id and not opts.keep_failed:
                 if kilo.delete_session(k, s.session_id):
@@ -1480,7 +1554,7 @@ def clean_all(assume_yes: bool = False) -> int:
             sp.failed("`kilo session list` did not answer")
             return 1
         ours = [x for x in sessions if BONSAI_TITLE.match(x.title)]
-        busy = [x for x in ours if x.status and x.status != "idle"]
+        busy = [x for x in ours if x.running]
         ours = [x for x in ours if x not in busy]
         sp.update(text=f"{len(sessions)} sessions in Kilo, {len(ours) + len(busy)} from bonsai")
     if busy:

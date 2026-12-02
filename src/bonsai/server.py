@@ -157,6 +157,34 @@ def log_file() -> Path:
     return cfg.log_dir() / "server.log"
 
 
+def log_tail(lines: int = 6) -> list[str]:
+    """The last non-empty lines of the server log, without colour codes."""
+    try:
+        with open(log_file(), "rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - 65536))
+            text = fh.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    from . import ui
+    return [ui.safe(ui.strip_ansi(l)).strip() for l in text.splitlines() if l.strip()][-lines:]
+
+
+def memory_hogs(count: int = 4) -> list[tuple[str, float]]:
+    """The processes using the most memory (resident, in GB), largest first, by program name."""
+    try:
+        out = subprocess.run(["ps", "-axo", "rss=,comm="], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    totals: dict = {}
+    for line in out.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2 and parts[0].isdigit():
+            name = os.path.basename(parts[1].strip())
+            totals[name] = totals.get(name, 0) + int(parts[0]) * 1024 / 2**30
+    return [(n, gb) for n, gb in sorted(totals.items(), key=lambda x: -x[1])[:count] if gb >= 0.1]
+
+
 def swap_config_file() -> Path:
     return cfg.state_dir() / "llama-swap.yaml"
 

@@ -660,6 +660,14 @@ class SuiteTests(_EvalBase):
             self.assertIn("nightly", out, argv)
         self.assertNotIn("list", self.suites.names(self.root))
 
+    def test_a_suite_waits_for_another_local_run(self):
+        other = [{"project": str(self.tmp / "x"), "pid": 4242, "local": True, "profile": "max"}]
+        with mock.patch("bonsai.task.running_tasks", return_value=other), mock.patch.object(evals, "run") as run:
+            rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load(), assume_yes=True)
+        self.assertEqual(rc, 1)
+        run.assert_not_called()
+        self.assertIn("perhaps an earlier start of this suite", out)
+
     def test_shipped_suites_are_valid(self):
         """The suites in this repository's evals/ must run without extra setup."""
         repo_evals = Path(__file__).resolve().parents[1] / "evals"

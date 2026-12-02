@@ -473,6 +473,16 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
             ui.info(line)
     if any(e.error for e in entries):
         ui.warn("invalid lines are skipped (see above)")
+    if any(not is_cloud(suite, e) for e in todo):
+        from .task import running_tasks
+        others = [r for r in running_tasks() if r.get("local", True)]
+        if others:
+            o = others[0]
+            ui.fail(f"another run uses the local model: {ui.home_path(o['project'])} "
+                    f"({o.get('profile') or 'local'}, pid {o['pid']}), perhaps an earlier start of this suite")
+            ui.hint("two at once load their models in turn and cut each other's sessions off")
+            ui.hint(f"wait for it to end, or stop it (Ctrl-C in its terminal, or: kill {o['pid']})")
+            return 1
     if cloud and not assume_yes and not sys.stdin.isatty():
         ui.fail(f"suite {name} has cloud runs that cost money; start it with -y to confirm")
         return 1
