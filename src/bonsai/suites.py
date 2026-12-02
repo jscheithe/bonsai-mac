@@ -264,7 +264,7 @@ def _checks(info: dict) -> str:
 def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
     entries = suite.entries
     done = sum(1 for e in entries if e.runs)
-    ui.heading(f"suite {suite.name}  {ui.muted(f'{done}/{len(entries)} done')}")
+    ui.title(f"suite {suite.name}  {ui.muted(f'{done}/{len(entries)} done')}")
     if about and suite.about:
         for line in suite.about:
             ui.say("    " + ui.muted(line))
@@ -289,7 +289,7 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
         if e.error and not e.problem:
             rows.append([str(i), e.text, "", "", state, detail])
         else:
-            rows.append([str(i), e.problem, e.mode, e.who, state, detail])
+            rows.append([str(i), ui.accent(e.problem), e.mode, e.who, state, detail])
     ui.table(["#", "problem", "mode", "model", "state", ""], rows, align="rlllll", indent=4)
     for error in suite.errors:
         ui.warn(error)
@@ -307,11 +307,11 @@ def list_all(root: Path, settings: Settings) -> int:
         try:
             suite = parse(root, name, settings)
         except evals.EvalError as exc:
-            rows.append([name, ui.error_text(str(exc)), "", ""])
+            rows.append([ui.accent(name), ui.error_text(str(exc)), "", ""])
             continue
         done = sum(1 for e in suite.entries if e.runs)
         bad = sum(1 for e in suite.entries if e.error) + len(suite.errors)
-        rows.append([name, f"{done}/{len(suite.entries)} done",
+        rows.append([ui.accent(name), f"{done}/{len(suite.entries)} done",
                      ui.error_text(f"{bad} invalid") if bad else "",
                      ui.muted(ui.shorten(suite.about[0], 60) if suite.about else "")])
     ui.table(["suite", "progress", "", ""], rows, align="llll", indent=4)

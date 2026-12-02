@@ -140,7 +140,7 @@ def overview(root: Path, settings: Settings) -> int:
     problems = problem_names(root)
     runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) \
         if (root / "runs").is_dir() else []
-    ui.heading(f"Evals  {ui.muted(ui.home_path(root))}")
+    ui.title(f"Evals  {ui.muted(ui.home_path(root))}")
     ui.say("    An eval runs one problem (a repository at a pinned commit, a prompt and hidden checks) on one")
     ui.say("    model, then checks the result in a sandbox and writes a report, so setups can be compared.")
     rows = [["problems", str(len(problems)), ", ".join(problems) or ui.muted("none yet"), "bonsai eval list"]]
@@ -152,7 +152,7 @@ def overview(root: Path, settings: Settings) -> int:
             suite_bits.append(f"{name} {done}/{len(suite.entries)}")
         except EvalError:
             suite_bits.append(name)
-    rows.append(["suites", str(len(suite_bits)), ", ".join(suite_bits) or ui.muted("none"), "bonsai eval suite"])
+    rows.append(["suites", str(len(suite_bits)), ", ".join(suite_bits) or ui.muted("none"), "bonsai eval suite list"])
     newest = ""
     if runs:
         try:
@@ -165,7 +165,7 @@ def overview(root: Path, settings: Settings) -> int:
     w = [max(len(ui.strip_ansi(r[i])) for r in rows) for i in range(3)]
     for label, count, what, cmd in rows:
         pad = " " * (w[2] - len(ui.strip_ansi(what)))
-        ui.say(f"    {label.ljust(w[0])}  {count.rjust(w[1])}  {what}{pad}  {ui.muted(cmd)}")
+        ui.say(f"    {label.ljust(w[0])}  {count.rjust(w[1])}  {what}{pad}  {ui.accent(cmd)}")
     ui.heading("Getting started")
     first = problems[0] if problems else ""
     if "parson-array-find" in problems:
@@ -206,7 +206,7 @@ def list_runs(root: Path) -> int:
         from . import suites
         found = suites.names(root)
         if found:
-            ui.hint(f"suites: {', '.join(found)}   (bonsai eval suite <name>; see `bonsai eval suite`)")
+            ui.hint(f"suites ({', '.join(found)}):  bonsai eval suite list")
     runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) if (root / "runs").exists() else []
     ui.heading("Runs")
     if not runs:
@@ -221,7 +221,7 @@ def list_runs(root: Path) -> int:
                    else ui.error_text(f"{passed}/{len(checks)} pass") if checks else ui.muted("not checked"))
         m = info.get("metrics") or {}
         who = info.get("profile") or info.get("model", "?")
-        rows.append([r.name, info.get("mode", "?"), who, info.get("status", "?"),
+        rows.append([ui.accent(r.name), info.get("mode", "?"), who, info.get("status", "?"),
                      verdict, ui.duration(m["seconds"]) if m.get("seconds") else "–", str(m.get("sessions", "")),
                      str(m.get("compactions", "")), f"${m['cost']:.2f}" if m.get("cost") else ""])
     headers = ["run", "mode", "model", "status", "checks", "time", "sessions", "compactions", "cost"]
@@ -256,7 +256,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     repo = rdir / "repo"
 
     limit = float(max_minutes or spec.get("max_minutes") or cfg.EVAL_MAX_MINUTES)
-    ui.heading(f"eval {problem}")
+    ui.title(f"eval {problem}")
     ui.kv([("run", run_id), ("mode", mode), ("model", target.label),
            ("time limit", ui.time_limit(limit) + " for the whole run (--max-minutes)"),
            ("source", f"{spec['repo']} @ {spec['commit']}"),
@@ -960,7 +960,7 @@ def report_all(root: Path, force: bool = False) -> int:
         return 0
     done = passed = 0
     for i, rdir in enumerate(todo, 1):
-        ui.heading(f"{rdir.name}  {ui.muted(f'{i}/{len(todo)}')}")
+        ui.title(f"{rdir.name}  {ui.muted(f'{i}/{len(todo)}')}")
         try:
             _report_one(root, rdir)
             checks = read_info(rdir).get("checks") or []
@@ -1075,7 +1075,7 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
     sizes = {f: _folder_size(f) for f, _ in found}
     sessions = {f: _run_sessions(f) for f, _ in found}
     ui.heading(f"{len(found)} run{'s' if len(found) != 1 else ''} to delete")
-    rows = [[f.name, ui.error_text(status) if status != "complete" else status, ui.size(sizes[f]),
+    rows = [[ui.accent(f.name), ui.error_text(status) if status != "complete" else status, ui.size(sizes[f]),
              str(len(sessions[f]) or "")] for f, status in found]
     ui.table(["run", "status", "size", "Kilo sessions"], rows, align="llrr", indent=4)
     ui.hint("the run folders, their working copies and their sessions in Kilo go; nothing else")
@@ -1189,7 +1189,7 @@ def new_problem(root: Path, name: str, repo: str, commit: str = "", description:
         "echo 'FAIL: hidden tests not written yet'\nexit 1\n")
     ui.ok(f"created {ui.home_path(pdir)}")
     ui.say("")
-    ui.say(f"  {ui.style('Next', 'trunk')}")
+    ui.heading("Next")
     for line in (
         "1. PROMPT.md: the exact problem. Everything a check tests must be stated there.",
         "2. problem.json: description, allowed_files, the project's own test command.",

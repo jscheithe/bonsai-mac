@@ -53,7 +53,7 @@ def print_help() -> None:
         for name, desc in rows:
             ui.say(f"    {ui.accent(name.ljust(31))}{desc}")
         ui.say("")
-    ui.say(f"  {ui.muted('Details:')} bonsai <command> --help")
+    ui.say(f"  {ui.muted('Details:')} {ui.accent('bonsai <command> --help')}")
     ui.say("")
 
 
@@ -453,7 +453,7 @@ def help_lines(parser: argparse.ArgumentParser) -> list[str]:
                        + (" " + ui.muted(_metavar(a)) if a.nargs != 0 else ""), a.help or "") for a in opts])
     if parser.epilog:
         out += _epilog(parser.epilog)
-    tail = "  " + ui.muted("Details:") + " bonsai " + parser.prog.split(" ", 1)[-1] + " <command> --help" \
+    tail = "  " + ui.muted("Details:") + " " + ui.accent(f"{parser.prog} <command> --help") \
         if any(isinstance(a, argparse._SubParsersAction) for a in acts) else ""
     out += ["", tail] if tail else []
     return out + [""]

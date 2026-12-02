@@ -407,7 +407,7 @@ def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
     from . import server
     settings = Settings.load()
 
-    ui.heading("bonsai uninstall")
+    ui.title("bonsai uninstall")
     # What bonsai owns. Folders shared with other tools (Kilo itself, Homebrew,
     # LM Studio, projects' .bonsai/ folders) are never touched.
     folders, skipped = [], []
@@ -484,7 +484,8 @@ def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
 
 def _final_hints() -> None:
     ui.say("")
-    ui.say(f"  {ui.style('Left in place', 'trunk')} (other tools may use them):")
+    ui.heading("Left in place")
+    ui.hint("other tools may use them")
     ui.hint("Kilo's sandbox setting in ~/.config/kilo/config.json   (keep it: it protects all Kilo sessions)")
     ui.hint("Homebrew packages:  brew uninstall llama-swap llama.cpp")
     ui.hint("Kilo:               npm uninstall -g @kilocode/cli")

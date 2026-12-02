@@ -49,7 +49,11 @@ pick it up.</p>
   <li>Add it to <a class="ref" href="api-cli.html#COMMANDS"><code>cli.COMMANDS</code></a> so it appears in <code>bonsai --help</code>. <a class="ref" href="api-cli.html#main"><code>cli.main()</code></a> also uses that list to reject
     unknown commands, so a command missing from it is unreachable (except the few listed by hand there).</li>
   <li>Print through <a class="ref" href="api-ui.html"><code>ui.py</code></a> (<code>ui.ok</code>, <code>ui.warn</code>, <code>ui.fail</code>, <code>ui.hint</code>,
-    <code>ui.Spinner</code>), never with bare <code>print</code>, except for machine-readable output.</li>
+    <code>ui.Spinner</code>), never with bare <code>print</code>, except for machine-readable output. Colours follow
+    one set of rules, written next to <a class="ref" href="api-ui.html#PALETTE"><code>ui.PALETTE</code></a>: <code>ui.title</code> (green, bold) once for what
+    the output is about, <code>ui.heading</code> (brown) for its sections, <code>ui.accent</code> (blue) for anything
+    the user can type, grey for notes. A hint ending in a command (<code>"retry with: bonsai …"</code>) shows the
+    command in blue by itself.</li>
   <li>Add a test in <code>tests/test_cli.py</code>; the CLI reference page updates itself.</li>
 </ol>
 

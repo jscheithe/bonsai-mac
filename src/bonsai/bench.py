@@ -139,7 +139,7 @@ def run(settings: Settings, names: list[str], sizes: list[int], max_tokens: int 
                 sp.failed(str(exc))
                 return 1
     idle = server.memory()
-    ui.heading("bonsai bench")
+    ui.title("bonsai bench")
     chip, mem = cfg.machine_summary()
     ui.kv([
         ("machine", f"{chip}" + (f" · {mem:.0f} GB" if mem else "")),

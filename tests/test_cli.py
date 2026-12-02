@@ -78,6 +78,24 @@ class CliTests(IsolatedTest):
         self.assertIsNone(cli.stale_checkout(inner))                   # not a bonsai-mac checkout
         self.assertIsNone(cli.stale_checkout(Path(cli.__file__).resolve().parents[2]))  # the running code
 
+    def test_colours_follow_one_set_of_rules(self):
+        from bonsai import ui
+        with mock.patch.object(ui, "COLOR", True):
+            for text, cmd, rest in (("retry with: bonsai eval report x", "bonsai eval report x", ""),
+                                    ("run:  bonsai eval run <p>   multi-session", "bonsai eval run <p>", "multi-session"),
+                                    ("measure: bonsai bench · change defaults", "bonsai bench", "change defaults")):
+                rc, out = self.capture(ui.hint, text)
+                self.assertIn(ui.accent(cmd), out, text)
+                if rest:
+                    self.assertIn(ui.muted(rest), out, text)
+            rc, out = self.capture(ui.hint, "nothing to type here")
+            self.assertEqual(out.strip(), ui.muted("nothing to type here"))
+            rc, title = self.capture(ui.title, "bonsai eval")
+            rc, section = self.capture(ui.heading, "Runs")
+        self.assertIn(ui.PALETTE["leaf"], title)
+        self.assertIn(ui.PALETTE["trunk"], section)
+        self.assertNotIn(ui.PALETTE["bold"] + "m", section)
+
     def test_unknown_command(self):
         rc, out = self.capture(cli.main, ["serve"])
         self.assertEqual(rc, 2)

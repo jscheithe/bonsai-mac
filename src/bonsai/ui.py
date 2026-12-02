@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import re
 import shutil
 import sys
 import threading
@@ -31,6 +32,14 @@ COLOR = _want_color(sys.stdout)
 TTY = hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
 
 # 256-colour codes: works in Terminal.app, iTerm2, Ghostty, VS Code, tmux.
+#
+# One look everywhere, as in `bonsai --help`:
+#   title()      leaf, bold   what this output is about: `bonsai`, a command, a run, a suite
+#   heading()    trunk        a section within it: "Start here", "Options", "Runs"
+#   accent()     accent       anything you can type: commands, problem, suite, profile and run names
+#   plain                     what things do or are
+#   muted()      muted        notes, hints, table headers, units, paths shown in passing
+#   ok/warn/fail leaf/warn/error  outcomes, with ✓ ! ✗
 PALETTE = {
     "leaf": "38;5;114",     # canopy, success, brand
     "moss": "38;5;71",      # canopy shadow
@@ -126,13 +135,31 @@ def fail(text: str) -> None:
     _emit(f"  {error_text(FAIL)} {text}", sys.stderr)
 
 
+# A hint that ends in a command: "start or continue:  bonsai eval suite local"
+_HINT_COMMAND = re.compile(r"^(.*?:\s+|\s*)((?:bonsai|kilo|uv|git|brew|npm)\s.*)$")
+
+
 def hint(text: str) -> None:
+    """A grey note; a command at its end (after a colon) is shown like a command."""
+    m = _HINT_COMMAND.match(text) if "\033" not in text else None
+    if m:
+        # the command ends at two spaces or a " · ": what follows explains it
+        cmd, gap, tail = (re.split(r"(\s{2,}|\s·\s)", m.group(2), maxsplit=1) + ["", ""])[:3]
+        _emit(f"    {muted(m.group(1)) if m.group(1).strip() else m.group(1)}{accent(cmd)}{gap}{muted(tail)}".rstrip())
+        return
     _emit(f"    {muted(text)}")
 
 
-def heading(text: str) -> None:
+def title(text: str) -> None:
+    """What the output is about (once, at the top): the command, run or suite."""
     _emit("")
     _emit(f"  {style(text, 'leaf', 'bold')}")
+
+
+def heading(text: str) -> None:
+    """A section, like "Start here" in `bonsai --help`."""
+    _emit("")
+    _emit(f"  {style(text, 'trunk')}")
 
 
 def rule(left: str = "", right: str = "", color: str = "faint") -> str:
