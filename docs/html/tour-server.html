@@ -50,12 +50,15 @@ so nothing can swap it out during a long run.</p>
   <li><a class="ref" href="api-server.html#prepare"><code>server.prepare()</code></a> finds the binaries and the model (<a class="ref" href="api-config.html#find_llama_server"><code>config.find_llama_server()</code></a>, <a class="ref" href="api-config.html#find_llama_swap"><code>config.find_llama_swap()</code></a>,
     <a class="ref" href="api-config.html#find_model"><code>config.find_model()</code></a>) and writes the YAML to the state folder.</li>
   <li><a class="ref" href="api-server.html#start_detached"><code>server.start_detached()</code></a> starts llama-swap in its own session (it survives Ctrl-C and closing the terminal),
-    appends its output to <code>server.log</code>, records pid, port and mode in <code>server.json</code>, and waits
+    appends its output to <code>server.log</code> (llama-swap's and, with <code>logToStdout: both</code>, every
+    llama-server's: why a model process ended is only there; <a class="ref" href="api-server.html#trim_log"><code>server.trim_log()</code></a> keeps it under 10 MB plus one old
+    copy), records pid, port and mode in <code>server.json</code>, and waits
     up to 30 s for <code>/v1/models</code> to answer.</li>
   <li><a class="ref" href="api-server.html#load_model"><code>server.load_model()</code></a> sends a one-token chat request for the profile: llama-swap starts that llama-server and
     the GPU buffers get wired. A cold load takes ~40 s, a swap between profiles ~6 s.</li>
   <li><a class="ref" href="api-server.html#stop"><code>server.stop()</code></a> asks llama-swap to unload, then sends SIGTERM (SIGKILL after 15 s) to llama-swap and any
-    orphaned llama-server on the child ports. It only signals processes named <code>llama-swap</code> or
+    orphaned llama-server: on the child ports, or found by bonsai's <code>--alias bonsai-…</code> on its command
+    line (<a class="ref" href="api-server.html#model_processes"><code>server.model_processes()</code></a>), which also catches one stuck while loading. It only signals processes named <code>llama-swap</code> or
     <code>llama-server</code> (<a class="ref" href="api-server.html#is_own_process"><code>server.is_own_process()</code></a>): a port or an old pid file can belong to something
     else.</li>
   <li>A profile added after the server started (in <code>config.json</code>, or defined by an eval suite) isn't

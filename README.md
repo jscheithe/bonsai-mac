@@ -51,8 +51,10 @@ bonsai setup
 `bonsai setup` installs llama.cpp and llama-swap with Homebrew if they are missing.
 It also downloads the 7.1 GB model (and checks its SHA-256), registers the model
 and agent with Kilo, and turns on Kilo's sandbox (see [Security](#security)).
-It also offers tab completion for zsh or bash (one line in `~/.zshrc`), which
-knows commands, options, profiles and, in an evals folder, problems, suites and runs.
+It also prepares tab completion for zsh or bash and shows the one line to add to
+`~/.zshrc` (it doesn't edit the file); completion knows commands, options,
+profiles and, in an evals folder, problems, suites and runs. `bonsai uninstall`
+takes the line out again.
 It asks before installing or changing anything and is safe to rerun.
 
 If you already have LM Studio, setup reuses its bundled `llama-server` and any
@@ -281,9 +283,14 @@ On macOS Kilo uses Seatbelt. See Kilo's
 
 - **The first answer takes minutes.** That is the cold prefill of Kilo's prompt
   (~60 tok/s). Later turns reuse the cache.
-- **`loading bonsai-… failed`.** Usually not enough free memory. Close browsers
-  and other large apps, or use a smaller profile. The server log is in
-  `~/Library/Logs/bonsai/server.log`.
+- **`loading bonsai-… failed` or `upstream command exited prematurely`.** The model
+  process ended or couldn't start. bonsai then shows the end of the server log
+  (llama-server's own messages say why), any other run using the server, model
+  processes still running and the programs using the most memory. Usually it's
+  memory: close browsers and other large apps, or use a smaller profile. A model
+  process left over from an earlier server holds memory too: `bonsai stop` ends
+  it. The log is `~/Library/Logs/bonsai/server.log`; past 10 MB it moves to
+  `server.log.1` and starts again, so at most about 20 MB are kept.
 - **The Mac stalls.** The model's memory can't be swapped out. See
   [memory and swap](docs/measurements.md#memory-swap-and-the-crash).
   Check with `bonsai status` and switch to `lite`.

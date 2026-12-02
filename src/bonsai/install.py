@@ -61,6 +61,8 @@ def run_logged(cmd: list[str], label: str) -> bool:
     """Run a noisy command behind a spinner; show its tail only on failure."""
     log = cfg.log_dir() / "setup.log"
     log.parent.mkdir(parents=True, exist_ok=True)
+    from .server import trim_log
+    trim_log(log)
     with ui.Spinner(label) as sp, open(log, "a") as fh:
         fh.write(f"\n$ {' '.join(cmd)}\n")
         fh.flush()
@@ -364,11 +366,12 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     from . import completion
     if shell in completion.SCRIPTS:
         try:
-            done = completion.install(shell, assume_yes)
-            if done:
-                ui.ok(done)
+            if completion.install(shell):
+                ui.ok(f"tab completion for {shell} {ui.muted('(' + ui.home_path(completion.script_path(shell)) + ')')}")
             else:
-                ui.info(f"no tab completion; later: bonsai completion {shell} (see its --help)")
+                ui.info(f"tab completion for {shell} is ready; to turn it on (in new terminals):")
+                for line in completion.how_to_turn_on(shell):
+                    ui.say(line)
         except OSError as exc:
             ui.warn(f"tab completion not set up: {exc}")
 

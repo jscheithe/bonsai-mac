@@ -203,6 +203,7 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
 
 def ensure_server(settings: Settings, profile: Profile, load: bool = True) -> None:
     """Make sure llama-swap answers and (optionally) the profile is loaded."""
+    server.trim_log(server.log_file())
     if not server.is_up(settings):
         with ui.Spinner("starting the model server") as sp:
             try:
@@ -240,7 +241,11 @@ def explain_server_failure() -> None:
         o = others[0]
         ui.warn(f"another run uses the model server: {ui.home_path(o['project'])} "
                 f"({o.get('profile') or 'local'}, pid {o['pid']}); a different profile there unloads this one")
-    tail = server.log_tail(6)
+    procs = server.model_processes()
+    if procs:
+        ui.hint("model processes running: " + ", ".join(f"{name} (pid {pid}, {gb:.1f} GB)" for pid, gb, name in procs))
+        ui.hint("one left over from an earlier server holds memory (and maybe its port): bonsai stop ends it")
+    tail = server.log_tail(10)
     if tail:
         ui.hint(f"the server log ends with ({ui.home_path(server.log_file())}):")
         for line in tail:

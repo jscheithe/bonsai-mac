@@ -59,19 +59,35 @@ class CompletionTests(IsolatedTest):
         self.assertEqual(self.names("autostart", ""), ["on", "off", "status"])
         self.assertEqual(self.names("completion", ""), ["zsh", "bash"])
 
-    def test_install_and_uninstall(self):
+    def test_setup_shows_how_and_uninstall_cleans_up(self):
         rc = self.home / ".zshrc"
-        rc.write_text("export A=1")                                  # no newline at the end
-        with mock.patch("bonsai.ui.confirm", return_value=True):
-            completion.install("zsh")
-            completion.install("zsh")                                # a second setup adds nothing
-        text = rc.read_text()
-        self.assertEqual(text.count(completion.MARKER), 1)
-        self.assertTrue(text.startswith("export A=1\n"))
-        self.assertTrue(completion.script_path("zsh").exists())
-        self.assertEqual(completion.installed_in(), [rc])
-        completion.uninstall()
+        rc.write_text("export A=1\n")
+        self.assertFalse(completion.install("zsh"))                  # writes the script, not .zshrc
         self.assertEqual(rc.read_text(), "export A=1\n")
+        self.assertTrue(completion.script_path("zsh").exists())
+        shown = "\n".join(completion.how_to_turn_on("zsh"))
+        self.assertIn(completion.rc_line("zsh"), shown)
+        self.assertIn(">> ~/.zshrc", shown)
+        # the user adds it (the line shown, or their own); setup then reports it as on
+        rc.write_text("export A=1\n" + completion.rc_line("zsh") + "\neval \"$(bonsai completion zsh)\"\n")
+        self.assertTrue(completion.install("zsh"))
+        self.assertEqual(completion.installed_in(), [rc])
+        self.assertEqual(completion.uninstall(), [rc])
+        self.assertEqual(rc.read_text(), "export A=1\n")
+
+    def test_uninstall_lists_and_removes_it(self):
+        from bonsai import install, server
+        rc = self.home / ".zshrc"
+        rc.write_text(completion.rc_line("zsh") + "\n")
+        completion.install("zsh")
+        with mock.patch.object(server, "is_up", return_value=False), \
+                mock.patch.object(server, "autostart_enabled", return_value=False), \
+                mock.patch.object(server, "server_pid", return_value=None):
+            rc_code, out = self.capture(install.uninstall, assume_yes=True)
+        self.assertIn("the tab-completion line in ~/.zshrc", out)
+        self.assertIn("removed the tab-completion line from ~/.zshrc", out)
+        self.assertEqual(rc.read_text(), "")
+        self.assertFalse(completion.script_path("zsh").exists())     # it lived in ~/.config/bonsai
 
     def test_scripts_in_real_shells(self):
         bin_dir = self.tmp / "bin"

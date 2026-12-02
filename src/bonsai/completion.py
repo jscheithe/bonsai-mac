@@ -3,8 +3,8 @@
 The shell scripts are small: on Tab they run `bonsai __complete N word…` and show
 what it prints, so completion always matches the installed bonsai and knows the
 current problems, runs, suites and profiles. `bonsai setup` writes the script to
-~/.config/bonsai/ and sources it from the shell's startup file, so opening a
-terminal runs no Python.
+~/.config/bonsai/ and shows the line that sources it from the shell's startup
+file (it doesn't edit that file); opening a terminal then runs no Python.
 
     __complete prints one candidate per line, as `name<TAB>description`, or a single
     `__files__` / `__dirs__` to let the shell complete paths itself.
@@ -73,39 +73,42 @@ def rc_line(shell: str) -> str:
     return f'[ -f "{path}" ] && . "{path}"  {MARKER}'
 
 
+def _ours(line: str) -> bool:
+    """The line setup shows, or one written by hand: `eval "$(bonsai completion zsh)"`."""
+    return MARKER in line or "bonsai completion" in line
+
+
 def installed_in() -> list[Path]:
-    """Startup files that source bonsai's completion."""
+    """Startup files that turn on bonsai's completion (uninstall takes the line out)."""
     found = []
-    for shell in SCRIPTS:
-        rc = rc_file(shell)
+    for rc in dict.fromkeys(p for shell in SCRIPTS for p in (rc_file(shell), Path.home() / ".bashrc")):
         try:
-            if MARKER in rc.read_text():
+            if any(_ours(line) for line in rc.read_text().splitlines()):
                 found.append(rc)
         except OSError:
             pass
     return found
 
 
-def install(shell: str, assume_yes: bool = False) -> str:
-    """Write the script and, if the user agrees, source it from the shell's startup file.
-    Returns what happened, for setup to report."""
-    from . import ui
+def install(shell: str) -> bool:
+    """Write (or refresh) the script in bonsai's config folder. True if the shell's startup
+    file already sources it; otherwise setup shows the line to add (it never edits the file)."""
     path = script_path(shell)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(SCRIPTS[shell])
-    rc = rc_file(shell)
     try:
-        text = rc.read_text()
+        return any(_ours(line) for line in rc_file(shell).read_text().splitlines())
     except OSError:
-        text = ""
-    if MARKER in text:
-        return f"tab completion for {shell} {ui.muted('(' + ui.home_path(path) + ')')}"
-    if not ui.confirm(f"Turn on tab completion for bonsai in {shell}? It adds one line to {ui.home_path(rc)}",
-                      default=True, assume_yes=assume_yes):
-        return ""
-    with open(rc, "a") as fh:
-        fh.write(("" if not text or text.endswith("\n") else "\n") + rc_line(shell) + "\n")
-    return f"tab completion for {shell}: open a new terminal {ui.muted('(line added to ' + ui.home_path(rc) + ')')}"
+        return False
+
+
+def how_to_turn_on(shell: str) -> list[str]:
+    """The line for the startup file, and a command that adds it."""
+    from . import ui
+    rc, line = ui.home_path(rc_file(shell)), rc_line(shell)
+    return [f"    add this line to {rc}:",
+            f"      {ui.accent(line)}",
+            f"    {ui.muted('or run:')} {ui.accent(f'echo {chr(39)}{line}{chr(39)} >> {rc}')}"]
 
 
 def uninstall() -> list[Path]:
@@ -113,7 +116,7 @@ def uninstall() -> list[Path]:
     changed = []
     for rc in installed_in():
         lines = rc.read_text().splitlines(keepends=True)
-        rc.write_text("".join(line for line in lines if MARKER not in line))
+        rc.write_text("".join(line for line in lines if not _ours(line)))
         changed.append(rc)
     return changed
 

@@ -1,5 +1,6 @@
 import shlex
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from helpers import IsolatedTest
@@ -57,6 +58,59 @@ class SwapConfigTests(IsolatedTest):
         s.idle_unload_minutes = 0
         text = server.swap_config(s, Path("/x"), Path("/y"))
         self.assertIn("ttl: 0", text)
+
+
+class ServerLogTests(IsolatedTest):
+    def test_the_model_process_output_is_logged(self):
+        settings = Settings.load()
+        text = server.swap_config(settings, Path("/bin/llama-server"), Path("/m.gguf"))
+        self.assertIn("logToStdout: both", text)
+
+    def test_log_is_trimmed_not_endless(self):
+        log = self.tmp / "server.log"
+        log.write_bytes(b"x" * 100)
+        self.assertFalse(server.trim_log(log, limit=200))
+        with open(log, "ab") as writer:                       # the server keeps appending
+            writer.write(b"y" * 200)
+            writer.flush()
+            self.assertTrue(server.trim_log(log, limit=200))
+            writer.write(b"after\n")
+        self.assertEqual(log.read_bytes(), b"after\n")
+        self.assertEqual(len((self.tmp / "server.log.1").read_bytes()), 300)
+        log.write_bytes(b"z" * 300)
+        server.trim_log(log, limit=200)                        # one old log is kept, not more
+        self.assertEqual((self.tmp / "server.log.1").read_bytes(), b"z" * 300)
+        self.assertEqual(sorted(p.name for p in self.tmp.glob("server.log*")), ["server.log", "server.log.1"])
+
+    def test_log_tail_skips_the_repeats(self):
+        server.log_file().parent.mkdir(parents=True, exist_ok=True)
+        server.log_file().write_text(
+            "srv load_model: failed to allocate 11.2 GiB on Metal\n"
+            + "[WARN] non-200 response, recording partial metrics: status=500\n"
+              "[WARN] group: starting bonsai-long failed: upstream command exited prematurely\n" * 5
+            + "[INFO] performance: periodic check, checking which monitors are needed\n")
+        self.assertEqual(server.log_tail(), [
+            "srv load_model: failed to allocate 11.2 GiB on Metal",
+            "[WARN] group: starting bonsai-long failed: upstream command exited prematurely"])
+
+    def test_leftover_model_processes_are_found_and_stopped(self):
+        ps = ("  111  12000000 /opt/homebrew/bin/llama-server -m /m.gguf --port 10002 --alias bonsai-long -c 98304\n"
+              "  222    500000 /usr/bin/python3 something --alias bonsai-long\n"
+              "  333   9000000 /opt/homebrew/bin/llama-server -m other.gguf --alias someone-else\n")
+        with mock.patch.object(server.subprocess, "run",
+                               return_value=mock.Mock(stdout=ps, returncode=0)):
+            procs = server.model_processes()
+        self.assertEqual([(pid, name) for pid, _, name in procs], [(111, "bonsai-long")])
+        self.assertAlmostEqual(procs[0][1], 11.4, places=1)
+        killed = []
+        with mock.patch.object(server, "is_up", return_value=False), \
+                mock.patch.object(server, "listening_pids", return_value=[]), \
+                mock.patch.object(server, "model_processes", return_value=procs), \
+                mock.patch.object(server, "is_own_process", return_value=True), \
+                mock.patch.object(server, "_alive", return_value=False), \
+                mock.patch.object(server.os, "kill", side_effect=lambda pid, sig: killed.append(pid)):
+            server.stop(Settings.load())
+        self.assertEqual(killed, [111])                       # also one that listens on no port
 
 
 class MemoryTests(unittest.TestCase):
