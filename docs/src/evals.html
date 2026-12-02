@@ -121,8 +121,16 @@ Kilo's read-only <code>ask</code> agent; the answer becomes <code>analysis.md</c
     (<code>complete</code>, <code>timeout</code> or <code>stopped</code>; [[suites.DONE]]) run again, and a line listed
     twice needs two finished runs.</li>
 </ul>
+<p>A line <code>price &lt;model&gt; {"input": …, "output": …, "cache_read": …}</code> ([[suites.Price]], dollars per
+million tokens) lets the suite estimate its cloud runs ([[suites.estimates]]). Kilo puts a <code>cost</code> on every
+<code>step_finish</code> event, which [[events.Stats]] adds up per session and [[evals.metrics]] per run. A pending
+line on a model that already has finished, priced runs of the same problem and mode is estimated at what those cost;
+otherwise from the tokens of any finished run of that problem and mode ([[evals.token_volume]]): every prompt token at
+the input price for the high end, and for the low end only each session's largest context at the input price and the
+rest at the cache price.</p>
 <p>[[suites.run]] then checks Kilo's setup and sandbox once, prints [[suites.plan_summary]] (runs left, time limits,
-local vs cloud) and asks once (<code>-y</code> skips it). It keeps the Mac awake, runs the lines one by one, and
+local vs cloud, the cost estimate) and asks once (<code>-y</code> skips it). With cloud runs the default answer is no,
+and without a terminal only <code>-y</code> starts it. It keeps the Mac awake, runs the lines one by one, and
 stops after two runs in a row that fail within [[suites.QUICK_FAIL_SECONDS]] seconds, because that pattern
 points at the setup rather than at a problem.</p>
 <p>A suite profile the running model server doesn't know yet is handled in [[task.ensure_server]]:

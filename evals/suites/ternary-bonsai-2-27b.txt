@@ -6,8 +6,15 @@
 # Start or continue:  bonsai eval suite ternary-bonsai-2-27b
 # It needs no local model, so it can run in a second terminal while `local` runs.
 #
-# Prompts, code and command output go to the model's provider. Check prices
-# with `kilo models` first: a multi-session run can take up to max_iter sessions.
+# Prompts, code and command output go to the model's provider. Check the price
+# first: a multi-session run can take up to max_iter sessions. Before it starts,
+# the suite estimates the cost from your earlier runs of the same problems at
+# the price below (and shows it with `--list`); see evals/README.md.
+
+# Kilo Gateway list price in US dollars per million tokens (December 2026;
+# check kilo.ai/models before a long suite). Used only for the estimate:
+# Kilo reports what each run actually cost, in report.md and `bonsai eval list`.
+price kilo/prism-ml/ternary-bonsai-2-27b {"input": 0.075, "output": 0.50, "cache_read": 0.0375}
 
 # 1. Easy: what the task loop costs on a job one session handles easily
 parson-array-find --mode single -m kilo/prism-ml/ternary-bonsai-2-27b

@@ -23,6 +23,15 @@ class EventTests(unittest.TestCase):
         self.assertGreater(st.tok_per_s, 0)
         self.assertEqual(st.last_text, "All done, wrote out.txt.")
 
+    def test_cost_as_kilo_reports_it(self):
+        st = events.Stats()
+        for cost in (0.0125, None, 0, 0.0075, "x"):
+            st.add({"type": "step_finish", "part": {"cost": cost, "tokens": {
+                "total": 1000, "input": 100, "output": 10, "cache": {"read": 900}}}})
+        self.assertAlmostEqual(st.cost, 0.02)
+        self.assertEqual(st.as_dict()["cost"], 0.02)
+        self.assertEqual((st.input_tokens, st.cache_read_tokens), (500, 4500))
+
     def test_compaction_is_detected(self):
         evs, st = events.read_log(FIXTURES / "kilo-compaction.jsonl")
         self.assertEqual(st.compactions, 1)

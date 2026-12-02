@@ -75,6 +75,7 @@ class Stats:
     first_compaction: dict | None = None   # where the session was when context first overflowed
     first_step_s: float = 0.0  # session start to the first finished step: mostly the cold prefill
     cache_read_tokens: int = 0  # prompt tokens served from the server's cache (not prefilled again)
+    cost: float = 0.0          # US dollars as Kilo prices the steps (0 for local models)
     speed_sum: float = 0.0     # sum and count of per-step generation speeds, for the average
     speed_n: int = 0
     # Memory, sampled by the runner while the session runs (macOS; 0 / "" elsewhere)
@@ -114,6 +115,9 @@ class Stats:
             self.input_tokens += int(tok.get("input") or 0)
             self.cache_read_tokens += int((tok.get("cache") or {}).get("read") or 0)
             self.output_tokens += int(tok.get("output") or 0) + int(tok.get("reasoning") or 0)
+            cost = part.get("cost")
+            if isinstance(cost, (int, float)) and cost > 0:
+                self.cost += float(cost)
             gen = (part.get("metrics") or {}).get("generation")
             if isinstance(gen, (int, float)) and gen > 0:
                 self.tok_per_s = float(gen)
@@ -151,7 +155,7 @@ class Stats:
             "session_id": self.session_id, "steps": self.steps, "tools": self.tools,
             "tool_errors": self.tool_errors, "context": self.context, "peak_context": self.peak_context,
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-            "cache_read_tokens": self.cache_read_tokens,
+            "cache_read_tokens": self.cache_read_tokens, "cost": round(self.cost, 4),
             "tok_per_s": round(self.tok_per_s, 2), "compactions": self.compactions,
             "first_compaction": self.first_compaction, "first_step_s": round(self.first_step_s, 1),
             "errors": self.errors, "files_edited": sorted(self.files_edited),

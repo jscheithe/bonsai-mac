@@ -410,6 +410,81 @@ class SuiteTests(_EvalBase):
             "missing-problem\n"
             "hello --bogus\n")
 
+    def _reference_run(self, rid, model, mode="single", cost=0.0):
+        """A finished run of `hello` with two sessions' token counts."""
+        rdir = self.root / "runs" / rid
+        (rdir / "logs").mkdir(parents=True)
+        recs = [{"n": 1, "input_tokens": 500_000, "cache_read_tokens": 100_000, "peak_context": 60_000,
+                 "output_tokens": 30_000, "cost": cost / 2},
+                {"n": 2, "input_tokens": 300_000, "cache_read_tokens": 100_000, "peak_context": 40_000,
+                 "output_tokens": 20_000, "cost": cost / 2}]
+        (rdir / "logs" / "iterations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+        info = {"id": rid, "problem": "hello", "mode": mode, "model": model, "status": "complete"}
+        info["metrics"] = evals.metrics(rdir)
+        (rdir / "run.json").write_text(json.dumps(info))
+        return rdir
+
+    def test_cost_estimate_from_earlier_runs(self):
+        self._reference_run("2026-01-01-hello-single-long", "bonsai/bonsai-long")
+        (self.root / "suites" / "paid.txt").write_text(
+            'price prov/cached {"input": 1.0, "output": 4.0, "cache_read": 0.1}\n'
+            'price prov/plain {"input": 1.0, "output": 4.0}\n'
+            "hello --mode single -m prov/cached\n"
+            "hello --mode single -m prov/plain\n"
+            "hello -m prov/plain            # multi: no earlier run\n"
+            "hello --mode single -m prov/unpriced\n"
+            "hello --mode single -p long    # local: free\n")
+        models = {"prov/cached", "prov/plain", "prov/unpriced"}
+        with mock.patch.object(self.suites, "_kilo_models", return_value=models):
+            suite = self.suites.parse(self.root, "paid", Settings.load())
+        self.assertEqual(suite.errors, [])
+        est = self.suites.estimates(self.root, suite)
+        by_model = {e.model or e.profile: est.get(e.line) for e in suite.entries if e.mode == "single"}
+        # 1M prompt tokens (100K of them new context), 50K out
+        self.assertAlmostEqual(by_model["prov/cached"].low, 0.39)       # 0.1 + 0.9 * 0.1 + 0.2
+        self.assertAlmostEqual(by_model["prov/cached"].high, 1.2)       # 1.0 + 0.2
+        self.assertAlmostEqual(by_model["prov/plain"].low, 1.2)         # no cache price: one figure
+        self.assertIsNone(by_model["prov/unpriced"])
+        local = next(e for e in suite.entries if e.profile == "long")
+        self.assertNotIn(local.line, est)                               # local runs aren't estimated
+        text = "\n".join(self.suites.plan_summary(self.root, suite, est))
+        self.assertIn("estimated cost of 2 cloud runs: $1.59–$2.40; 2 more without an estimate", text)
+        self.assertIn("no price line for prov/unpriced", text)
+        self.assertIn("no finished run to estimate from for: hello multi", text)
+        self.assertIn("order of magnitude", text)
+
+        # once the model itself has run, what it cost is the estimate
+        self._reference_run("2026-01-02-hello-single-prov-plain", "prov/plain", cost=3.0)
+        est = self.suites.estimates(self.root, suite)
+        plain = next(e for e in suite.entries if e.model == "prov/plain" and e.mode == "single")
+        self.assertEqual((est[plain.line].low, est[plain.line].high, est[plain.line].measured), (3.0, 3.0, True))
+        with mock.patch.object(self.suites, "_kilo_models", return_value=models):
+            rc, out = self.capture(self.suites.run, self.root, "paid", Settings.load(), list_only=True)
+        self.assertIn("≈ $3.00", out)
+        self.assertIn("estimated cost of 2 cloud runs: $3.39–$4.20", out)   # 3.00 + the cached estimate
+        rc, out = self.capture(evals.list_runs, self.root)
+        self.assertIn("cost", out)
+        self.assertIn("$3.00", out)                                     # what the cloud run cost
+
+    def test_bad_price_lines(self):
+        for body, msg in (('{"input": 1}', "`output` is missing"), ('{"input": 1, "output": -2}', "must be a number"),
+                          ('{"input": 1, "output": 2, "cached": 1}', "unknown key `cached`"), ("1.5", "write it as")):
+            (self.root / "suites" / "bad.txt").write_text(f"price prov/x {body}\nhello -p long\n")
+            suite = self.suites.parse(self.root, "bad", Settings.load())
+            self.assertIn(msg, " ".join(suite.errors), body)
+
+    def test_cloud_suite_needs_a_yes(self):
+        (self.root / "suites" / "paid.txt").write_text("hello --mode single -m prov/x\n")
+        with mock.patch.object(self.suites, "_kilo_models", return_value={"prov/x"}), \
+                mock.patch.object(evals, "run") as fake, mock.patch("sys.stdin.isatty", return_value=False):
+            rc, out = self.capture(self.suites.run, self.root, "paid", Settings.load())
+            self.assertEqual(rc, 1)
+            self.assertIn("start it with -y", out)
+            fake.assert_not_called()
+            fake.return_value = 0
+            rc, out = self.capture(self.suites.run, self.root, "paid", Settings.load(), assume_yes=True)
+            fake.assert_called_once()
+
     def test_runs_pending_entries_once_and_resumes(self):
         rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load())
         self.assertEqual(rc, 0, out)

@@ -222,9 +222,11 @@ def list_runs(root: Path) -> int:
         who = info.get("profile") or info.get("model", "?")
         rows.append([r.name, info.get("mode", "?"), who, info.get("status", "?"),
                      verdict, ui.duration(m["seconds"]) if m.get("seconds") else "–", str(m.get("sessions", "")),
-                     str(m.get("compactions", ""))])
-    ui.table(["run", "mode", "model", "status", "checks", "time", "sessions", "compactions"], rows,
-             align="lllllrrr", indent=4)
+                     str(m.get("compactions", "")), f"${m['cost']:.2f}" if m.get("cost") else ""])
+    headers = ["run", "mode", "model", "status", "checks", "time", "sessions", "compactions", "cost"]
+    if not any(row[-1] for row in rows):   # only local runs: no cost column
+        headers, rows = headers[:-1], [row[:-1] for row in rows]
+    ui.table(headers, rows, align="lllllrrrr", indent=4)
     ui.say("")
     return 0
 
@@ -461,7 +463,8 @@ def _sessions_markdown(rdir: Path, window: int) -> list[str]:
     return out
 
 
-def metrics(rdir: Path) -> dict:
+def session_records(rdir: Path) -> list[dict]:
+    """One record per session of a run (logs/iterations.jsonl, or derived from the event logs)."""
     recs = []
     try:
         for line in (rdir / "logs" / "iterations.jsonl").read_text().splitlines():
@@ -475,6 +478,27 @@ def metrics(rdir: Path) -> dict:
         for p in sorted((rdir / "logs").glob("iter-*.jsonl")):
             _, st = events.read_log(p)
             recs.append({"task": p.stem, **st.as_dict()})
+    return recs
+
+
+def token_volume(rdir: Path) -> dict | None:
+    """What a run sent and received, for cost estimates (None without session logs).
+
+    prompt: prompt tokens over all requests, cached or not (every request resends the conversation)
+    fresh:  the part no prompt cache could serve, at least: each session's largest context
+    output: generated tokens, reasoning included
+    """
+    recs = session_records(rdir)
+    prompt = sum((r.get("input_tokens") or 0) + (r.get("cache_read_tokens") or 0) for r in recs)
+    if not prompt:
+        return None
+    return {"prompt": prompt,
+            "fresh": min(prompt, sum(r.get("peak_context") or 0 for r in recs)),
+            "output": sum(r.get("output_tokens") or 0 for r in recs)}
+
+
+def metrics(rdir: Path) -> dict:
+    recs = session_records(rdir)
     tasks_done = None
     try:
         state = json.loads((rdir / "plan" / "state.json").read_text())
@@ -489,7 +513,9 @@ def metrics(rdir: Path) -> dict:
         "tools": sum(r.get("tools", 0) for r in recs),
         "tool_errors": sum(r.get("tool_errors", 0) for r in recs),
         "input_tokens": sum(r.get("input_tokens", 0) for r in recs),
+        "cache_read_tokens": sum(r.get("cache_read_tokens") or 0 for r in recs),
         "output_tokens": sum(r.get("output_tokens", 0) for r in recs),
+        "cost": round(sum(r.get("cost") or 0 for r in recs), 2),
         "peak_context": max((r.get("peak_context", 0) for r in recs), default=0),
         "compactions": sum(r.get("compactions", 0) for r in recs),
         "first_compaction": next(({"session": r.get("n", i + 1), **r["first_compaction"]}
@@ -681,10 +707,13 @@ def report(rdir: Path, root: Path) -> int:
             f"- sessions: {m.get('sessions')} ({m.get('failed_sessions', 0)} failed); "
             f"tasks done: {m.get('tasks_done') or 'n/a'}",
             f"- tool calls: {m.get('tools')} ({m.get('tool_errors', 0)} errors)",
-            f"- tokens processed: {m.get('input_tokens', 0):,} in, {m.get('output_tokens', 0):,} out; "
-            f"peak context {m.get('peak_context', 0):,}",
+            f"- tokens processed: {m.get('input_tokens', 0):,} in"
+            + (f" (+{m['cache_read_tokens']:,} from cache)" if m.get("cache_read_tokens") else "")
+            + f", {m.get('output_tokens', 0):,} out; peak context {m.get('peak_context', 0):,}",
             f"- compactions: {m.get('compactions', 0)}" + _first_compaction_text(m.get("first_compaction")),
         ]
+        if m.get("cost"):
+            lines.append(f"- cost: ${m['cost']:.2f}, as Kilo priced the requests")
         if info.get("mode") == "multi":
             lines.append(f"- sessions ended at full context: {m.get('context_full', 0)}")
         if m.get("startup_seconds"):

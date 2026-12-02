@@ -143,9 +143,42 @@ which isolates the 2 → 2.5 improvement.
 
 Runs with a non-local model send prompts, code and command output to that
 model's provider, and they cost money: the multi-session mode can take up to
-`max_iter` sessions. Kilo's sandbox and the check sandbox apply all the same.
+`max_iter` sessions. See [What cloud runs cost](#what-cloud-runs-cost). Kilo's sandbox and the check sandbox apply all the same.
 Reasoning settings differ between providers, so note the `--variant` you use;
 `run.json` records it.
+
+### What cloud runs cost
+
+An agent resends the whole conversation with every request, so a run's bill is
+mostly prompt tokens: tens of millions on the larger problems, far more than
+the code it writes. Two things decide the price:
+
+- **Prompt caching.** Most of each request is the same prefix as the last one.
+  Providers that bill cached tokens cheaply (DeepSeek: 2% of the input price)
+  make long runs cheap; without that, every request pays for everything again.
+- **Single mode on a big window.** A cloud model with a 262K or 1M window
+  doesn't compact where the local 128K session did, so the hard problem's
+  single session can grow far larger, and every request with it.
+
+Kilo prices every request, and bonsai-mac adds it up: `report.md` and
+`bonsai eval list` show what each cloud run cost.
+
+Before a suite with cloud runs starts, it estimates their cost. For each line
+it looks for finished runs of the same problem and mode: on the same model, it
+uses what they cost; otherwise it takes their token counts (local runs count)
+at the price from the suite's `price` line, in dollars per million tokens:
+
+```
+price kilo/deepseek/deepseek-v4.1-flash-1017 {"input": 0.30, "output": 1.20, "cache_read": 0.006}
+```
+
+With a `cache_read` price, the estimate is a range: the provider caching all but
+each session's new context, or billing every prompt token in full. Another
+model can need far more or fewer steps, so it's an order of magnitude, not a
+quote. Lines without a reference run or a price get no estimate, and the suite
+says so. `bonsai eval suite <name> --list` shows the estimate per line and in
+total. A suite with cloud runs asks before starting, with No as the default,
+and without a terminal it only starts with `-y`.
 
 **Time limit.** A run may take 24 hours by default, in both modes. Set
 `max_minutes` in `problem.json` or pass `--max-minutes` to change it; the start of
