@@ -106,7 +106,7 @@ resumes (<a class="ref" href="api-task.html#next_iteration_number"><code>task.ne
 <tr><td><code>task_status</code>, <code>plan_status</code>, <code>next</code></td><td>the plan after the session</td></tr>
 <tr><td><code>session_id</code>, <code>steps</code>, <code>tools</code>, <code>tool_errors</code>, <code>context</code>, <code>peak_context</code>, <code>input_tokens</code>, <code>output_tokens</code>, <code>tok_per_s</code>, <code>compactions</code>, <code>first_compaction</code>, <code>first_step_s</code>, <code>errors</code>, <code>files_edited</code></td><td><a class="ref" href="api-events.html#Stats-as_dict"><code>events.Stats.as_dict()</code></a></td></tr>
 <tr><td><code>avg_tok_per_s</code>, <code>peak_wired_gb</code>, <code>min_available_gb</code>, <code>swap_growth_gb</code>, <code>memory_pressure</code></td><td>average generation speed, and memory sampled during the session (macOS; <code>null</code> elsewhere)</td></tr>
-<tr><td><code>session_deleted</code></td><td>set by <code>bonsai clean</code> once the Kilo session is deleted</td></tr>
+<tr><td><code>session_deleted</code></td><td>set by <code>bonsai clean</code> (or, for eval runs, when the run is collected) once the Kilo session is deleted</td></tr>
 </tbody></table>
 
 <h2 id="lock">lock</h2>

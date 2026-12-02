@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -328,6 +329,48 @@ def list_models(kilo: Path) -> set[str]:
         return set()
     import re
     return {line.strip() for line in out.splitlines() if re.fullmatch(r"[\w.@-]+/\S+", line.strip())}
+
+
+@dataclass
+class Session:
+    id: str
+    title: str
+    status: str = ""          # "idle" when nothing runs in it
+
+
+def parse_session_list(out: str) -> list[Session]:
+    """`kilo session list` as JSON (a list of objects) or as its table:
+
+        Session ID   Title   Status   Project   Updated
+        ses_…        …       idle     /path     7:02 PM
+    """
+    text = out.strip()
+    if text.startswith("["):
+        try:
+            rows = json.loads(text)
+        except ValueError:
+            rows = []
+        return [Session(str(r.get("id")), str(r.get("title") or ""), str(r.get("status") or ""))
+                for r in rows if isinstance(r, dict) and str(r.get("id", "")).startswith("ses_")]
+    sessions = []
+    for line in out.splitlines():
+        cols = re.split(r"\s{2,}", line.strip())
+        if len(cols) >= 3 and re.fullmatch(r"ses_\w+", cols[0]):
+            sessions.append(Session(cols[0], cols[1], cols[2]))
+    return sessions
+
+
+def list_sessions(kilo: Path) -> list[Session] | None:
+    """Every session Kilo has, in all projects. None if Kilo can't be asked."""
+    for args in (["session", "list", "--all", "--format", "json"], ["session", "list", "--all"],
+                 ["session", "list"]):
+        try:
+            res = subprocess.run([str(kilo), *args], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if res.returncode == 0:
+            return parse_session_list(res.stdout)
+    return None
 
 
 def delete_session(kilo: Path, session_id: str) -> bool:

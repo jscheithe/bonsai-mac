@@ -12,6 +12,7 @@ import queue
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -443,6 +444,7 @@ class TaskOptions:
     use_daemon: bool = True
     unsafe_no_sandbox: bool = False
     quiet_preflight: bool = False   # the caller (bonsai eval) already showed these checks
+    label: str = ""                 # names the sessions in Kilo (default: the project folder's name)
 
 
 def session_message(task: Task, context_full: bool = False) -> str:
@@ -814,7 +816,7 @@ def check_git_config(project: Path) -> dict | None:
 
 def run_task(opts: TaskOptions, settings: Settings) -> int:
     plan = Plan(opts.directory)
-    project = plan.project.name
+    project = opts.label or plan.project.name
 
     # 1. Plan bookkeeping (cheap checks first, before touching the server).
     if opts.goal:
@@ -1378,6 +1380,45 @@ def watch_tui(plan: Plan, settings: Settings) -> int:
 # --------------------------------------------------------------------------
 # clean
 
+# Titles bonsai gives its sessions: `<project or run> #03 T2: <task>` (task loop, also from
+# older versions) and `eval <run id>` (eval runs in single mode).
+BONSAI_TITLE = re.compile(r"^(.+ #\d{2,} T\d+: |eval \d{4}-\d{2}-\d{2}-)")
+
+
+def clean_all(assume_yes: bool = False) -> int:
+    """`bonsai clean --all`: every session bonsai left in Kilo, in any project or eval run.
+
+    bonsai's own logs keep every session's events, so its Kilo sessions are only
+    needed while they run. Kilo groups sessions by repository, which can't tell eval
+    runs apart (they are all clones of one project), so bonsai's sessions are found
+    by the titles it gives them. Sessions that are not idle are left alone."""
+    k = kilo.require_kilo()
+    with ui.Spinner("asking Kilo for its sessions") as sp:
+        sessions = kilo.list_sessions(k)
+        if sessions is None:
+            sp.failed("`kilo session list` did not answer")
+            return 1
+        ours = [x for x in sessions if BONSAI_TITLE.match(x.title)]
+        busy = [x for x in ours if x.status and x.status != "idle"]
+        ours = [x for x in ours if x not in busy]
+        sp.update(text=f"{len(sessions)} sessions in Kilo, {len(ours) + len(busy)} from bonsai")
+    if busy:
+        ui.hint(f"leaving {len(busy)} that {'is' if len(busy) == 1 else 'are'} still running")
+    if not ours:
+        ui.ok("no bonsai sessions to delete")
+        return 0
+    ui.heading(f"{len(ours)} Kilo session{'s' if len(ours) != 1 else ''} from bonsai")
+    ui.table(["session", "title"], [[x.id, ui.shorten(x.title, 80)] for x in ours], indent=4)
+    ui.hint("bonsai's logs (.bonsai/logs/, evals/runs/<run>/logs/) keep what happened in them")
+    if not ui.confirm("delete them?", assume_yes=assume_yes):
+        ui.info("nothing deleted" + ("" if sys.stdin.isatty() else " (-y deletes without asking)"))
+        return 0
+    with ui.Spinner("deleting sessions") as sp:
+        deleted = sum(1 for x in ours if kilo.delete_session(k, x.id))
+        sp.update(text=f"deleted {deleted} of {len(ours)} sessions")
+    return 0 if deleted == len(ours) else 1
+
+
 def clean(directory: Path, keep: int = 1, assume_yes: bool = False) -> int:
     """Delete the Kilo sessions created by task runs (they clutter Kilo's session list)."""
     plan = Plan(directory)
@@ -1394,7 +1435,9 @@ def clean(directory: Path, keep: int = 1, assume_yes: bool = False) -> int:
     sessions = [r for r in records if r.get("session_id") and not r.get("session_deleted")]
     candidates = sessions[:-keep] if keep > 0 else sessions
     if not candidates:
-        ui.ok(f"nothing to clean in {ui.home_path(plan.project)}")
+        ui.ok(f"nothing to clean in {ui.home_path(plan.project)}"
+              + (f" (keeping the newest {keep} of {len(sessions)})" if sessions else ""))
+        ui.hint("sessions of other projects and of eval runs: bonsai clean --all")
         return 0
     k = kilo.require_kilo()
     ui.heading(f"{len(candidates)} Kilo session{'s' if len(candidates) != 1 else ''} from task runs")

@@ -91,7 +91,14 @@ name, password and start time from the daemon's state file (the password isn't p
 <h2 id="sessions">Sessions</h2>
 <p>Every task session is a Kilo session with a readable title (<code>proj #04 T3: …</code>). Failed ones are deleted
 right away (<a class="ref" href="api-kilo.html#delete_session"><code>kilo.delete_session()</code></a>) unless <code>--keep-failed</code>; <code>bonsai clean</code> (<a class="ref" href="api-task.html#clean"><code>task.clean()</code></a>)
-deletes the rest, keeping the newest, and marks them in <code>iterations.jsonl</code>.</p>
+deletes the rest, keeping the newest, and marks them in <code>iterations.jsonl</code>. Eval runs title their
+sessions with the run id instead of the folder name (every working copy is called <code>repo</code>) and delete them
+when the run is collected (<a class="ref" href="api-evals.html#drop_sessions"><code>evals.drop_sessions()</code></a>).</p>
+<p>Kilo groups sessions by repository, so every eval run of a parson problem lands in one Kilo project, shown under
+whichever clone it saw first. That is only a label (each session works in its own folder), but it means Kilo's project
+can't tell runs apart. <code>bonsai clean --all</code> (<a class="ref" href="api-task.html#clean_all"><code>task.clean_all()</code></a>) therefore asks Kilo for every session
+(<a class="ref" href="api-kilo.html#list_sessions"><code>kilo.list_sessions()</code></a>) and picks bonsai's by the titles it gives them (<a class="ref" href="api-task.html#BONSAI_TITLE"><code>task.BONSAI_TITLE</code></a>), leaving out sessions
+that are still running.</p>
 
 <h2 id="events">The event stream</h2>
 <p><code>kilo run --format json</code> prints one JSON object per line. The types bonsai-mac uses, all handled in

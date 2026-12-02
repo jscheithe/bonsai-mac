@@ -27,7 +27,7 @@ COMMANDS = [
     ("Long tasks", [
         ("task", "resume the plan in this directory"),
         ("watch [--tui]", "follow a running task live"),
-        ("clean", "delete Kilo sessions left by task runs"),
+        ("clean [--all]", "delete Kilo sessions left by task runs"),
     ]),
     ("Measure", [
         ("bench [profile…]", "speed and memory of each profile on this Mac"),
@@ -244,7 +244,9 @@ def cmd_watch(a, s: Settings) -> int:
 
 
 def cmd_clean(a, s: Settings) -> int:
-    from .task import clean
+    from .task import clean, clean_all
+    if a.all:
+        return clean_all(assume_yes=a.yes)
     return clean(Path(a.dir).expanduser(), keep=a.keep, assume_yes=a.yes)
 
 
@@ -522,9 +524,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--tui", action="store_true", help="attach the Kilo TUI to the shared daemon instead")
     sp.add_argument("-n", "--lines", type=int, default=30, help="lines of history to replay (default 30)")
 
-    sp = add("clean", cmd_clean, "Delete the Kilo sessions created by `bonsai task` in this project.")
+    sp = add("clean", cmd_clean, "Delete the Kilo sessions created by `bonsai task` in this project, "
+             "or with --all every session bonsai left in Kilo.",
+             epilog="examples:\n  bonsai clean          # this project's sessions but the newest\n"
+                    "  bonsai clean --all    # every idle bonsai session, any project or eval run",
+             formatter_class=argparse.RawDescriptionHelpFormatter)
     sp.add_argument("-d", "--dir", default=".", help="project directory (default: current)")
     sp.add_argument("--keep", type=int, default=1, help="keep the newest N sessions (default 1)")
+    sp.add_argument("--all", action="store_true",
+                    help="every session bonsai left in Kilo, in any project or eval run (not running ones)")
     sp.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
 
     sp = add("checkpoint", cmd_checkpoint, "Record task progress in .bonsai/ (used by the agent).")

@@ -686,8 +686,40 @@ class CleanTests(IsolatedTest):
             rc, out = self.capture(task.clean, p.project, keep=1, assume_yes=True)
         self.assertEqual(rc, 0)
         self.assertEqual([c.args[1] for c in delete.call_args_list], ["ses_0", "ses_1"])
-        again, _ = self.capture(task.clean, p.project, keep=1, assume_yes=True)
+        again, out = self.capture(task.clean, p.project, keep=1, assume_yes=True)
         self.assertEqual(again, 0)
+        self.assertIn("bonsai clean --all", out)                   # where the other sessions are
+
+    def test_session_list_from_kilo(self):
+        from helpers import FIXTURES
+        sessions = task.kilo.parse_session_list((FIXTURES / "kilo-session-list.txt").read_text())
+        self.assertEqual(len(sessions), 9)
+        self.assertEqual(sessions[1].title, "eval 2026-12-02-1324-parson-array-find-single-long")
+        self.assertEqual(sessions[-1].status, "busy")
+        as_json = task.kilo.parse_session_list('[{"id": "ses_a1", "title": "x #01 T0: y", "status": "idle"}, '
+                                               '{"id": "nope"}]')
+        self.assertEqual([(x.id, x.title) for x in as_json], [("ses_a1", "x #01 T0: y")])
+
+    def test_clean_all_finds_bonsai_sessions_by_title(self):
+        from helpers import FIXTURES
+        sessions = task.kilo.parse_session_list((FIXTURES / "kilo-session-list.txt").read_text())
+        with mock.patch.object(task.kilo, "require_kilo", return_value=Path("/bin/kilo")), \
+                mock.patch.object(task.kilo, "list_sessions", return_value=sessions), \
+                mock.patch.object(task.kilo, "delete_session", return_value=True) as delete:
+            rc, out = self.capture(task.clean_all)                  # no terminal, no -y: shows them only
+            delete.assert_not_called()
+            self.assertIn("5 Kilo sessions from bonsai", out)
+            self.assertIn("leaving 1 that is still running", out)
+            rc, out = self.capture(task.clean_all, assume_yes=True)
+        self.assertEqual(rc, 0, out)
+        deleted = {c.args[1] for c in delete.call_args_list}
+        titles = {x.id: x.title for x in sessions}
+        self.assertEqual(len(deleted), 5)
+        kept = [t for i, t in titles.items() if i not in deleted]
+        self.assertEqual(sorted(kept), sorted(["Bonsai TUI refresh issue investigation",
+                                               "Thetis.app libxcrun architecture mismatch error",
+                                               "New session - 2026-11-30T19:51:17.720Z",
+                                               "repo #02 T1: Something still in progress"]))
 
 
 if __name__ == "__main__":

@@ -206,6 +206,21 @@ class EvalTests(_EvalBase):
         rc, out = self.capture(evals.clean, self.root, ["2026-01-04"], assume_yes=True)  # named: any status
         self.assertFalse(done.exists())
 
+    def test_collected_run_deletes_its_kilo_sessions(self):
+        rdir = self.root / "runs" / "2026-01-01-hello-multi-long"
+        (rdir / "logs").mkdir(parents=True)
+        (rdir / "logs" / "iterations.jsonl").write_text(
+            json.dumps({"n": 1, "session_id": "ses_one"}) + "\n" + json.dumps({"n": 2, "session_id": "ses_two"}) + "\n")
+        log = self.tmp / "kilo-calls.jsonl"
+        os.environ["FAKE_KILO_LOG"] = str(log)
+        self.addCleanup(os.environ.pop, "FAKE_KILO_LOG", None)
+        rc, out = self.capture(evals.drop_sessions, rdir)
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual([c for c in calls if c[:2] == ["session", "delete"]],
+                         [["session", "delete", "ses_one"], ["session", "delete", "ses_two"]])
+        self.assertIn("deleted the run's 2 Kilo sessions", out)
+        self.assertEqual(evals._run_sessions(rdir), [])                # marked, so nothing tries again
+
     def test_build_noise_is_not_a_change(self):
         script = json.loads((self.tmp / "script.json").read_text())
         script[0]["shell"].append("mkdir -p test.dSYM/Contents && touch test.dSYM/Contents/Info.plist .DS_Store")

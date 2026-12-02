@@ -219,6 +219,9 @@ after every session, so `repo/` has a readable history.
 
 When the run ends, or you press Ctrl-C, bonsai-mac commits whatever is left. It
 then exports the patch, logs and plan, runs the checks and writes `report.md`.
+The run's sessions in Kilo are deleted then: `logs/` keeps every event of them,
+and an eval session is never resumed. Sessions in Kilo are titled with the run
+id (`<run id> #03 T2: …`). For sessions left by older runs: `bonsai clean --all`.
 Machine-specific paths are replaced with `<repo>` and `~`, so everything except
 `repo/` can be committed.
 Build noise is left out of the commits and the changed files: the `*.dSYM`

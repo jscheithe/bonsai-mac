@@ -299,7 +299,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
                                model="" if target.profile else target.kilo_model,
                                commit=True, max_iter=int(spec.get("max_iter", 30)),
                                max_minutes=limit,
-                               unsafe_no_sandbox=ALLOW_UNSANDBOXED, quiet_preflight=True)
+                               unsafe_no_sandbox=ALLOW_UNSANDBOXED, quiet_preflight=True,
+                               label=run_id)   # every working copy is called repo/
             rc = run_task(opts, settings)
             status = {0: "complete", 2: "stopped", 130: "interrupted"}.get(rc, "failed")
             if rc == 2 and time.monotonic() - start >= limit * 60:
@@ -431,7 +432,28 @@ def finalize(rdir: Path, root: Path) -> None:
             sp.update(text=f"{len(changed)} files changed")
     info["metrics"] = metrics(rdir)
     _write_info(rdir, info)
+    drop_sessions(rdir)
     report(rdir, root)
+
+
+def drop_sessions(rdir: Path) -> None:
+    """Delete the run's sessions in Kilo once its logs are collected: logs/ keeps
+    everything that happened in them, and no eval session is ever resumed."""
+    sessions = _run_sessions(rdir)
+    k = cfg.find_kilo() if sessions else None
+    if not k:
+        return
+    deleted = {sid for sid in sessions if kilo.delete_session(k, sid)}
+    path = rdir / "logs" / "iterations.jsonl"
+    if deleted and path.exists():
+        recs = session_records(rdir)
+        for r in recs:
+            if r.get("session_id") in deleted:
+                r["session_deleted"] = True
+        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs))
+    if deleted:
+        ui.ok(f"deleted the run's {len(deleted)} Kilo session{'s' if len(deleted) != 1 else ''} "
+              f"{ui.muted('(logs/ keeps them)')}")
 
 
 def export_changes(rdir: Path, repo: Path, info: dict) -> list[str]:
