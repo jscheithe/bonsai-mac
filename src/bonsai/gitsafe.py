@@ -13,10 +13,12 @@ Two layers:
   own (hooks, fsmonitor, pager, remote helpers). Command-line
   settings beat the repository's own and are inherited by git's child
   processes (submodules).
-* `risky_config()` lists settings from the repository's own config that make
-  git run a program or look elsewhere. Drivers can have any name, so they
-  cannot all be overridden; the runner compares this list before and after
-  each session and stops if the agent added or changed one.
+* `snapshot()` lists settings from the repository's own config that make
+  git run a program or look elsewhere, plus where the repository's `.git`
+  really is. Drivers can have any name, so they cannot all be overridden; the
+  runner compares the snapshot before and after each session and stops if the
+  agent added or changed something. (A `.git` replaced by a `gitdir:` file
+  would make bonsai's `git add` and `git commit` write into another repository.)
 """
 from __future__ import annotations
 
@@ -78,6 +80,29 @@ def risky_config(repo: Path) -> dict[str, str]:
     return found
 
 
+GIT_DIR_KEY = "(git directory)"
+
+
+def git_dir(repo: Path) -> str:
+    """The absolute path of the repository's git directory ('' outside a repository)."""
+    try:
+        res = subprocess.run(["git", "-C", str(repo), "rev-parse", "--absolute-git-dir"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
+def snapshot(repo: Path) -> dict[str, str]:
+    """risky_config() plus the git directory: everything that must not change behind bonsai's back."""
+    found = risky_config(repo)
+    where = git_dir(repo)
+    if where:
+        found[GIT_DIR_KEY] = where
+    return found
+
+
 def new_risky(before: dict[str, str], after: dict[str, str]) -> list[str]:
-    """Keys that appeared or changed between two `risky_config()` snapshots."""
-    return sorted(k for k, v in after.items() if before.get(k) != v)
+    """Keys that appeared or changed between two snapshots (and the git directory if it went away)."""
+    keys = set(after) | ({GIT_DIR_KEY} & set(before))
+    return sorted(k for k in keys if before.get(k) != after.get(k))

@@ -33,6 +33,20 @@ class SwapConfigTests(IsolatedTest):
         self.assertIn("ttl: 3600", text)
         self.assertNotIn("routing:", text)  # llama-swap swaps by default; no group needed
 
+    def test_requests_need_the_api_key(self):
+        _, text = self.render()
+        key = server.api_key()
+        self.assertRegex(key, r"^sk-bonsai-[0-9a-f]{48}$")
+        self.assertIn(f'apiKeys: ["{key}"]', text)
+        self.assertEqual(server.api_key(), key)                     # made once, then kept
+        self.assertEqual(server.api_key_file().stat().st_mode & 0o777, 0o600)
+        req = server._request(Settings.load(), "/running")
+        self.assertEqual(req.get_header("Authorization"), f"Bearer {key}")
+
+    def test_asking_the_server_makes_no_key(self):
+        self.assertFalse(server.is_up(Settings.load(), timeout=0.2))
+        self.assertFalse(server.api_key_file().exists())
+
     def test_only_pins_one_profile(self):
         s, text = self.render("long")
         self.assertIn("bonsai-long:", text)

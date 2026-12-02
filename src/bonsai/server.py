@@ -4,6 +4,10 @@ llama-swap listens on 127.0.0.1:<port> and starts the llama-server profile that
 a request asks for (`bonsai-lite`, `bonsai-long`, …), swapping out the previous
 one. Its config is generated from the profile table on every start, so there
 is nothing to keep in sync by hand.
+
+Every request needs the API key in `api_key_file()` (llama-swap's `apiKeys`):
+other users on the Mac and web pages (through DNS rebinding) can reach
+127.0.0.1, but they cannot read the key. bonsai and Kilo's `bonsai` provider send it.
 """
 from __future__ import annotations
 
@@ -51,6 +55,31 @@ def server_command(settings: Settings, profile: Profile, llama_server: Path, mod
     return args
 
 
+def api_key_file() -> Path:
+    return cfg.state_dir() / "server-key"
+
+
+def api_key(create: bool = True) -> str:
+    """The model server's API key, made on first use and readable only by you
+    ('' if there is none yet and `create` is off)."""
+    path = api_key_file()
+    try:
+        key = path.read_text().strip()
+        if re.fullmatch(r"sk-bonsai-[0-9a-f]{48}", key):
+            return key
+    except OSError:
+        pass
+    if not create:
+        return ""
+    key = "sk-bonsai-" + os.urandom(24).hex()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(key + "\n")
+    os.chmod(path, 0o600)
+    return key
+
+
 def _yaml_str(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)  # JSON strings are valid YAML scalars
 
@@ -68,6 +97,8 @@ def swap_config(settings: Settings, llama_server: Path, model: Path, only: str |
         "logToStdout: both",
         f"startPort: {CHILD_PORT_START}",
         "sendLoadingState: false",
+        "# Every request needs this key (llama-swap 179 or newer); bonsai and Kilo send it.",
+        f"apiKeys: [{_yaml_str(api_key())}]",
         "",
         "models:",
     ]
@@ -88,19 +119,31 @@ def swap_config(settings: Settings, llama_server: Path, model: Path, only: str |
 # --------------------------------------------------------------------------
 # HTTP helpers
 
-def _get(url: str, timeout: float = 2.0):
-    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+def _request(settings: Settings, path: str, body: bytes | None = None, method: str = "GET") -> urllib.request.Request:
+    headers = {"Accept": "application/json"}
+    key = api_key(create=False)     # a server bonsai started has one; asking must not make one
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    return urllib.request.Request(settings.base_url + path, data=body, method=method, headers=headers)
+
+
+def call(settings: Settings, path: str, body: dict | None = None, method: str = "", timeout: float = 2.0):
+    """One request to the model server; the parsed JSON answer (or the text). Raises like urllib."""
+    data = json.dumps(body).encode() if body is not None else None
+    req = _request(settings, path, data, method or ("POST" if data is not None else "GET"))
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = resp.read()
+        raw = resp.read()
     try:
-        return json.loads(body or b"null")
+        return json.loads(raw or b"null")
     except ValueError:
-        return body.decode("utf-8", "replace")
+        return raw.decode("utf-8", "replace")
 
 
 def is_up(settings: Settings, timeout: float = 2.0) -> bool:
     try:
-        _get(settings.base_url + "/v1/models", timeout)
+        call(settings, "/v1/models", timeout=timeout)
         return True
     except (OSError, urllib.error.URLError, ValueError):
         return False
@@ -108,7 +151,7 @@ def is_up(settings: Settings, timeout: float = 2.0) -> bool:
 
 def served_models(settings: Settings) -> list[str]:
     try:
-        data = _get(settings.base_url + "/v1/models")
+        data = call(settings, "/v1/models")
         return [m.get("id", "?") for m in data.get("data", [])]
     except (OSError, urllib.error.URLError, ValueError, AttributeError):
         return []
@@ -117,7 +160,7 @@ def served_models(settings: Settings) -> list[str]:
 def running_models(settings: Settings) -> list[dict]:
     """llama-swap's /running: [{'model': 'bonsai-lite', 'state': 'ready'}, …]."""
     try:
-        data = _get(settings.base_url + "/running")
+        data = call(settings, "/running")
         return list(data.get("running") or [])
     except (OSError, urllib.error.URLError, ValueError, AttributeError):
         return []
@@ -125,14 +168,10 @@ def running_models(settings: Settings) -> list[dict]:
 
 def load_model(settings: Settings, model_id: str, timeout: float = 600) -> float:
     """Send a 1-token request so llama-swap loads `model_id`. Returns seconds taken."""
-    body = json.dumps({"model": model_id, "max_tokens": 1,
-                       "messages": [{"role": "user", "content": "ping"}]}).encode()
-    req = urllib.request.Request(settings.base_url + "/v1/chat/completions", data=body,
-                                 headers={"Content-Type": "application/json"})
     start = time.monotonic()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            resp.read()
+        call(settings, "/v1/chat/completions", {"model": model_id, "max_tokens": 1,
+                                               "messages": [{"role": "user", "content": "ping"}]}, timeout=timeout)
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:300]
         raise ServerError(f"loading {model_id} failed (HTTP {exc.code}): {detail.strip()}") from None
@@ -143,9 +182,8 @@ def load_model(settings: Settings, model_id: str, timeout: float = 600) -> float
 
 def unload_all(settings: Settings) -> None:
     try:
-        req = urllib.request.Request(settings.base_url + "/api/models/unload", data=b"", method="POST")
-        urllib.request.urlopen(req, timeout=30).read()
-    except (OSError, urllib.error.URLError):
+        call(settings, "/api/models/unload", method="POST", timeout=30)
+    except (OSError, urllib.error.URLError, ValueError):
         pass
 
 
@@ -289,7 +327,10 @@ def prepare(settings: Settings, only: str | None = None) -> Prepared:
         raise ServerError("model file not found; run `bonsai setup` to download it")
     path = swap_config_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(swap_config(settings, llama_server, model, only, template=template_copy()))
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # it holds the API key
+    with os.fdopen(fd, "w") as fh:
+        fh.write(swap_config(settings, llama_server, model, only, template=template_copy()))
+    os.chmod(path, 0o600)
     return Prepared(llama_swap, path, only)
 
 

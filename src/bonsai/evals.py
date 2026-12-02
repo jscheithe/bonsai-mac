@@ -74,8 +74,13 @@ def problem_names(root: Path) -> list[str]:
     return sorted(p.name for p in d.iterdir() if (p / "problem.json").exists()) if d.is_dir() else []
 
 
+PROBLEM_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
 def load_problem(root: Path, name: str) -> tuple[Path, dict]:
     old_layout(root)
+    if not PROBLEM_NAME.fullmatch(name or ""):      # it becomes part of a folder name
+        raise EvalError(f"'{name}' is not a problem name (lowercase letters, digits and dashes)")
     pdir = root / "problems" / name
     try:
         spec = json.loads((pdir / "problem.json").read_text())
@@ -104,11 +109,14 @@ def git(repo: Path, *args: str, check: bool = True) -> str:
 
 
 def require_clean_git(repo: Path) -> None:
-    """The working copy was cloned with no such settings, so any now came from the agent."""
+    """The working copy was cloned with no such settings and its own .git, so any change came from the agent."""
     planted = sorted(gitsafe.risky_config(repo))
     if planted:
         raise EvalError(f"the agent set git options that run programs ({', '.join(planted)}) in "
                         f"{ui.home_path(repo)}; bonsai does not run git there. Inspect .git/config")
+    where = gitsafe.git_dir(repo)
+    if where and Path(where).resolve() != (repo / ".git").resolve():
+        raise EvalError(f"{ui.home_path(repo)}/.git now points to {where}; bonsai does not run git there")
 
 
 def scrub(text: str, repo: Path) -> str:
@@ -426,11 +434,11 @@ def finalize(rdir: Path, root: Path) -> None:
             if bon.is_dir():
                 (rdir / "logs").mkdir(exist_ok=True)
                 for p in (bon / "logs").glob("*"):
-                    if p.is_file():
+                    if p.is_file() and not p.is_symlink():      # the agent's links point elsewhere
                         (rdir / "logs" / p.name).write_text(scrub(p.read_text(errors="replace"), repo))
                 (rdir / "plan").mkdir(exist_ok=True)
                 for name in ("state.json", "PLAN.md", "JOURNAL.jsonl"):
-                    if (bon / name).exists():
+                    if (bon / name).is_file() and not (bon / name).is_symlink():
                         (rdir / "plan" / name).write_text(scrub((bon / name).read_text(errors="replace"), repo))
             else:
                 for p in (rdir / "logs").glob("*"):
@@ -1158,7 +1166,7 @@ purpose (off-by-one, missing free, wrong error case) and check that a test fails
 
 
 def new_problem(root: Path, name: str, repo: str, commit: str = "", description: str = "") -> int:
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+    if not PROBLEM_NAME.fullmatch(name):
         raise EvalError("problem names use lowercase letters, digits and dashes")
     old_layout(root)
     pdir = root / "problems" / name

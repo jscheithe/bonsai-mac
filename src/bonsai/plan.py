@@ -13,7 +13,6 @@ import os
 import re
 import stat
 import subprocess
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,36 +43,87 @@ def _split(value: str) -> list[str]:
     return [x.strip() for x in re.split(r"[;,]", value or "") if x.strip()]
 
 
-def check_dirs(root: Path, directory: Path) -> None:
-    """Raise PlanError unless every folder from `root` down to `directory` is a real folder.
+# --------------------------------------------------------------------------
+# Writing where the agent can write too
+#
+# The agent can create anything inside the project, symlinks included, and its
+# background processes may keep running while bonsai works. bonsai writes into
+# `.bonsai/` from outside the sandbox, so a planted link such as
+# `.bonsai/logs -> ~/Library` would let it write where the agent cannot. Every
+# write below walks from the project folder down one directory at a time with
+# O_NOFOLLOW and then works relative to that open directory, so a link swapped
+# in between a check and the write cannot redirect it.
 
-    The agent can write anything inside the project, including symlinks. bonsai
-    writes into `.bonsai/` from outside the sandbox, so a planted link such as
-    `.bonsai/logs -> ~/Library` would let it write where the agent cannot.
-    """
-    cur = Path(root)
-    for part in Path(directory).relative_to(root).parts:
-        cur = cur / part
-        if cur.is_symlink():
-            raise PlanError(f"{cur} is a symbolic link; bonsai does not write through links in .bonsai/")
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+
+
+def _link_error(path: Path) -> PlanError:
+    return PlanError(f"{path} is a symbolic link; bonsai does not write through links in .bonsai/")
+
+
+def open_dir(root: Path, directory: Path, create: bool = False) -> int:
+    """A descriptor for `directory`, reached from `root` (trusted) without following links.
+    With `create`, missing folders on the way are made. Raises PlanError for a link."""
+    root, directory = Path(root), Path(directory)
+    if create:
+        root.mkdir(parents=True, exist_ok=True)
+    fd = os.open(root, _DIR_FLAGS & ~_NOFOLLOW)
+    cur = root
+    try:
+        for part in directory.relative_to(root).parts:
+            cur = cur / part
+            if create:
+                try:
+                    os.mkdir(part, 0o755, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            try:
+                child = os.open(part, _DIR_FLAGS, dir_fd=fd)
+            except OSError:
+                if os.path.islink(cur):
+                    raise _link_error(cur) from None
+                raise
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def check_dirs(root: Path, directory: Path) -> None:
+    """Raise PlanError unless every folder from `root` down to `directory` is a real folder."""
+    try:
+        os.close(open_dir(root, directory))
+    except FileNotFoundError:
+        pass
+
+
+def ensure_dir(root: Path, directory: Path) -> None:
+    """mkdir -p below `root`, never through a link."""
+    os.close(open_dir(root, directory, create=True))
 
 
 def open_for_write(path: Path, root: Path, append: bool = False, encoding: str = "utf-8"):
     """Open a file under `root` for writing without following links the agent may have planted.
 
-    Refuses a symlink anywhere below `root` (O_NOFOLLOW for the file itself) and a
-    file with more than one hard link (it could be another name for a file outside
-    the project). Truncates only after those checks.
+    Refuses a symlink anywhere below `root` and a file with more than one hard link
+    (it could be another name for a file outside the project). Truncates only after
+    those checks.
     """
     path = Path(path)
-    check_dirs(root, path.parent)
-    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | (os.O_APPEND if append else 0)
+    dfd = open_dir(root, path.parent)
     try:
-        fd = os.open(path, flags, 0o644)
-    except OSError as exc:
-        if path.is_symlink():
-            raise PlanError(f"{path} is a symbolic link; bonsai does not write through links in .bonsai/") from None
-        raise exc
+        flags = os.O_WRONLY | os.O_CREAT | _NOFOLLOW | getattr(os, "O_CLOEXEC", 0) | (os.O_APPEND if append else 0)
+        try:
+            fd = os.open(path.name, flags, 0o644, dir_fd=dfd)
+        except OSError:
+            if path.is_symlink():
+                raise _link_error(path) from None
+            raise
+    finally:
+        os.close(dfd)
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
@@ -91,18 +141,26 @@ def write_text_safe(path: Path, root: Path, text: str) -> None:
         fh.write(text)
 
 
-def write_json_atomic(path: Path, data, root: Path | None = None) -> None:
-    if root is not None:
-        check_dirs(root, path.parent)
-    fd, tmp = tempfile.mkstemp(prefix=".tmp.", dir=str(path.parent))
+def write_json_atomic(path: Path, data, root: Path) -> None:
+    """Replace `path` (below `root`) in one step: a reader never sees half a file."""
+    path = Path(path)
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    dfd = open_dir(root, path.parent)
+    tmp = f".tmp.{path.name}.{os.urandom(4).hex()}"
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-            fh.write("\n")
-        os.replace(tmp, path)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o644, dir_fd=dfd)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.replace(tmp, path.name, src_dir_fd=dfd, dst_dir_fd=dfd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=dfd)
+            except OSError:
+                pass
+            raise
     finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        os.close(dfd)
 
 
 T0 = {
@@ -171,12 +229,11 @@ class Plan:
         return self.state_path.exists()
 
     def check_links(self) -> None:
-        """PlanError if `.bonsai/` or its logs folder is a symlink (see check_dirs)."""
+        """PlanError if `.bonsai/` or its logs folder is a symlink (see open_dir)."""
         check_dirs(self.project, self.logs)
 
     def create(self, goal: str) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
-        self.check_links()
+        ensure_dir(self.project, self.dir)
         state = {
             "goal": goal,
             "status": "pending",
@@ -195,7 +252,7 @@ class Plan:
 
     def ensure_gitignore(self) -> None:
         """Keep logs and the lock out of the project's git history."""
-        self.dir.mkdir(parents=True, exist_ok=True)
+        ensure_dir(self.project, self.dir)
         gi = self.dir / ".gitignore"
         if not gi.exists() and not gi.is_symlink():
             write_text_safe(gi, self.project, "logs/\nlock\narchive/\n")
@@ -204,11 +261,19 @@ class Plan:
         """Move the current plan aside (for `bonsai task --restart`)."""
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         dest = self.dir / "archive" / stamp
-        check_dirs(self.project, self.dir / "archive")
-        dest.mkdir(parents=True, exist_ok=True)
-        for p in (self.state_path, self.plan_path, self.journal_path, self.logs):
-            if p.exists():
-                p.rename(dest / p.name)
+        src_fd = open_dir(self.project, self.dir)
+        try:
+            dest_fd = open_dir(self.project, dest, create=True)
+            try:
+                for p in (self.state_path, self.plan_path, self.journal_path, self.logs):
+                    try:
+                        os.rename(p.name, p.name, src_dir_fd=src_fd, dst_dir_fd=dest_fd)
+                    except FileNotFoundError:
+                        pass
+            finally:
+                os.close(dest_fd)
+        finally:
+            os.close(src_fd)
         return dest
 
     # ------------------------------------------------------------ reading
@@ -339,7 +404,6 @@ class Plan:
             "result": result,
             "read_ranges": _split(read_ranges),
         }
-        self.dir.mkdir(parents=True, exist_ok=True)
         with open_for_write(self.journal_path, self.project, append=True) as fh:
             fh.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
 
@@ -394,44 +458,55 @@ class Plan:
     # ------------------------------------------------------------ lock
     def lock_owner(self) -> int | None:
         """PID of a live runner holding the lock, else None (stale locks are ignored)."""
-        p = self.lock_path
         try:
-            if p.is_dir():  # lock directory from versions before 0.2.0
-                pid = int((p / "pid").read_text().strip() or 0)
-            else:
-                pid = int(p.read_text().strip() or 0)
+            pid = int(self.lock_path.read_text().strip() or 0)
         except (OSError, ValueError):
             return None
-        try:
-            os.kill(pid, 0)
-            return pid
-        except ProcessLookupError:
-            return None
-        except PermissionError:
-            return pid
+        return pid if pid > 0 and pid_alive(pid) else None
 
     def acquire_lock(self) -> None:
-        owner = self.lock_owner()
-        if owner and owner != os.getpid():
-            raise PlanError(f"a task runner is already working on this project (pid {owner})")
-        self.release_lock(force=True)
-        self.dir.mkdir(parents=True, exist_ok=True)
-        check_dirs(self.project, self.dir)
-        fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        dfd = open_dir(self.project, self.dir, create=True)
+        try:
+            for attempt in (1, 2):
+                try:
+                    fd = os.open(self.lock_path.name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | _NOFOLLOW, 0o644,
+                                 dir_fd=dfd)
+                    break
+                except FileExistsError:
+                    owner = self.lock_owner()
+                    if owner and owner != os.getpid():
+                        raise PlanError(f"a task runner is already working on this project (pid {owner})") from None
+                    if attempt == 2:
+                        raise PlanError(f"could not take the lock {self.lock_path}") from None
+                    os.unlink(self.lock_path.name, dir_fd=dfd)      # stale: its runner is gone
+        finally:
+            os.close(dfd)
         with os.fdopen(fd, "w") as fh:
             fh.write(str(os.getpid()))
 
-    def release_lock(self, force: bool = False) -> None:
-        p = self.lock_path
-        if not (p.exists() or p.is_dir()):
+    def release_lock(self) -> None:
+        if self.lock_owner() not in (None, os.getpid()):
             return
-        if not force and self.lock_owner() not in (None, os.getpid()):
+        try:
+            dfd = open_dir(self.project, self.dir)
+        except (OSError, PlanError):
             return
-        if p.is_dir():
-            import shutil
-            shutil.rmtree(p, ignore_errors=True)
-        else:
-            try:
-                p.unlink()
-            except FileNotFoundError:
-                pass
+        try:
+            os.unlink(self.lock_path.name, dir_fd=dfd)
+        except OSError:
+            pass
+        finally:
+            os.close(dfd)
+
+
+def pid_alive(pid: int) -> bool:
+    """Is a process with this pid running (perhaps another user's)?"""
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True

@@ -11,7 +11,6 @@ import random
 import threading
 import time
 import urllib.error
-import urllib.request
 from dataclasses import asdict, dataclass
 
 from . import config as cfg
@@ -81,12 +80,9 @@ def make_prompt(tokens: int) -> str:
 
 
 def request(settings: Settings, model_id: str, prompt: str, max_tokens: int) -> dict:
-    body = json.dumps({"model": model_id, "max_tokens": max_tokens, "temperature": 0,
-                       "messages": [{"role": "user", "content": prompt}]}).encode()
-    req = urllib.request.Request(settings.base_url + "/v1/chat/completions", data=body,
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=4 * 3600) as resp:
-        return json.load(resp)
+    return server.call(settings, "/v1/chat/completions",
+                       {"model": model_id, "max_tokens": max_tokens, "temperature": 0,
+                        "messages": [{"role": "user", "content": prompt}]}, timeout=4 * 3600)
 
 
 def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_tokens: int) -> list[Sample]:

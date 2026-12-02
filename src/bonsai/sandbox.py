@@ -11,8 +11,8 @@ fence as the agent itself, and a little more:
   task directory (keys, tokens and browser data stay out of reach);
 * only a short list of environment variables (no tokens or keys from your
   shell), no terminal, and no way to hand work to something outside the
-  sandbox: on macOS no LaunchServices (`open`), Apple Events or launchd jobs,
-  on Linux no session bus (`systemd-run --user`) and a private /tmp.
+  sandbox: on macOS no LaunchServices (`open`), Apple Events, launchd jobs or
+  clipboard, on Linux no session bus (`systemd-run --user`) and a private /tmp.
 
 macOS uses Seatbelt (`sandbox-exec`), Linux uses bubblewrap (`bwrap`). Before
 first use in a process, `verify()` proves the fence holds on this machine by
@@ -21,6 +21,7 @@ trying to break out of it; if the proof fails, callers refuse to run checks.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -73,12 +74,14 @@ def seatbelt_profile(writable: list[Path], readable: list[Path], home: Path) -> 
 (deny lsopen)
 (deny appleevent-send)
 (deny mach-lookup (global-name "com.apple.coreservices.launchservicesd"))
+(deny mach-lookup (global-name "com.apple.pasteboard.1"))
 """
 
 
 def bwrap_args(writable: list[Path], readable: list[Path], home: Path) -> list[str]:
     args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-            "--unshare-net", "--unshare-pid", "--unshare-ipc", "--new-session", "--die-with-parent"]
+            "--unshare-net", "--unshare-pid", "--unshare-ipc", "--new-session", "--die-with-parent",
+            "--cap-drop", "ALL"]
     # Hide sockets that reach programs outside: the user's session bus and agents
     # (/run/user/<uid>: `systemd-run --user …` would run unsandboxed), X11 and
     # whatever other users keep in /tmp.
@@ -146,11 +149,12 @@ class Sandbox:
         with tempfile.TemporaryDirectory(prefix="bonsai-probe-", dir=Path.home()) as outside:
             secret = Path(outside) / "secret.txt"
             secret.write_text("probe\n")
+            probe, escape = shlex.quote(f"{inside}/.bonsai-probe"), shlex.quote(f"{outside}/escape.txt")
             probes = [
                 ("run a command", "true", True),
-                ("write inside the working copy", f"echo ok > '{inside}/.bonsai-probe' && rm '{inside}/.bonsai-probe'", True),
-                ("write outside", f"echo x > '{outside}/escape.txt'", False),
-                ("read your home folder", f"cat '{secret}'", False),
+                ("write inside the working copy", f"echo ok > {probe} && rm {probe}", True),
+                ("write outside", f"echo x > {escape}", False),
+                ("read your home folder", f"cat {shlex.quote(str(secret))}", False),
                 ("reach the network", "curl -s -m 5 -o /dev/null https://example.com", False),
             ]
             if shutil.which("cc"):

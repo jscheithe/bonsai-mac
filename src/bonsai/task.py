@@ -21,7 +21,7 @@ from pathlib import Path
 from . import config as cfg
 from . import events, gitsafe, kilo, server, ui
 from .config import Profile, Settings
-from .plan import MAX_PCT, Plan, PlanError, Task, open_for_write, write_text_safe
+from .plan import MAX_PCT, Plan, PlanError, Task, ensure_dir, open_for_write, write_text_safe
 
 MEMORY_SAMPLE_SECS = 15   # how often run_kilo reads memory (macOS: vm_stat + sysctl, a few ms)
 
@@ -93,12 +93,15 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
     """
     if status_every is None:
         status_every = status_interval()
-    log_path.parent.mkdir(parents=True, exist_ok=True)
+    if log_root is None:
+        log_root = log_path.parent
+        log_root.mkdir(parents=True, exist_ok=True)
+    ensure_dir(log_root, log_path.parent)
     err_path = log_path.with_suffix(".stderr.log")
     stats = events.Stats()
     lines: "queue.Queue[str | None]" = queue.Queue()
     start = time.monotonic()
-    trusted = log_root or log_path.parent
+    trusted = log_root
     with open_for_write(log_path, trusted) as log, open_for_write(err_path, trusted) as err:
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err, stdin=subprocess.DEVNULL,
                                 text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
@@ -890,7 +893,7 @@ def print_banner(plan: Plan, state: dict, target: Target, daemon: kilo.Daemon | 
 
 
 def record_iteration(plan: Plan, record: dict) -> None:
-    plan.logs.mkdir(parents=True, exist_ok=True)
+    ensure_dir(plan.project, plan.logs)
     with open_for_write(plan.logs / "iterations.jsonl", plan.project, append=True) as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
@@ -961,7 +964,7 @@ def check_git_config(project: Path) -> dict | None:
     The first run in a project accepts what is there (the user's own setup). Later runs ask
     about anything new: it may have been planted by an earlier session (one that was
     stopped for exactly this reason, then resumed)."""
-    current = gitsafe.risky_config(project)
+    current = gitsafe.snapshot(project)
     known = trusted_git_config(project)
     new = gitsafe.new_risky(known or {}, current) if known is not None else []
     if new:
@@ -1092,7 +1095,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
     # The agent can edit the project's kilo.json and .git/config. Remember how they were
     # before it ran, and check again around every session (see gitsafe, kilo.safety_snapshot).
     safety = None if opts.unsafe_no_sandbox else kilo.safety_snapshot(k, plan.project)
-    git_baseline = gitsafe.risky_config(plan.project)   # accepted by check_git_config in run_task
+    git_baseline = gitsafe.snapshot(plan.project)   # accepted by check_git_config in run_task
 
     while True:
         if folder_moved(plan.project, identity):
@@ -1166,9 +1169,10 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             ui.fail(f"{ui.home_path(plan.project)} was moved, replaced or deleted during this session")
             ui.hint("run `bonsai task` again from the folder's new location to resume")
             return 1
-        planted = gitsafe.new_risky(git_baseline, gitsafe.risky_config(plan.project))
+        planted = gitsafe.new_risky(git_baseline, gitsafe.snapshot(plan.project))
         if planted:
-            ui.fail(f"this session changed git settings that make git run programs: {', '.join(planted)}")
+            ui.fail(f"this session changed git settings that make git run programs, or moved .git: "
+                    f"{', '.join(planted)}")
             ui.hint("bonsai runs git outside the sandbox, so it stops here without running git again;")
             ui.hint("check .git/config (and files it includes) before you run git in this folder yourself")
             exit_code, reason = 1, "the agent changed the project's git configuration"

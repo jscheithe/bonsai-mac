@@ -17,6 +17,9 @@ class KiloConfigTests(IsolatedTest):
         self.assertEqual(set(models), {p.model_id for p in s.profiles.values()})
         self.assertEqual(models["bonsai-long"]["limit"], {"context": 98304, "output": 8192})
         self.assertEqual(data["provider"]["bonsai"]["options"]["baseURL"], "http://127.0.0.1:1235/v1")
+        from bonsai import server
+        self.assertEqual(data["provider"]["bonsai"]["options"]["apiKey"], server.api_key())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)        # it holds the server's key
         _, changed = kilo.write_provider(s)
         self.assertFalse(changed)
         self.assertTrue(kilo.provider_installed())

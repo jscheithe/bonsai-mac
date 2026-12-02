@@ -21,7 +21,8 @@ class ProfileTests(unittest.TestCase):
     def test_seatbelt_blocks_handing_work_to_launchd_and_apps(self):
         prof = seatbelt_profile([Path("/w/repo")], [], Path("/Users/me"))
         for rule in ("(deny job-creation)", "(deny lsopen)", "(deny appleevent-send)",
-                     '(deny mach-lookup (global-name "com.apple.coreservices.launchservicesd"))'):
+                     '(deny mach-lookup (global-name "com.apple.coreservices.launchservicesd"))',
+                     '(deny mach-lookup (global-name "com.apple.pasteboard.1"))'):
             self.assertIn(rule, prof)
 
     def test_bwrap_hides_home_then_binds_back(self):

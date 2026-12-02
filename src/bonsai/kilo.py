@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import config as cfg
+from . import server
 from .config import Settings
 
 MANAGED_FILES = {
@@ -54,6 +55,7 @@ def provider_block(settings: Settings) -> dict:
         "name": "Bonsai (local)",
         "options": {
             "baseURL": f"{settings.base_url}/v1",
+            "apiKey": server.api_key(),
             # A cold 128K prefill takes ~37 minutes on an M1 Pro.
             "timeout": 90 * 60 * 1000,
         },
@@ -63,6 +65,17 @@ def provider_block(settings: Settings) -> dict:
 
 def config_file() -> Path:
     return cfg.kilo_config_dir() / "config.json"
+
+
+def _write_config(path: Path, data: dict) -> None:
+    """Replace Kilo's config.json in one step, readable only by you (it holds the server's API key)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(json.dumps(data, indent=2) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
 
 
 def write_provider(settings: Settings) -> tuple[Path, bool]:
@@ -82,10 +95,7 @@ def write_provider(settings: Settings) -> tuple[Path, bool]:
     providers[cfg.KILO_PROVIDER] = provider_block(settings)
     changed = json.dumps(data, sort_keys=True) != before
     if changed:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, indent=2) + "\n")
-        os.replace(tmp, path)
+        _write_config(path, data)
     return path, changed
 
 
@@ -106,7 +116,7 @@ def remove_integration() -> list[Path]:
             if set(data) <= {"$schema"}:
                 path.unlink()            # nothing of the user's left in it
             else:
-                path.write_text(json.dumps(data, indent=2) + "\n")
+                _write_config(path, data)
             changed.append(path)
     for rel in MANAGED_FILES:
         f = cfg.kilo_config_dir() / rel
@@ -208,10 +218,7 @@ def enable_sandbox() -> Path:
     sb = data.setdefault("sandbox", {})
     sb["enabled"] = True
     sb["network"] = "deny"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n")
-    os.replace(tmp, path)
+    _write_config(path, data)
     return path
 
 

@@ -17,6 +17,7 @@ from . import kilo, ui
 from .config import Settings
 
 MIN_LLAMA_BUILD = 11556   # first llama.cpp build that loads the ternary Q2_0 GGUF
+MIN_LLAMA_SWAP = 179      # first llama-swap release that checks API keys (apiKeys)
 BREW_PACKAGES = {
     "llama-server": "llama.cpp",
     "llama-swap": "mostlygeek/llama-swap/llama-swap",
@@ -46,6 +47,12 @@ def parse_llama_version(text: str) -> tuple[int | None, str]:
 
 def llama_build(path: Path) -> tuple[int | None, str]:
     return parse_llama_version(_version([str(path), "--version"]))
+
+
+def llama_swap_release(path: Path) -> int | None:
+    """`llama-swap -version` → 179 (None if it can't be read)."""
+    m = re.search(r"\d+", _version([str(path), "-version"]))
+    return (int(m.group(0)) or None) if m else None   # dev builds say 0
 
 
 def source_label(path: Path) -> str:
@@ -296,9 +303,11 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     if not swap_bin and brew_install("llama-swap", assume_yes):
         swap_bin = cfg.find_llama_swap(settings)
     if swap_bin:
-        ver = _version([str(swap_bin), "-version"]).splitlines()
-        v = re.search(r"\d+", ver[0]) if ver else None
-        ui.ok(f"llama-swap{' v' + v.group(0) if v else ''} {ui.muted('(' + source_label(swap_bin) + ')')}")
+        release = llama_swap_release(swap_bin)
+        ui.ok(f"llama-swap{f' v{release}' if release else ''} {ui.muted('(' + source_label(swap_bin) + ')')}")
+        if release and release < MIN_LLAMA_SWAP:
+            ui.warn(f"this llama-swap is older than v{MIN_LLAMA_SWAP} and does not check the server's API key, "
+                    "so any program on this Mac can use the model; run `brew upgrade llama-swap`")
     else:
         problems += 1
 

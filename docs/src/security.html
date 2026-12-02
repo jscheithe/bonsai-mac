@@ -40,7 +40,7 @@ and puts the protection in the operating system and in the runner, not in the pr
   <rect class="box" x="636" y="226" width="236" height="100" rx="10"/>
   <text x="754" y="254" text-anchor="middle" class="title">model server</text>
   <text x="754" y="274" text-anchor="middle" class="small">127.0.0.1 only</text>
-  <text x="754" y="292" text-anchor="middle" class="small">no password</text>
+  <text x="754" y="292" text-anchor="middle" class="small">API key on every request</text>
   <path class="arrow" d="M450 172 L450 224"/><text x="460" y="204" class="small">writes</text>
   <path class="arrow" d="M308 270 L266 270 L266 168"/><text x="256" y="226" text-anchor="end" class="small">runner reads,</text>
   <text x="256" y="240" text-anchor="end" class="small">runs git, writes logs</text>
@@ -57,14 +57,15 @@ must treat its content as possibly hostile.</p>
 <tr><td>auto-approved agent with full access</td><td>refuse to run unless Kilo's sandbox is on and denies the network</td><td>[[task.require_sandbox]], [[kilo.sandbox_config]]</td></tr>
 <tr><td>a session switches the sandbox off for the next one (project <code>kilo.json</code>)</td><td>snapshot of sandbox + remote settings, compared before every session</td><td>[[kilo.safety_snapshot]], [[task._loop]]</td></tr>
 <tr><td>a stale Kilo daemon that started with old settings</td><td>run standalone instead</td><td>[[kilo.Daemon.stale]]</td></tr>
-<tr><td id="git">git hooks, <code>core.fsmonitor</code> and other settings that make git run programs, planted in <code>.git/</code></td><td>every git call with hooks, fsmonitor, pager and remote helpers off; program-running settings listed and compared after each session; the accepted set stored outside the project, so a resume asks first; eval collection refuses</td><td>[[gitsafe.run]], [[gitsafe.risky_config]], [[task.check_git_config]], [[evals.require_clean_git]]</td></tr>
-<tr><td>symlinks or hard links in <code>.bonsai/</code> that turn the runner's log writes into writes elsewhere (e.g. <code>~/.zshrc</code>)</td><td>no links below the project, <code>O_NOFOLLOW</code>, one hard link only, truncate after checking</td><td>[[plan.open_for_write]], [[plan.check_dirs]], [[plan.write_json_atomic]]</td></tr>
+<tr><td id="git">git hooks, <code>core.fsmonitor</code> and other settings that make git run programs, planted in <code>.git/</code>; a <code>.git</code> replaced by a <code>gitdir:</code> file that points at another repository</td><td>every git call with hooks, fsmonitor, pager and remote helpers off; program-running settings and the git directory compared after each session; the accepted set stored outside the project, so a resume asks first; eval collection refuses</td><td>[[gitsafe.run]], [[gitsafe.snapshot]], [[task.check_git_config]], [[evals.require_clean_git]]</td></tr>
+<tr><td>symlinks or hard links in <code>.bonsai/</code> that turn the runner's log writes into writes elsewhere (e.g. <code>~/.zshrc</code>)</td><td>every write walks down from the project one folder at a time with <code>O_NOFOLLOW</code> and works relative to the open folder, so a link swapped in meanwhile can't redirect it; one hard link only; truncate after checking</td><td>[[plan.open_dir]], [[plan.open_for_write]], [[plan.write_json_atomic]]</td></tr>
 <tr><td>a project folder moved or replaced during a run</td><td>device and inode compared before and after each session</td><td>[[task.folder_moved]]</td></tr>
 <tr><td>escape sequences in model or tool output (fake output, clipboard writes, hidden text)</td><td>control characters and bidi overrides removed before printing</td><td>[[ui.safe]], [[events.render]], [[plan.Plan.tasks]]</td></tr>
-<tr><td>eval checks run code the agent wrote</td><td>OS sandbox: no network, home folder hidden, writes only to the working copy and temp, allow-listed environment, no terminal, no LaunchServices/Apple Events/launchd jobs (macOS), private <code>/tmp</code> and no session bus (Linux); self-test before use</td><td>[[sandbox.Sandbox]], [[sandbox.seatbelt_profile]], [[sandbox.bwrap_args]], [[sandbox.check_env]], [[sandbox.Sandbox.verify]]</td></tr>
+<tr><td>eval checks run code the agent wrote</td><td>OS sandbox: no network, home folder hidden, writes only to the working copy and temp, allow-listed environment, no terminal, no LaunchServices/Apple Events/launchd jobs/clipboard (macOS), private <code>/tmp</code> and no session bus (Linux); self-test before use</td><td>[[sandbox.Sandbox]], [[sandbox.seatbelt_profile]], [[sandbox.bwrap_args]], [[sandbox.check_env]], [[sandbox.Sandbox.verify]]</td></tr>
 <tr><td>the agent reads hidden checks or other runs</td><td>tool calls scanned for markers; flagged in the report</td><td>[[evals.hidden_access]]</td></tr>
 <tr><td>secrets published with eval artifacts or sent for analysis</td><td>scanner over the artifacts; analysis refuses without <code>--force</code></td><td>[[secrets.scan_tree]], [[evals.analyze]]</td></tr>
 <tr><td>a tampered or different model file</td><td>pinned commit and SHA-256; mismatch deleted; found files hashed once</td><td>[[install.download]], [[install.verify_model]]</td></tr>
+<tr><td>other users on the Mac, or a web page through DNS rebinding, using the model server or reading its request log</td><td>a random API key on every request (llama-swap's <code>apiKeys</code>); the key and the configs holding it are readable only by you</td><td>[[server.api_key]], [[server.swap_config]], [[kilo.provider_block]]</td></tr>
 <tr><td><code>bonsai stop</code> killing unrelated programs</td><td>only processes named llama-swap / llama-server</td><td>[[server.is_own_process]]</td></tr>
 <tr><td>uninstall deleting too much</td><td>only folders that are clearly bonsai-mac's</td><td>[[install.safe_to_delete]]</td></tr>
 </tbody></table>
@@ -94,8 +95,8 @@ must treat its content as possibly hostile.</p>
   <li><strong>Everything inside the project</strong> can be changed or deleted. Use git.</li>
   <li><strong>Your own git, later.</strong> bonsai-mac's git calls are guarded; your own <code>git status</code> in that
     folder is not. If a run stopped because of planted git settings, clean <code>.git/config</code> first.</li>
-  <li><strong>The model server</strong> has no password. Any local program, and in theory a web page through DNS
-    rebinding, can use it and read its request log while it runs.</li>
+  <li><strong>The model server</strong> needs its API key, but any program running as you can read the key. llama-swap
+    older than v179 ignores it (<code>bonsai setup</code> warns).</li>
   <li><strong>Remote mode</strong> (Kilo's) relays sessions to Kilo's service and lets anyone signed in to your Kilo
     account message the agent.</li>
   <li><strong>macOS check sandbox</strong>: checks may write to the shared per-user temp and cache folders in
