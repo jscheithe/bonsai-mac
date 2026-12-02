@@ -94,8 +94,7 @@ resumes ([[task.next_iteration_number]]).</p>
 
 <h2 id="lock">lock</h2>
 <p>A file with the runner's pid, created with <code>O_EXCL</code> by [[plan.Plan.acquire_lock]]. A lock whose process
-is gone is stale and ignored ([[plan.Plan.lock_owner]]). Versions before 0.2.0 used a lock <em>directory</em>;
-both are still understood.</p>
+is gone is stale and ignored ([[plan.Plan.lock_owner]]) and replaced on the next start.</p>
 
 <h2 id="writes">How the runner writes here</h2>
 <p>The agent can write anything in the project, including symbolic links inside <code>.bonsai/</code>. The runner

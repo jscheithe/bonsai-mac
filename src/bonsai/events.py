@@ -70,8 +70,6 @@ class Stats:
     compactions: int = 0
     errors: list = field(default_factory=list)
     files_edited: set = field(default_factory=set)
-    last_text: str = ""
-    last_tool: str = ""
     started_ms: int = 0
     first_compaction: dict | None = None   # where the session was when context first overflowed
     first_step_s: float = 0.0  # session start to the first finished step: mostly the cold prefill
@@ -131,22 +129,18 @@ class Stats:
             if failed and not after_end:   # a call cut off because the runner ended the session isn't a failure
                 self.tool_errors += 1
             tool = part.get("tool") or ""
-            self.last_tool = tool
             if tool in ("edit", "write", "multiedit", "patch", "apply_patch"):
                 fp = (state.get("input") or {}).get("filePath")
                 if fp:
                     self.files_edited.add(fp)
-        elif kind == "text":
-            if is_compaction(ev):
-                self.compactions += 1
-                if self.first_compaction is None:
-                    self.first_compaction = {
-                        "step": self.steps, "tools": self.tools, "context": self.peak_context,
-                        "minutes": round((ts - self.started_ms) / 60000, 1)
-                        if isinstance(ts, (int, float)) and self.started_ms else None,
-                    }
-            elif part.get("text"):
-                self.last_text = str(part["text"]).strip()
+        elif kind == "text" and is_compaction(ev):
+            self.compactions += 1
+            if self.first_compaction is None:
+                self.first_compaction = {
+                    "step": self.steps, "tools": self.tools, "context": self.peak_context,
+                    "minutes": round((ts - self.started_ms) / 60000, 1)
+                    if isinstance(ts, (int, float)) and self.started_ms else None,
+                }
         elif kind == "error":
             if not (after_end and is_abort(ev)):
                 self.errors.append(error_message(ev))

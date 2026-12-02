@@ -212,10 +212,6 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
     return suite
 
 
-def load(root: Path, name: str, settings: Settings) -> list[Entry]:
-    return parse(root, name, settings).entries
-
-
 def _about(lines: list[str]) -> list[str]:
     """The comment block at the top of a suite file, without the '#'."""
     about = []

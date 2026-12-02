@@ -21,7 +21,6 @@ class EventTests(unittest.TestCase):
         self.assertEqual(st.context, 15242)
         self.assertEqual(st.output_tokens, 84)
         self.assertGreater(st.tok_per_s, 0)
-        self.assertEqual(st.last_text, "All done, wrote out.txt.")
 
     def test_cost_as_kilo_reports_it(self):
         st = events.Stats()

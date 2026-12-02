@@ -360,19 +360,6 @@ class Plan:
             pass
         return h.hexdigest()
 
-    def journal_tail(self, n: int = 5) -> list[dict]:
-        try:
-            lines = self.journal_path.read_text(encoding="utf-8").splitlines()[-n:]
-        except OSError:
-            return []
-        out = []
-        for line in lines:
-            try:
-                out.append(json.loads(line))
-            except ValueError:
-                pass
-        return out
-
     # ------------------------------------------------------------ checkpoint
     def checkpoint(self, task_id: str = "", next_action: str = "", done: str = "", remaining: str = "",
                    files: str = "", command: str = "", result: str = "", read_ranges: str = "",

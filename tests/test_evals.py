@@ -43,7 +43,7 @@ class _EvalBase(IsolatedTest):
             "description": "test", "repo": str(src), "commit": commit, "allowed_files": ["hello.txt"],
             "checks": [{"name": "has hello", "run": "grep -q hello hello.txt"},
                        {"name": "problem dir visible",
-                        "run": "test -f \"$PROBLEM_DIR/PROMPT.md\" && test \"$TASK_DIR\" = \"$PROBLEM_DIR\""}],
+                        "run": "test -f \"$PROBLEM_DIR/PROMPT.md\""}],
         }))
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
@@ -345,36 +345,11 @@ class EvalTests(_EvalBase):
         with self.assertRaises(evals.EvalError):
             evals.find_root(Path("/"))
 
-    def test_old_layout_is_explained(self):
-        (self.root / "problems").rename(self.root / "tasks")
-        with self.assertRaisesRegex(evals.EvalError, "Rename tasks/ to problems/"):
-            evals.find_root(self.tmp)
-        with self.assertRaisesRegex(evals.EvalError, "old layout"):
-            evals.load_problem(self.root, "hello")
-
-    def test_runs_from_before_the_rename(self):
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
-        self.assertEqual(rc, 0, out)
-        rdir = next((self.root / "runs").iterdir())
-        info = json.loads((rdir / "run.json").read_text())
-        self.assertEqual(info["problem"], "hello")
-        # rewrite it the way older versions did: "task" right after "id"
-        old = {("task" if k == "problem" else k): v for k, v in info.items()}
-        (rdir / "run.json").write_text(json.dumps(old))
-        self.assertEqual(evals.read_info(rdir)["problem"], "hello")
-        self.assertEqual(list(evals.read_info(rdir))[:2], ["id", "problem"])
-        rc, out = self.capture(evals.list_runs, self.root)
-        self.assertIn("2/2 pass", out)
-        rc, out = self.capture(evals.report_cmd, self.root, rdir.name)
-        self.assertEqual(rc, 0, out)
-        info = json.loads((rdir / "run.json").read_text())             # migrated on rewrite
-        self.assertEqual((info.get("problem"), "task" in info), ("hello", False))
-        self.assertIn("- problem: `hello`", (rdir / "report.md").read_text())
-        # sessions of older runs mention the old folder: still flagged
+    def test_integrity_markers(self):
         markers = evals.integrity_markers(self.root, "hello")
-        self.assertIn("evals/tasks", markers)
-        self.assertIn("tasks/hello", markers)
         self.assertIn("problems/hello", markers)
+        self.assertIn("reference.patch", markers)
+        self.assertNotIn("evals/tasks", markers)
 
     def test_scrub(self):
         repo = self.tmp / "r"
@@ -584,13 +559,13 @@ class SuiteTests(_EvalBase):
         rdir.mkdir()
         (rdir / "run.json").write_text(json.dumps({"suite": "nightly", "suite_entry": "hello --mode single -p long",
                                                    "status": "interrupted"}))
-        entries = self.suites.load(self.root, "nightly", Settings.load())
+        entries = self.suites.parse(self.root, "nightly", Settings.load()).entries
         self.assertEqual([len(e.runs) for e in entries[:2]], [0, 0])
         self.assertEqual(len(entries[0].attempts), 1)
 
     def test_unknown_suite(self):
         with self.assertRaises(evals.EvalError):
-            self.suites.load(self.root, "nope", Settings.load())
+            self.suites.parse(self.root, "nope", Settings.load())
 
     def test_profiles_defined_in_the_suite(self):
         (self.root / "suites" / "window.txt").write_text(

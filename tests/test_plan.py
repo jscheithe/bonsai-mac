@@ -76,7 +76,7 @@ class PlanTests(IsolatedTest):
         self.assertEqual(state["next_task_id"], "T2")
         self.assertIn("starts T2 in a fresh session", msg)
         self.assertIn("STOP NOW", msg)
-        events = self.plan.journal_tail(5)
+        events = [json.loads(line) for line in self.plan.journal_path.read_text().splitlines()]
         self.assertEqual([e["event"] for e in events], ["progress", "task_done"])
 
     def test_checkpoint_defaults_to_current_task_and_requires_next(self):

@@ -27,13 +27,6 @@ evals/
 An eval *problem* is not a *task*: tasks are the `T0` … `TN` steps of the plan
 that multi-session mode (`bonsai task`) splits a problem into.
 
-Collections from before this naming (`tasks/<name>/task.json`) need their
-folder renamed to `problems/` and each `task.json` to `problem.json`; bonsai-mac
-says so when it finds one. Checks may keep using `$TASK_DIR`. Runs made before
-the rename need nothing: they are listed, reported and analysed as they are, and
-`run.json` gets the new key (`"problem"` for `"task"`) the next time
-`bonsai eval report` rewrites it.
-
 ## Getting started
 
 The problems and suites live in this repository, not in the installed tool, so run
@@ -316,7 +309,7 @@ checked.
 The hidden checks keep the tests out of the prompt, but they aren't tamper-proof:
 Kilo's sandbox doesn't restrict reads, so an agent could find `check/` on disk.
 `bonsai eval report` therefore scans every tool call of every session, input and
-output, for the problem's folder, `evals/problems` (and the old `evals/tasks`), `reference.patch`
+output, for the problem's folder, `evals/problems`, `reference.patch`
 and other runs.
 A direct read is caught, and so is a broad `grep` whose output reveals a hidden
 test. Hits appear in `report.md` under "Possible access to hidden checks", in

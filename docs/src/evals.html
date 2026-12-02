@@ -14,9 +14,7 @@ runs, hidden checks, reports and suites. Code: [[evals.py]] and [[suites.py]]. T
   runs/&lt;run-id&gt;/repo/            the working copy (git-ignored)</code></pre>
 <p>A <em>problem</em> is what an eval asks the agent to solve. It is deliberately not called a task: tasks are the
 <code>T0</code> … <code>TN</code> entries of the plan that multi-session mode (<code>bonsai task</code>) splits the
-problem into. Collections from before the rename (<code>tasks/</code>, <code>task.json</code>) are refused with
-instructions by [[evals.old_layout]]; old runs need no change, as [[evals.read_info]] reads their
-<code>"task"</code> key as <code>"problem"</code>.</p>
+problem into.</p>
 <p>[[evals.find_root]] finds <code>evals/</code> from the current folder upwards (or <code>--evals DIR</code>). The
 collection lives in the repository, not in the installed tool: without one, [[evals.no_collection]] explains where to
 get it. <code>bonsai eval</code> on its own runs [[evals.overview]]: what the collection holds (problems, suites with

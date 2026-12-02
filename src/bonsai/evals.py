@@ -56,17 +56,7 @@ def find_root(start: Path | None = None) -> Path:
         for root in ((d,) if d.name == "evals" else ()) + (d / "evals",):
             if (root / "problems").is_dir():
                 return root
-            if (root / "tasks").is_dir():
-                old_layout(root)
     raise EvalError("no evals/ directory found here or above; pass --evals DIR")
-
-
-def old_layout(root: Path) -> None:
-    """Collections made before eval tasks were called problems."""
-    if (root / "tasks").is_dir() and not (root / "problems").is_dir():
-        raise EvalError(f"{ui.home_path(root)} uses the old layout: eval tasks are now called problems. "
-                        "Rename tasks/ to problems/ and each task.json to problem.json, and use "
-                        "$PROBLEM_DIR in checks ($TASK_DIR still works). Existing runs need no change")
 
 
 def problem_names(root: Path) -> list[str]:
@@ -78,7 +68,6 @@ PROBLEM_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 def load_problem(root: Path, name: str) -> tuple[Path, dict]:
-    old_layout(root)
     if not PROBLEM_NAME.fullmatch(name or ""):      # it becomes part of a folder name
         raise EvalError(f"'{name}' is not a problem name (lowercase letters, digits and dashes)")
     pdir = root / "problems" / name
@@ -93,11 +82,8 @@ def load_problem(root: Path, name: str) -> tuple[Path, dict]:
 
 
 def read_info(rdir: Path) -> dict:
-    """A run's run.json. Runs made before the rename keep the problem under "task"."""
-    info = json.loads((rdir / "run.json").read_text())
-    if "task" in info and "problem" not in info:
-        info = {("problem" if k == "task" else k): v for k, v in info.items()}
-    return info
+    """A run's run.json."""
+    return json.loads((rdir / "run.json").read_text())
 
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
@@ -502,7 +488,7 @@ def _sessions_markdown(rdir: Path, window: int) -> list[str]:
 
 
 def session_records(rdir: Path) -> list[dict]:
-    """One record per session of a run (logs/iterations.jsonl, or derived from the event logs)."""
+    """One record per session of a run (logs/iterations.jsonl)."""
     recs = []
     try:
         for line in (rdir / "logs" / "iterations.jsonl").read_text().splitlines():
@@ -512,10 +498,6 @@ def session_records(rdir: Path) -> list[dict]:
                 pass
     except OSError:
         pass
-    if not recs:  # older runs without iteration records: derive from event logs
-        for p in sorted((rdir / "logs").glob("iter-*.jsonl")):
-            _, st = events.read_log(p)
-            recs.append({"task": p.stem, **st.as_dict()})
     return recs
 
 
@@ -588,8 +570,7 @@ def run_checks(rdir: Path, root: Path, info: dict, repo: Path | None = None) -> 
     repo = (repo or rdir / "repo").resolve()
     results = []
     (rdir / "checks").mkdir(parents=True, exist_ok=True)
-    # TASK_DIR: the name before eval tasks were called problems, for checks written then
-    check_env = {"PROBLEM_DIR": str(pdir), "TASK_DIR": str(pdir)}
+    check_env = {"PROBLEM_DIR": str(pdir)}
     tmp = Path(tempfile.mkdtemp(prefix="bonsai-check-"))
     try:
         sb = Sandbox(writable=[repo], readable=[pdir], tmp=tmp)
@@ -653,13 +634,11 @@ def _check_summary(output: str) -> str:
 
 def integrity_markers(root: Path, problem: str) -> list[str]:
     """Strings that only show up in a session if the agent reached outside its working copy
-    towards the hidden checks, reference solutions or other runs. The old folder names
-    (tasks/, from before problems had that name) stay, for the logs of older runs."""
+    towards the hidden checks, reference solutions or other runs."""
     runs = (root / "runs").resolve()
-    markers = {"reference.patch", str(runs), ui.home_path(runs), "evals/runs"}
-    for folder in ("problems", "tasks"):
-        pdir = (root / folder / problem).resolve()
-        markers |= {str(pdir), ui.home_path(pdir), f"{folder}/{problem}", f"evals/{folder}"}
+    pdir = (root / "problems" / problem).resolve()
+    markers = {"reference.patch", str(runs), ui.home_path(runs), "evals/runs",
+               str(pdir), ui.home_path(pdir), f"problems/{problem}", "evals/problems"}
     return sorted(m for m in markers if m)
 
 
@@ -1168,7 +1147,6 @@ purpose (off-by-one, missing free, wrong error case) and check that a test fails
 def new_problem(root: Path, name: str, repo: str, commit: str = "", description: str = "") -> int:
     if not PROBLEM_NAME.fullmatch(name):
         raise EvalError("problem names use lowercase letters, digits and dashes")
-    old_layout(root)
     pdir = root / "problems" / name
     if pdir.exists():
         raise EvalError(f"{pdir} already exists")

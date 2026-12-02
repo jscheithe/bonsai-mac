@@ -105,7 +105,6 @@ OK = "✓"
 FAIL = "✗"
 WARN = "!"
 DOT = "·"
-ARROW = "→"
 BULLET = "•"
 
 

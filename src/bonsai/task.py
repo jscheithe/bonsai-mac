@@ -1570,8 +1570,8 @@ def watch_tui(plan: Plan, settings: Settings) -> int:
 # --------------------------------------------------------------------------
 # clean
 
-# Titles bonsai gives its sessions: `<project or run> #03 T2: <task>` (task loop, also from
-# older versions) and `eval <run id>` (eval runs in single mode).
+# Titles bonsai gives its sessions: `<project or run> #03 T2: <task>` (task loop) and
+# `eval <run id>` (eval runs in single mode).
 BONSAI_TITLE = re.compile(r"^(.+ #\d{2,} T\d+: |eval \d{4}-\d{2}-\d{2}-)")
 
 
