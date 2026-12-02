@@ -22,12 +22,9 @@ price kilo/qwen/qwen3.8-27b {"input": 0.425, "output": 2.55}
 
 # 1. Easy: what the task loop costs on a job one session handles easily
 parson-array-find --mode single -m kilo/qwen/qwen3.8-27b
-parson-array-find -m kilo/qwen/qwen3.8-27b
 
 # 2. Medium: the reference job
-parson-json-pointer -m kilo/qwen/qwen3.8-27b
 parson-json-pointer --mode single -m kilo/qwen/qwen3.8-27b
 
 # 3. Hard: how far one session gets, then the task loop
 parson-json-patch --mode single -m kilo/qwen/qwen3.8-27b
-parson-json-patch -m kilo/qwen/qwen3.8-27b

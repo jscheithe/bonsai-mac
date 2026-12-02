@@ -21,12 +21,9 @@ price kilo/deepseek/deepseek-v4.1-flash-1017 {"input": 0.30, "output": 1.20, "ca
 
 # 1. Easy: what the task loop costs on a job one session handles easily
 parson-array-find --mode single -m kilo/deepseek/deepseek-v4.1-flash-1017
-parson-array-find -m kilo/deepseek/deepseek-v4.1-flash-1017
 
 # 2. Medium: the reference job
-parson-json-pointer -m kilo/deepseek/deepseek-v4.1-flash-1017
 parson-json-pointer --mode single -m kilo/deepseek/deepseek-v4.1-flash-1017
 
 # 3. Hard: how far one session gets, then the task loop
 parson-json-patch --mode single -m kilo/deepseek/deepseek-v4.1-flash-1017
-parson-json-patch -m kilo/deepseek/deepseek-v4.1-flash-1017
