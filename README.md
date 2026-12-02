@@ -144,7 +144,7 @@ Every command has `--help`.
 | `fast` | 48K | f16 | ~13.3 GB | fastest; close browsers and other big apps |
 | `lite` | 48K | q4_0 | ~10.6 GB | default for `bonsai code`; leaves room for a browser |
 | `long` | 96K | q4_0 | ~11.6 GB | default for `bonsai task` |
-| `max` | 128K | q4_0 | ~12.2 GB | the largest window; unattended runs |
+| `max` | 128K | q4_0 | ~12.2 GB | the largest window; for unattended runs that rely on automatic compaction|
 
 Only one profile is loaded at a time. Asking for another one swaps it in, which
 takes about 6 seconds. During a long unattended run, `bonsai start --only long`
