@@ -1,14 +1,10 @@
-<pre>
-         ▄▄█████▄▄
-     ▄▄▄█████████████▄
-      ▀▀▀█▀▀██▀▀███▀▀   ▄▄▄
-            ▀█▄ ▄  ▄▄███████▄        <b>bonsai</b>
-  ▄▄████▄     ███▀  ▀▀▀▀▀▀           a 27B coding agent on a 16 GB Mac
- ▀▀▀█████▀▄▄▄██▀
-             ██
-     ▄▄▄▄▄▄▄▄██▄▄▄▄▄▄▄
-      ▀▀███████████▀▀
-</pre>
+<p align="center">
+  <img src="docs/images/logo.svg" alt="bonsai: a 27B coding agent on a 16 GB Mac" width="560">
+</p>
+
+<h1 align="center">bonsai-mac</h1>
+<p align="center">A local coding agent on a 16 GB Mac: Ternary Bonsai 2.5 27B,
+llama.cpp and Kilo, with memory-safe profiles and a runner for long tasks.</p>
 
 > [!WARNING]
 > **AI-generated, vibe-coded project.** Almost all code and documentation here was
@@ -21,6 +17,7 @@
 **bonsai** runs [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF),
 a 2-bit 27B model, entirely on an Apple Silicon Mac with 16 GB of memory. It uses
 the model with the [Kilo](https://kilo.ai) coding agent. Nothing leaves your machine.
+It is an independent project, not affiliated with Prism ML, Kilo or Apple.
 
 It takes care of the fiddly parts:
 
@@ -41,7 +38,7 @@ You need an Apple Silicon Mac with 16 GB or more,
 ```sh
 brew install uv node
 npm install -g @kilocode/cli
-uv tool install git+https://github.com/<user>/bonsai
+uv tool install git+https://github.com/<user>/bonsai-mac
 bonsai setup
 ```
 
@@ -70,23 +67,26 @@ For anything bigger than a quick change, let it plan and work in small steps:
 bonsai task "Add JSON Pointer (RFC 6901) get/set to parson.c with tests; make test must pass"
 ```
 
-```
-  ── #03  T2  write the token decoder helper ───────────────────── small · ~8% ──
-    ∴ The decoder needs to handle ~0 and ~1 and reject any other escape.
-    ∴ … 4 more lines
-    ∴ I'll add it next to the other static helpers and run make.
-    → read  parson.c:1590-1660
-    ✎ edit  parson.c
-    $ bash  make  ✓
-    $ bash  bonsai checkpoint --task T2 --status done --command make --result ok  ✓
-    │ T2 done: decoder added at parson.c:1612, make passes.
-  ✓ T2 done  6m12s · 5 tools · peak ctx 31.2K/96K · 5.9 t/s  · next T3 · 3/11 done
-```
+<img src="docs/images/task.svg" alt="Example bonsai task output: one session finishes T2 and the next starts T3" width="820">
+
+Each session shows the model's thinking (`∴`, first and last lines), its tool
+calls and messages (`│`), and a summary: time, tool calls, peak context against
+the window, speed, and what comes next.
 
 The first session (T0) turns the goal into a plan of small tasks. Each later
 session does exactly one task. When the task is done, the runner ends the
 session, even if the agent wants to keep going, and starts the next task fresh.
-Stop with Ctrl-C at any time and resume with `bonsai task`. From any other
+`bonsai task` never compacts: when a session's context is nearly full, a little
+before Kilo would summarise it, the runner ends the session and the next one
+continues the task from its newest checkpoint. A task that fills the context
+three sessions in a row stops the run, so you can split it or pick a larger profile.
+Stop with Ctrl-C at any time and resume with `bonsai task`. Every project folder
+keeps its own plan, so several jobs can be paused at once; only one should run
+at a time, because they share the model server (bonsai asks before starting a
+second one; runs on other Kilo models don't count). Each call has a time limit of 12 hours by default, enough for an
+overnight run; the start banner shows when it ends, and `--max-minutes` changes
+it. Resuming starts a new limit, and the summary shows the total across calls. The
+Mac stays awake while a task runs, but closing the lid still puts it to sleep. From any other
 terminal and any directory, `bonsai watch` follows the running task, and
 `bonsai watch --tui` shows it live in Kilo's interface.
 
@@ -118,6 +118,8 @@ Know what you're switching on:
 
 ## Commands
 
+<img src="docs/images/help.svg" alt="bonsai's overview of its commands" width="720">
+
 | command | what it does |
 |---|---|
 | `bonsai setup` | install the runtime and model, connect Kilo |
@@ -130,7 +132,8 @@ Know what you're switching on:
 | `bonsai bench [profile…]` | measure speed and memory on your Mac |
 | `bonsai autostart on\|off` | start the server at login |
 | `bonsai clean` | delete the Kilo sessions a task run created |
-| `bonsai eval …` | repeatable agent runs: `list`, `new`, `check`, `run`, `report`, `analyze`, see [evals/](evals/README.md) |
+| `bonsai uninstall` | remove what setup installed (asks first) |
+| `bonsai eval …` | repeatable agent runs: `list`, `new`, `check`, `run`, `suite`, `report`, `analyze`; `--model` compares with any Kilo model, see [evals/](evals/README.md) |
 
 Every command has `--help`.
 
@@ -156,9 +159,21 @@ You can change defaults and profiles in `~/.config/bonsai/config.json`:
   "default_profile": "fast",
   "task_profile": "max",
   "idle_unload_minutes": 30,
-  "profiles": { "lite": { "context": 65536 } }
+  "sampling": { "temp": 1.0, "top_p": 0.95 },
+  "profiles": { "lite": { "context": 65536, "temp": 0.7 } }
 }
 ```
+
+Sampling defaults to the model card's recommendation for thinking mode
+(`temp` 1.0, `top_p` 0.95, `top_k` 20, `min_p` 0, `presence_penalty` 0,
+`repeat_penalty` 1). `sampling` changes them for every profile; a profile's own
+values win. Kilo doesn't send sampling parameters, so these are what the model
+uses. Changes apply at the next `bonsai start --restart`.
+
+A new name under `profiles` adds a profile, based on `lite`. For example,
+`"fast36": { "context": 36864, "kv": "f16", "wired_gb": 12.5 }` trades window
+for memory: f16 KV takes 64 KiB per token, so 12K fewer tokens free ~0.8 GB.
+bonsai registers new profiles with Kilo the next time you use them.
 
 The measurements behind the profiles, and why other settings lost, are in
 [docs/measurements.md](docs/measurements.md).
@@ -170,7 +185,8 @@ The measurements behind the profiles, and why other settings lost, are in
         ▲                                                       model: ~/.local/share/bonsai/models
         │ fresh session per task, `--format json` events
  bonsai task ──► reads/normalises .bonsai/state.json, PLAN.md, JOURNAL.jsonl
-                 ends sessions that run past their task, detects stalls and failures
+                 ends sessions that run past their task or fill their context,
+                 detects stalls and failures
 ```
 
 - `bonsai start` generates the llama-swap config from the profile table, so
@@ -205,12 +221,28 @@ What bonsai does about that:
 `--unsafe-no-sandbox` turns these guards off. Only use it inside a virtual
 machine or a throwaway user account.
 
-**Stronger isolation.** The model needs the Mac's GPU, so it can't run inside a
-container or VM. A VM for just the agent would also compete with the model for
-the same 16 GB. The cheap option is a **separate standard macOS user account**
-for running agents on code you don't trust. Your own files (`~/.ssh`,
-`~/Documents`, browser data) are then off limits to it by normal file
-permissions, at no memory cost.
+**Stronger isolation (advanced).** The model needs the Mac's GPU, so it can't
+run inside a container or VM. A VM for just the agent would also compete with the
+model for the same 16 GB. What closes the read gap is a **separate standard
+macOS user account** for agents, at no memory cost. It only helps fully if you
+also close your own home folder, though. By default, macOS lets other accounts
+into the top level of your home folder and into folders you created there. Only
+Apple's own folders (Desktop, Documents, Library, …) are locked.
+
+1. Create a standard user in System Settings → Users & Groups, e.g. `agent`.
+2. Close your home folder to other accounts: `chmod 700 ~`. This also blocks
+   your `~/Public` folder.
+3. Keep the model and its server in your own account (`bonsai start`, or
+   `bonsai autostart on`). The agent account reaches it on `127.0.0.1`. As
+   `agent`, install Kilo and bonsai and run `bonsai setup --skip-model`. Setup
+   reports the model and runtime as missing there, which is expected; it still
+   connects Kilo and turns on the sandbox.
+4. Keep the projects the agent works on in its own home folder, and copy results
+   back with git (push/pull through a remote or a bundle).
+
+This is worth it for untrusted repositories, or when remote mode is on. For
+your own code it's usually more friction than benefit; Kilo's sandbox already
+blocks writes outside the project and network access.
 
 Kilo's sandbox was tested with bonsai on Linux (bubblewrap): writes outside the
 project and network access were blocked, for both `kilo run` and the daemon.
@@ -232,6 +264,22 @@ On macOS Kilo uses Seatbelt. See Kilo's
   no progress, or a limit. `.bonsai/PLAN.md` and `JOURNAL.jsonl` show where it
   is. `bonsai task` resumes it.
 
+## Uninstall
+
+```sh
+bonsai uninstall              # asks before removing anything
+uv tool uninstall bonsai-mac  # then remove the command itself
+```
+
+`bonsai uninstall` stops the server and removes the login item. It also removes
+bonsai's settings, state and logs, plus the `bonsai` provider, agent and command
+from Kilo's config. It asks separately before deleting the downloaded model
+(7.1 GB). A model that came from LM Studio is never touched.
+
+It leaves alone what other tools may still use, and prints how to remove each:
+Kilo's sandbox setting (worth keeping), the Homebrew packages, Kilo itself and
+the `.bonsai/` plan folders in your projects.
+
 ## Development
 
 ```sh
@@ -240,6 +288,10 @@ python3 -m unittest discover -s tests      # stdlib only, no network or model ne
 
 The tests drive the task loop with a fake `kilo` (`tests/fake_kilo.py`) and use
 real event streams captured from Kilo (`tests/fixtures/`).
+
+The pictures in `docs/images/` are SVGs rendered from bonsai's own output by
+`tools/screenshots.sh`. The `bonsai task` example (`tools/example_task.py`) is a
+made-up session drawn with bonsai's real renderer.
 
 ## License
 

@@ -25,7 +25,8 @@ from .config import Settings
 from .plan import Plan
 from .sandbox import Sandbox
 from .secrets import scan_tree
-from .task import TaskOptions, ensure_server, require_kilo_setup, require_sandbox, run_kilo, run_task
+from .task import (TaskOptions, ensure_target, keep_awake, require_kilo_setup, require_sandbox,
+                   resolve_target, run_kilo, run_task)
 
 CHECK_OUTPUT_LIMIT = 20_000
 # Checks run code the agent wrote; they only run unsandboxed when the user says so
@@ -81,12 +82,18 @@ def scrub(text: str, repo: Path) -> str:
 def list_runs(root: Path) -> int:
     tasks = sorted(p.name for p in (root / "tasks").iterdir() if (p / "task.json").exists())
     ui.heading("Tasks")
+    pad = max((len(t) for t in tasks), default=0)
     for t in tasks:
         _, spec = load_task(root, t)
-        ui.say(f"    {ui.accent(t)}  {spec.get('description', '')}")
+        ui.say(f"    {ui.accent(t.ljust(pad))}  {spec.get('description', '')}")
     if tasks:
         ui.hint("run:  bonsai eval run <task>                  multi-session (bonsai task loop)")
         ui.hint("      bonsai eval run <task> --mode single    one long Kilo session")
+    if (root / "suites").is_dir():
+        from . import suites
+        found = suites.names(root)
+        if found:
+            ui.hint(f"suites: {', '.join(found)}   (bonsai eval suite <name>; see `bonsai eval suite`)")
     runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) if (root / "runs").exists() else []
     ui.heading("Runs")
     if not runs:
@@ -100,10 +107,11 @@ def list_runs(root: Path) -> int:
         verdict = (ui.leaf(f"{passed}/{len(checks)} pass") if checks and passed == len(checks)
                    else ui.error_text(f"{passed}/{len(checks)} pass") if checks else ui.muted("not checked"))
         m = info.get("metrics") or {}
-        rows.append([r.name, info.get("mode", "?"), info.get("profile", "?"), info.get("status", "?"),
+        who = info.get("profile") or info.get("model", "?")
+        rows.append([r.name, info.get("mode", "?"), who, info.get("status", "?"),
                      verdict, ui.duration(m["seconds"]) if m.get("seconds") else "–", str(m.get("sessions", "")),
                      str(m.get("compactions", ""))])
-    ui.table(["run", "mode", "profile", "status", "checks", "time", "sessions", "compactions"], rows,
+    ui.table(["run", "mode", "model", "status", "checks", "time", "sessions", "compactions"], rows,
              align="lllllrrr", indent=4)
     ui.say("")
     return 0
@@ -113,24 +121,34 @@ def list_runs(root: Path) -> int:
 # run
 
 def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", profile_name: str = "",
-        variant: str = "high", dry_run: bool = False) -> int:
+        variant: str = "high", dry_run: bool = False, model: str = "", max_minutes: float = 0,
+        suite: str = "", suite_entry: str = "") -> int:
     tdir, spec = load_task(root, task_name)
     if mode not in ("single", "multi"):
         raise EvalError("--mode must be single or multi")
-    profile = settings.profile(profile_name or spec.get("profile") or settings.task_profile)
+    k = require_kilo_setup()
+    target = resolve_target(settings, k, profile_name, model,
+                            default_profile=spec.get("profile") or settings.task_profile)
     prompt = (tdir / spec.get("prompt", "PROMPT.md")).read_text()
-    run_id = f"{datetime.now():%Y-%m-%d-%H%M}-{task_name}-{mode}-{profile.name}"
+    slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower()).strip("-")
+    run_id = f"{datetime.now():%Y-%m-%d-%H%M}-{task_name}-{mode}-{slug}"
     rdir = root / "runs" / run_id
+    n = 2
+    while rdir.exists():  # two runs of the same setup within a minute (e.g. one failed right away)
+        rdir = root / "runs" / f"{run_id}-{n}"
+        n += 1
+    run_id = rdir.name
     repo = rdir / "repo"
 
+    limit = float(max_minutes or spec.get("max_minutes") or cfg.EVAL_MAX_MINUTES)
     ui.heading(f"eval {task_name}")
-    ui.kv([("run", run_id), ("mode", mode), ("model", f"{profile.model_id} ({profile.label})"),
+    ui.kv([("run", run_id), ("mode", mode), ("model", target.label),
+           ("time limit", ui.time_limit(limit) + " for the whole run (--max-minutes)"),
            ("source", f"{spec['repo']} @ {spec['commit']}"),
            ("checks", ", ".join(c["name"] for c in spec.get("checks", [])) or "none")])
     if dry_run:
         ui.hint("dry run: nothing cloned or started")
         return 0
-    k = require_kilo_setup()
     if not require_sandbox(k, root, ALLOW_UNSANDBOXED):
         return 1
 
@@ -143,36 +161,52 @@ def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", pro
 
     (rdir / "prompt.md").write_text(prompt)
     info = {
-        "id": run_id, "task": task_name, "mode": mode, "profile": profile.name,
-        "model": profile.kilo_model, "context": profile.context, "kv": profile.kv, "variant": variant,
+        "id": run_id, "task": task_name, "mode": mode,
+        "profile": target.profile.name if target.profile else None,
+        "model": target.kilo_model, "local": target.profile is not None,
+        "context": target.context or None, "kv": target.profile.kv if target.profile else None,
+        "variant": variant, "max_minutes": limit,
         "repo": spec["repo"], "commit": spec["commit"], "baseline": baseline,
         "started": datetime.now().isoformat(timespec="seconds"), "status": "running",
         "bonsai": __version__, "kilo": _tool_version([str(k), "--version"]),
         "machine": _machine(),
     }
+    if suite:
+        info.update(suite=suite, suite_entry=suite_entry)
     _write_info(rdir, info)
 
     start = time.monotonic()
     status = "complete"
     try:
         if mode == "multi":
-            opts = TaskOptions(directory=repo, goal=prompt, profile=profile.name, variant=variant,
+            opts = TaskOptions(directory=repo, goal=prompt, variant=variant,
+                               profile=target.profile.name if target.profile else "",
+                               model="" if target.profile else target.kilo_model,
                                commit=True, max_iter=int(spec.get("max_iter", 30)),
-                               max_minutes=int(spec.get("max_minutes", 600)),
-                               unsafe_no_sandbox=ALLOW_UNSANDBOXED)
+                               max_minutes=limit,
+                               unsafe_no_sandbox=ALLOW_UNSANDBOXED, quiet_preflight=True)
             rc = run_task(opts, settings)
             status = {0: "complete", 2: "stopped", 130: "interrupted"}.get(rc, "failed")
+            if rc == 2 and time.monotonic() - start >= limit * 60:
+                status = "timeout"
         else:
             if not require_sandbox(k, repo, ALLOW_UNSANDBOXED):
                 raise EvalError("Kilo's sandbox is required for auto-approved runs")
-            ensure_server(settings, profile)
+            ensure_target(settings, target)
             log = rdir / "logs" / "iter-01.jsonl"
             argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", spec.get("agent", "code"),
-                    "--model", profile.kilo_model, "--variant", variant, "--dir", str(repo),
+                    "--model", target.kilo_model, "--variant", variant, "--dir", str(repo),
                     "--title", f"eval {run_id}", prompt]
-            result = run_kilo(argv, log, root=str(repo), context_limit=profile.context, label="single session")
-            status = "interrupted" if result.interrupted else ("failed" if result.failed else "complete")
-            _append_iteration(rdir, 1, result, profile.name)
+            caffeinate = keep_awake()
+            try:
+                result = run_kilo(argv, log, root=str(repo), context_limit=target.context, label="single session",
+                                  deadline=start + limit * 60)
+            finally:
+                if caffeinate:
+                    caffeinate.terminate()
+            status = ("timeout" if result.timed_out else "interrupted" if result.interrupted
+                      else "failed" if result.failed else "complete")
+            _append_iteration(rdir, 1, result, target.name)
     except KeyboardInterrupt:
         status = "interrupted"
     info.update(status=status, finished=datetime.now().isoformat(timespec="seconds"),
@@ -188,7 +222,14 @@ def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", pro
         ui.fail(f"collecting the results failed: {exc}")
         ui.hint(f"retry with: bonsai eval report {rdir.name}")
         return 1
-    return 0 if status == "complete" else 1
+    return 0 if status == "complete" else 130 if status == "interrupted" else 1
+
+
+# Build output the agent didn't write on purpose, e.g. the debug-symbol bundles
+# macOS compilers leave next to binaries built with -g. Kept out of commits and
+# out of the changed files, patch and commit log.
+BUILD_NOISE = ("*.dSYM/", ".DS_Store")
+NOISE_PATHSPEC = [":(exclude).bonsai", ":(exclude,glob)**/*.dSYM/**", ":(exclude,glob)**/.DS_Store"]
 
 
 def clone_task(spec: dict, tdir: Path, dest: Path) -> str:
@@ -205,6 +246,10 @@ def clone_task(spec: dict, tdir: Path, dest: Path) -> str:
         git(dest, "remote", "remove", "origin", check=False)
         git(dest, "config", "user.name", "bonsai-eval")
         git(dest, "config", "user.email", "bonsai-eval@localhost")
+        exclude = dest / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with open(exclude, "a") as fh:
+            fh.write("\n# bonsai eval: build noise\n" + "\n".join(BUILD_NOISE) + "\n")
         sha = git(dest, "rev-parse", "HEAD").strip()
         sp.update(text=f"baseline {sha[:7]}")
     return sha
@@ -248,16 +293,7 @@ def finalize(rdir: Path, root: Path) -> None:
             if git(repo, "status", "--porcelain", check=False).strip():
                 git(repo, "add", "-A", check=False)
                 git(repo, "commit", "-q", "-m", "eval: final working tree", check=False)
-            base = info["baseline"]
-            pathspec = ["--", ".", ":(exclude).bonsai"]
-            patch = git(repo, "diff", base, "HEAD", *pathspec, check=False)
-            (rdir / "changes.patch").write_text(scrub(patch, repo))
-            log = git(repo, "log", "--reverse", "--format=%h %ad %s", "--date=format:%H:%M", "--stat",
-                      f"{base}..HEAD", check=False)
-            (rdir / "commits.txt").write_text(scrub(log, repo))
-            changed = [f for f in git(repo, "diff", "--name-only", base, "HEAD", *pathspec,
-                                      check=False).split() if f]
-            info["changed_files"] = changed
+            changed = export_changes(rdir, repo, info)
             # Logs and plan from a multi-session run live inside the repo.
             bon = repo / ".bonsai"
             if bon.is_dir():
@@ -277,6 +313,21 @@ def finalize(rdir: Path, root: Path) -> None:
     info["metrics"] = metrics(rdir)
     _write_info(rdir, info)
     report(rdir, root)
+
+
+def export_changes(rdir: Path, repo: Path, info: dict) -> list[str]:
+    """Write changes.patch and commits.txt and set info["changed_files"], without build noise."""
+    base = info["baseline"]
+    pathspec = ["--", ".", *NOISE_PATHSPEC]
+    patch = git(repo, "diff", base, "HEAD", *pathspec, check=False)
+    (rdir / "changes.patch").write_text(scrub(patch, repo))
+    log = git(repo, "log", "--reverse", "--format=%h %ad %s", "--date=format:%H:%M", "--stat",
+              f"{base}..HEAD", *pathspec, check=False)
+    (rdir / "commits.txt").write_text(scrub(log, repo))
+    changed = [f for f in git(repo, "diff", "--name-only", base, "HEAD", *pathspec,
+                              check=False).splitlines() if f]
+    info["changed_files"] = changed
+    return changed
 
 
 def metrics(rdir: Path) -> dict:
@@ -310,6 +361,10 @@ def metrics(rdir: Path) -> dict:
         "output_tokens": sum(r.get("output_tokens", 0) for r in recs),
         "peak_context": max((r.get("peak_context", 0) for r in recs), default=0),
         "compactions": sum(r.get("compactions", 0) for r in recs),
+        "first_compaction": next(({"session": r.get("n", i + 1), **r["first_compaction"]}
+                                  for i, r in enumerate(recs) if r.get("first_compaction")), None),
+        "context_full": sum(1 for r in recs if r.get("context_full")),
+        "startup_seconds": round(sum(r.get("first_step_s") or 0 for r in recs)),
         "tasks_done": tasks_done,
     }
 
@@ -376,17 +431,60 @@ def _check_summary(output: str) -> str:
     """Pick a 'Tests failed: 2 / passed: 140'-style line out of a test run."""
     lines = [l.strip() for l in output.splitlines() if l.strip()]
     for pattern in (r"(?i)\d+\s+(passed|failed|tests?)\b|\b(passed|failed|tests?)\b:?\s*\d+",
-                    r"\bFAIL"):
+                    r"^(FAIL|ERROR)\b"):
         for line in reversed(lines):
             if re.search(pattern, line):
                 return ui.shorten(line, 80)
     return ui.shorten(lines[-1], 80) if lines else ""
 
 
+def integrity_markers(root: Path, task: str) -> list[str]:
+    """Strings that only show up in a session if the agent reached outside its working copy
+    towards the hidden checks, reference solutions or other runs."""
+    tdir = (root / "tasks" / task).resolve()
+    runs = (root / "runs").resolve()
+    markers = {str(tdir), ui.home_path(tdir), f"tasks/{task}", "evals/tasks", "reference.patch",
+               str(runs), ui.home_path(runs), "evals/runs"}
+    return sorted(m for m in markers if m)
+
+
+def hidden_access(rdir: Path, root: Path, task: str) -> list[dict]:
+    """Tool calls whose input or output touches the hidden checks or other runs."""
+    markers = integrity_markers(root, task)
+    found = []
+    for log in sorted((rdir / "logs").glob("iter-*.jsonl")):
+        evs, _ = events.read_log(log)
+        for ev in evs:
+            if ev.get("type") != "tool_use":
+                continue
+            part = ev.get("part") or {}
+            state = part.get("state") or {}
+            text_in = json.dumps(state.get("input") or {}, ensure_ascii=False)
+            text_out = str(state.get("output") or "")
+            for where, text in (("input", text_in), ("output", text_out)):
+                hit = next((m for m in markers if m in text), None)
+                if hit:
+                    detail, _ = events.tool_summary(part, "<repo>")
+                    found.append({"session": log.stem, "tool": part.get("tool", "?"), "where": where,
+                                  "marker": hit, "call": ui.shorten(ui.strip_ansi(detail), 140)})
+                    break
+    return found
+
+
+def _first_compaction_text(fc: dict | None) -> str:
+    if not fc:
+        return ""
+    when = f"{fc['minutes']:g} min, " if fc.get("minutes") is not None else ""
+    return (f" (first in session {fc.get('session')} after {when}{fc.get('step')} steps and "
+            f"{fc.get('tools')} tool calls, at {fc.get('context', 0):,} tokens of context)")
+
+
 def report(rdir: Path, root: Path) -> int:
     info = json.loads((rdir / "run.json").read_text())
     repo = rdir / "repo"
     if repo.is_dir():
+        if info.get("baseline"):
+            export_changes(rdir, repo, info)
         info["checks"] = run_checks(rdir, root, info)
     _, spec = load_task(root, info["task"])
     allowed = spec.get("allowed_files")
@@ -394,6 +492,8 @@ def report(rdir: Path, root: Path) -> int:
     info["outside_allowed"] = outside
     findings = [f for f in scan_tree(rdir) if f["file"] not in ("run.json", "report.md")]
     info["secret_findings"] = findings
+    access = hidden_access(rdir, root, info["task"])
+    info["hidden_access"] = access
     _write_info(rdir, info)
 
     m = info.get("metrics") or {}
@@ -406,7 +506,8 @@ def report(rdir: Path, root: Path) -> int:
         f"# {info['id']}",
         "",
         f"- task: `{info['task']}` ({info['mode']}-session), model `{info['model']}` "
-        f"({info['context'] // 1024}K, {info['kv']} KV, variant {info.get('variant')})",
+        + (f"({info['context'] // 1024}K, {info['kv']} KV, " if info.get("context") else "(")
+        + f"variant {info.get('variant')})",
         f"- source: {info['repo']} @ `{info['commit']}`",
         f"- status: **{info.get('status')}**" + (f", {ui.duration(seconds)} wall clock" if seconds else ""),
     ]
@@ -430,13 +531,25 @@ def report(rdir: Path, root: Path) -> int:
             f"- tool calls: {m.get('tools')} ({m.get('tool_errors', 0)} errors)",
             f"- tokens processed: {m.get('input_tokens', 0):,} in, {m.get('output_tokens', 0):,} out; "
             f"peak context {m.get('peak_context', 0):,}",
-            f"- compactions: {m.get('compactions', 0)}",
+            f"- compactions: {m.get('compactions', 0)}" + _first_compaction_text(m.get("first_compaction")),
         ]
+        if info.get("mode") == "multi":
+            lines.append(f"- sessions ended at full context: {m.get('context_full', 0)}")
+        if m.get("startup_seconds"):
+            lines.append(f"- session start-up (until the first answer, mostly prefill of Kilo's prompt): "
+                         f"{ui.duration(m['startup_seconds'])} in total, "
+                         f"{ui.duration(m['startup_seconds'] / max(1, m['sessions']))} per session")
     else:
         lines.append("- no session logs were recorded for this run")
     lines.append(f"- files changed: {', '.join(info.get('changed_files', [])) or 'none'}")
     if outside:
         lines.append(f"- **outside the allowed files:** {', '.join(outside)}")
+    if access:
+        lines += ["", "## ⚠ Possible access to hidden checks", "",
+                  "The agent's tool calls touched the task's hidden checks, reference solution or other",
+                  "runs. The result may not be a fair measurement:", ""]
+        lines += [f"- {a['session']}: `{a['tool']}` {a['call']} ({a['where']} mentions `{a['marker']}`)"
+                  for a in access[:30]]
     if findings:
         lines += ["", "## ⚠ Possible secrets", "",
                   "Do not publish this run before checking these lines:", ""]
@@ -457,6 +570,9 @@ def report(rdir: Path, root: Path) -> int:
            ("report", ui.home_path(rdir / "report.md"))])
     if outside:
         ui.warn(f"changed files outside the allowed set: {', '.join(outside)}")
+    if access:
+        ui.warn(f"the agent touched hidden checks or other runs in {len(access)} tool call(s); "
+                "see report.md before trusting this result")
     if findings:
         ui.warn(f"possible secrets in {len(findings)} place(s) of this run's artifacts; "
                 "do not publish it before checking report.md")
@@ -483,7 +599,10 @@ Write a concise markdown report with these sections:
 3. **Process**: how the agent spent its time. Planning and task sizing, wasted
    or repeated steps, reads of whole files, compactions, failed sessions, loops.
    Point at iteration numbers.
-4. **What to change in bonsai**: concrete, small changes to the agent prompt,
+4. **Integrity**: did the agent look outside its working copy, in particular at
+   the hidden checks, a reference solution or other runs? Use the integrity
+   findings below and the transcript. Say whether the result may be tainted.
+5. **What to change in bonsai**: concrete, small changes to the agent prompt,
    task sizing, profiles or runner that would most likely have improved this run.
 
 Be specific and skeptical; do not restate the bundle.
@@ -531,6 +650,9 @@ def analyze(root: Path, run_ref: str, model: str = "", force: bool = False) -> i
         "---", "## Task prompt", read("prompt.md"),
         "## Run metadata (run.json)", "```json", json.dumps(info, indent=2), "```",
         "## Check outputs", "```", checks, "```",
+        "## Integrity (automatic scan of tool calls for hidden checks / other runs)",
+        "\n".join(f"- {a['session']} {a['tool']}: {a['call']} ({a['where']} mentions {a['marker']})"
+                  for a in hidden_access(rdir, root, info["task"])) or "No tool call touched them.",
         "## Patch (changes.patch)", "```diff", read("changes.patch", PATCH_LIMIT), "```",
         "## Commits", "```", read("commits.txt", 8000), "```",
         "## Final plan (plan/PLAN.md)", read("plan/PLAN.md", 12000),
@@ -616,13 +738,16 @@ Checks run inside the run's working copy with $TASK_DIR set to the task director
 and pass when they exit 0. Print a summary line such as `12 passed, 0 failed`
 last: it is shown in the report.
 
-Validate before the first real run:
+Put a known-good solution here as reference.patch (`git diff` in a solved copy).
+Then validate before the first real run:
 
-    bonsai eval check {name}                    # on the untouched baseline
-    bonsai eval check {name} --against <dir>    # on a known-good solution
+    bonsai eval check {name}                    # baseline, and baseline + reference.patch
+    bonsai eval check {name} --against <dir>    # any other working copy
 
 On the baseline, regression checks (the project's own tests) should pass and
-checks for the new feature must fail. On a good solution, everything passes.
+checks for the new feature must fail. With the reference, everything passes.
+A quick way to see whether the tests are strict enough: break the reference on
+purpose (off-by-one, missing free, wrong error case) and check that a test fails.
 """
 
 
@@ -650,7 +775,7 @@ def new_task(root: Path, name: str, repo: str, commit: str = "", description: st
         "profile": "long",
         "allowed_files": [],
         "max_iter": 40,
-        "max_minutes": 600,
+        "max_minutes": cfg.EVAL_MAX_MINUTES,
         "checks": [
             {"name": "project tests", "run": "make test", "timeout": 600},
             {"name": "hidden tests", "run": "sh \"$TASK_DIR/check/run.sh\"", "timeout": 300},
@@ -669,7 +794,8 @@ def new_task(root: Path, name: str, repo: str, commit: str = "", description: st
         "1. PROMPT.md: the exact task. Everything a check tests must be stated there.",
         "2. task.json: description, allowed_files, the project's own test command.",
         "3. check/run.sh: hidden acceptance tests (see check/README.md).",
-        f"4. bonsai eval check {name}: feature checks must fail on the baseline.",
+        "4. check/reference.patch: a known-good solution.",
+        f"   bonsai eval check {name}: feature checks fail on the baseline, all pass with the reference.",
         f"5. bonsai eval run {name} --dry-run, then for real.",
     ):
         ui.say(f"    {line}")
@@ -679,35 +805,63 @@ def new_task(root: Path, name: str, repo: str, commit: str = "", description: st
     return 0
 
 
+def _run_check_set(root: Path, name: str, repo: Path, out: Path, label: str) -> list[dict]:
+    ui.heading(f"checks of {name} on {label}")
+    results = run_checks(out, root, {"task": name}, repo=repo)
+    for r in results:
+        if not r["passed"]:
+            tail = (out / r["output"]).read_text(errors="replace").strip().splitlines()[-3:]
+            for line in tail:
+                ui.hint(ui.shorten(line, 100))
+    return results
+
+
 def check_task(root: Path, name: str, against: str = "") -> int:
-    """Run a task's checks on its pristine baseline (or on a given working copy)."""
-    import tempfile
+    """Validate a task's checks.
+
+    Without --against: on the untouched baseline (feature checks must fail) and,
+    if check/reference.patch exists, on baseline + reference (everything must pass).
+    With --against DIR: on that working copy (everything should pass).
+    """
     tdir, spec = load_task(root, name)
+    reference = tdir / "check" / "reference.patch"
     with tempfile.TemporaryDirectory(prefix="bonsai-check-") as tmp:
         out = Path(tmp)
         if against:
             repo = Path(against).expanduser().resolve()
-            label = ui.home_path(repo)
-        else:
-            repo = out / "repo"
-            clone_task(spec, tdir, repo)
-            label = "the untouched baseline"
-        ui.heading(f"checks of {name} on {label}")
-        results = run_checks(out, root, {"task": name}, repo=repo)
-        failing = [r for r in results if not r["passed"]]
-        for r in failing:
-            tail = (out / r["output"]).read_text(errors="replace").strip().splitlines()[-3:]
-            for line in tail:
-                ui.hint(ui.shorten(line, 100))
+            results = _run_check_set(root, name, repo, out / "against", ui.home_path(repo))
+            failing = [r for r in results if not r["passed"]]
+            ui.say("")
+            if failing:
+                ui.warn("a good solution should pass every check")
+            else:
+                ui.ok("every check passes")
+            return 1 if failing else 0
+
+        base = out / "baseline"
+        clone_task(spec, tdir, base)
+        base_results = _run_check_set(root, name, base, out / "base-out", "the untouched baseline")
+        ref_results = None
+        if reference.exists():
+            ref = out / "reference"
+            clone_task(spec, tdir, ref)
+            res = subprocess.run(["git", "-C", str(ref), "apply", str(reference)], capture_output=True, text=True)
+            if res.returncode != 0:
+                ui.fail(f"check/reference.patch does not apply: {res.stderr.strip()[:200]}")
+                return 1
+            ref_results = _run_check_set(root, name, ref, out / "ref-out", "baseline + check/reference.patch")
+
     ui.say("")
-    if against:
-        if failing:
-            ui.warn("a good solution should pass every check")
-        else:
-            ui.ok("every check passes")
-        return 1 if failing else 0
-    passing = [r["name"] for r in results if r["passed"]]
+    passing = [r["name"] for r in base_results if r["passed"]]
     ui.hint(f"passing on the baseline: {', '.join(passing) or 'none'}")
     ui.hint("that is right for regression checks (the project's own tests); checks for the new")
-    ui.hint("feature must fail here, or they do not test the task.")
+    ui.hint("feature must fail there, or they do not test the task.")
+    if ref_results is None:
+        ui.hint("add check/reference.patch (a known-good solution) to also prove the checks can pass")
+        return 0
+    ref_failing = [r["name"] for r in ref_results if not r["passed"]]
+    if ref_failing:
+        ui.fail(f"the reference solution fails: {', '.join(ref_failing)}")
+        return 1
+    ui.ok("the reference solution passes every check")
     return 0

@@ -23,6 +23,9 @@ from .config import Profile, Settings
 from .plan import MAX_PCT, Plan, PlanError, Task
 
 HEARTBEAT_SECS = int(os.environ.get("BONSAI_HEARTBEAT_SECS", "300"))
+TIME_LIMIT = "the time limit was reached"
+CONTEXT_MARGIN = 2048   # end sessions this many tokens before Kilo would compact
+CONTEXT_FULL_STOP = 3   # the same task filling the context this often in a row stops the run
 
 
 # --------------------------------------------------------------------------
@@ -36,6 +39,10 @@ class RunResult:
     stderr_tail: list = field(default_factory=list)
     interrupted: bool = False
     ended_early: str = ""     # why the runner ended the session itself (not a failure)
+
+    @property
+    def timed_out(self) -> bool:
+        return self.ended_early == TIME_LIMIT
 
     @property
     def failed(self) -> bool:
@@ -60,12 +67,13 @@ def _terminate(proc: subprocess.Popen) -> None:
 
 def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: str = "",
              context_limit: int = 0, verbose: bool = False, label: str = "working",
-             should_end=None, abort=None) -> RunResult:
+             should_end=None, abort=None, deadline: float | None = None) -> RunResult:
     """Run kilo with --format json, tee raw events to `log_path`, render a live view.
 
     `should_end(event)` may return a reason to end the session early (the
     process is terminated and the run is not counted as failed). `abort(session_id)`
     is called first when the session runs inside a daemon, so it stops there too.
+    `deadline` (a time.monotonic() value) ends the session the same way.
     """
     log_path.parent.mkdir(parents=True, exist_ok=True)
     err_path = log_path.with_suffix(".stderr.log")
@@ -106,6 +114,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                             ui.say("    " + ui.faint(line.rstrip()))
                         continue
                     stats.add(ev)
+                    if ev.get("type") == "step_finish" and not stats.first_step_s:
+                        stats.first_step_s = time.monotonic() - start
                     for out in events.render(ev, root, verbose):
                         ui.say(out)
                     if should_end and not ended:
@@ -115,6 +125,12 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                             if abort and stats.session_id:
                                 abort(stats.session_id)
                             _terminate(proc)
+                if deadline is not None and not ended and time.monotonic() >= deadline:
+                    ended = TIME_LIMIT
+                    ui.say(f"    {ui.warn_text('↳')} {ui.muted('ending the session: ' + ended)}")
+                    if abort and stats.session_id:
+                        abort(stats.session_id)
+                    _terminate(proc)
                 spinner.update(detail=events.live_detail(stats, context_limit))
                 if not spinner.live and time.monotonic() - last_beat >= HEARTBEAT_SECS:
                     last_beat = time.monotonic()
@@ -141,6 +157,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                     pass
         rc = proc.wait()
         t.join(timeout=2)
+        if proc.stdout and not t.is_alive():
+            proc.stdout.close()
     try:
         tail = [l for l in err_path.read_text(errors="replace").splitlines() if l.strip()][-3:]
     except OSError:
@@ -181,6 +199,68 @@ def ensure_server(settings: Settings, profile: Profile, load: bool = True) -> No
         sp.update(text=f"{profile.model_id} loaded", detail="")
 
 
+@dataclass
+class Target:
+    """What a run talks to: a local bonsai profile, or any other model configured in Kilo."""
+    kilo_model: str
+    name: str                     # recorded in logs: profile name or provider/model
+    label: str                    # shown in the banner
+    context: int = 0              # 0 = unknown (other models)
+    profile: Profile | None = None
+
+    @classmethod
+    def local(cls, p: Profile) -> "Target":
+        return cls(p.kilo_model, p.name, f"{p.model_id} ({p.label})", p.context, p)
+
+    @classmethod
+    def other(cls, model: str) -> "Target":
+        return cls(model, model, f"{model} (via Kilo; not a local model)")
+
+
+def resolve_target(settings: Settings, k: Path, profile: str = "", model: str = "",
+                   default_profile: str = "", announce: bool = True) -> Target:
+    """--model wins (validated against `kilo models`), else a local profile."""
+    if model and profile:
+        ui.fail("use either --profile (local model) or --model (any Kilo model), not both")
+        raise SystemExit(2)
+    if not model:
+        return Target.local(settings.profile(profile or default_profile or settings.task_profile))
+    if settings.profile_for_model(model):
+        return Target.local(settings.profile_for_model(model))
+    known = kilo.list_models(k)
+    if known and model not in known:
+        ui.fail(f"Kilo has no model '{model}'")
+        close = [m for m in sorted(known) if model.split("/")[-1] in m][:5]
+        if close:
+            ui.hint("did you mean: " + ", ".join(close))
+        ui.hint("list them with: kilo models")
+        raise SystemExit(1)
+    if announce:
+        ui.info(f"using {model}: prompts, code and command output go to that model's provider, "
+                "and the run may cost money")
+    return Target.other(model)
+
+
+def ensure_target(settings: Settings, target: Target) -> None:
+    if target.profile is not None:
+        sync_kilo_profiles(settings)
+        ensure_server(settings, target.profile)
+
+
+def sync_kilo_profiles(settings: Settings) -> None:
+    """Profiles added or changed in config.json reach Kilo without rerunning setup."""
+    try:
+        _, changed = kilo.write_provider(settings)
+    except kilo.KiloError as exc:
+        ui.warn(str(exc))
+        return
+    if changed:
+        ui.ok("updated Kilo's bonsai models from your profiles")
+        k = cfg.find_kilo()
+        if k and kilo.restart_daemon_if_running(k):
+            ui.ok("restarted the Kilo daemon so it sees them")
+
+
 def require_kilo_setup() -> Path:
     try:
         k = kilo.require_kilo()
@@ -194,7 +274,7 @@ def require_kilo_setup() -> Path:
     return k
 
 
-def require_sandbox(k: Path, project: Path, unsafe: bool = False) -> bool:
+def require_sandbox(k: Path, project: Path, unsafe: bool = False, quiet: bool = False) -> bool:
     """Auto-approved runs need Kilo's sandbox (no writes outside the project, no network).
 
     Returns True if it is safe to continue. With `unsafe`, problems are only warned about.
@@ -208,6 +288,8 @@ def require_sandbox(k: Path, project: Path, unsafe: bool = False) -> bool:
     elif sb.get("network", "deny") != "deny":
         problems.append("Kilo's sandbox allows network access (sandbox.network is not \"deny\")")
     if not problems:
+        if quiet:
+            return True
         extra = sb.get("writable_paths") or []
         ui.ok("Kilo sandbox on: no network, writes only inside the project"
               + (f" and {', '.join(map(str, extra))}" if extra else ""))
@@ -246,10 +328,10 @@ def active_file() -> Path:
     return cfg.state_dir() / "active-task.json"
 
 
-def register_active(plan: Plan) -> None:
+def register_active(plan: Plan, local: bool = True) -> None:
     path = active_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"project": str(plan.project), "pid": os.getpid(),
+    path.write_text(json.dumps({"project": str(plan.project), "pid": os.getpid(), "local": local,
                                 "started": time.strftime("%Y-%m-%dT%H:%M:%S")}) + "\n")
 
 
@@ -261,13 +343,16 @@ def unregister_active() -> None:
         pass
 
 
-def active_project() -> Path | None:
-    """Project of the task run in progress anywhere on this machine, if any."""
+def active_project(local_only: bool = False) -> Path | None:
+    """Project of the task run in progress anywhere on this machine, if any
+    (with local_only: only one that uses the local model server)."""
     try:
         info = json.loads(active_file().read_text())
         project = Path(info["project"])
         pid = int(info["pid"])
     except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if local_only and info.get("local") is False:
         return None
     return project if Plan(project).lock_owner() == pid else None
 
@@ -291,17 +376,19 @@ class TaskOptions:
     goal: str = ""
     restart: bool = False
     profile: str = ""
+    model: str = ""         # any Kilo model instead of a local profile
     variant: str = "high"
     max_iter: int = 30
-    max_minutes: int = 480
+    max_minutes: float = cfg.TASK_MAX_MINUTES
     commit: bool = False
     verbose: bool = False
     keep_failed: bool = False
     use_daemon: bool = True
     unsafe_no_sandbox: bool = False
+    quiet_preflight: bool = False   # the caller (bonsai eval) already showed these checks
 
 
-def session_message(task: Task) -> str:
+def session_message(task: Task, context_full: bool = False) -> str:
     if task.id == "T0":
         return ("Continue the plan in .bonsai/. This session's task: T0 — break the goal into small "
                 "tasks (typically 8-20, each one function, one test group or one fix, with its own "
@@ -311,7 +398,11 @@ def session_message(task: Task) -> str:
     return (f"Continue the plan in .bonsai/. This session's task: {task.id} — {task.title}. "
             "Read state.json, PLAN.md and the last 20 lines of JOURNAL.jsonl, then do only "
             f"{task.id}. Checkpoint with `bonsai checkpoint` as you go; mark it done only after its "
-            "verify command passes, then stop.")
+            "verify command passes, then stop."
+            + (f" The previous session on {task.id} filled its context and was ended. Its file edits "
+               "are kept: continue from the newest checkpoint, look at the current code with grep and "
+               "small reads (or `git diff`), checkpoint after every step, and split the task if it "
+               "still does not fit." if context_full else ""))
 
 
 class OneTaskGuard:
@@ -357,6 +448,52 @@ class OneTaskGuard:
         return ""
 
 
+class ContextGuard:
+    """Ends a session when its context is nearly full, instead of letting Kilo compact it.
+
+    A compaction summary written by the local model is lossy and slow; the
+    checkpoint in .bonsai/ is exact. So `bonsai task` never compacts: the
+    session ends a little before Kilo's own threshold (context minus the output
+    reserve), and the next session resumes the task from its newest checkpoint.
+    A compaction that happens anyway (unknown window, one huge tool result) ends
+    the session too.
+    """
+
+    def __init__(self, limit: int = 0):
+        self.limit = limit      # tokens; 0 = window unknown, only compactions end the session
+        self.fired = False
+
+    @classmethod
+    def for_profile(cls, profile: Profile | None) -> "ContextGuard":
+        if profile is None:
+            return cls(0)
+        return cls(profile.context - profile.output - CONTEXT_MARGIN)
+
+    def __call__(self, ev: dict) -> str:
+        reason = ""
+        if ev.get("type") == "step_finish" and self.limit:
+            total = int(((ev.get("part") or {}).get("tokens") or {}).get("total") or 0)
+            if total >= self.limit:
+                reason = f"the context is nearly full ({ui.tokens(total)})"
+        elif ev.get("type") == "text" and events.is_compaction(ev):
+            reason = "Kilo compacted the context"
+        if reason:
+            self.fired = True
+            return reason + "; the next session resumes from the checkpoint"
+        return ""
+
+
+def first_of(*guards):
+    """Combine `should_end` callbacks: the first one that answers wins."""
+    def check(ev: dict) -> str:
+        for g in guards:
+            why = g(ev)
+            if why:
+                return why
+        return ""
+    return check
+
+
 def next_iteration_number(plan: Plan) -> int:
     nums = []
     for p in plan.logs.glob("iter-*.jsonl"):
@@ -367,7 +504,7 @@ def next_iteration_number(plan: Plan) -> int:
     return max(nums, default=0) + 1
 
 
-def preflight_notes(task: Task, plan: Plan, profile: Profile) -> list[str]:
+def preflight_notes(task: Task, plan: Plan, target: Target) -> list[str]:
     notes = []
     if task.id == "T0":
         return notes
@@ -384,7 +521,9 @@ def preflight_notes(task: Task, plan: Plan, profile: Profile) -> list[str]:
             pass
     if size:
         tok = size // 3
-        pct = tok * 100 // max(1, profile.conversation_budget)
+        if target.profile is None:
+            return notes  # window unknown for other models
+        pct = tok * 100 // max(1, target.profile.conversation_budget)
         if pct >= MAX_PCT:
             notes.append(f"{task.id}'s read_files are ≈{ui.tokens(tok)} tokens ({pct}% of the window); "
                          "only line ranges should be read")
@@ -407,6 +546,33 @@ def plan_quality_notes(state: dict) -> list[str]:
     return notes
 
 
+def session_summary(seconds: float, tools: int, peak_context: int, window: int, tok_per_s: float,
+                    compactions: int, context_full: bool) -> str:
+    bits = [ui.duration(seconds), f"{tools} tool" + ("" if tools == 1 else "s")]
+    if peak_context:
+        bits.append(f"peak ctx {ui.tokens(peak_context)}" + (f"/{ui.ctx(window)}" if window else ""))
+    if tok_per_s:
+        bits.append(f"{tok_per_s:.1f} t/s")
+    if compactions:
+        bits.append(ui.warn_text(f"compacted ×{compactions}"))
+    if context_full:
+        bits.append(ui.warn_text("context full"))
+    return ui.muted(f" {ui.DOT} ").join(bits)
+
+
+def outcome_line(task_id: str, status: str, summary: str, next_id: str | None, done: int, total: int) -> str:
+    if status == "split":
+        outcome = ui.leaf(f"{task_id} split")
+    elif status == "done":
+        outcome = ui.leaf(f"{ui.OK} {task_id} done")
+    elif status == "blocked":
+        outcome = ui.warn_text(f"{ui.WARN} {task_id} blocked")
+    else:
+        outcome = ui.style(f"… {task_id} continues", "trunk")
+    following = f"next {next_id}" if next_id else "no tasks left"
+    return f"  {outcome}  {summary}  {ui.muted(f'· {following} · {done}/{total} done')}"
+
+
 def task_header(task: Task, n: int) -> str:
     meta = []
     if task.effort:
@@ -417,7 +583,7 @@ def task_header(task: Task, n: int) -> str:
     return ui.rule(left, ui.muted(f' {ui.DOT} '.join(meta)) if meta else "")
 
 
-def print_banner(plan: Plan, state: dict, profile: Profile, daemon: kilo.Daemon | None, opts: TaskOptions) -> None:
+def print_banner(plan: Plan, state: dict, target: Target, daemon: kilo.Daemon | None, opts: TaskOptions) -> None:
     done, total = Plan.counts(state)
     goal = ui.shorten(state.get("goal", ""), ui.width() - ui.TREE_WIDTH - 16)
     status = ui.muted(f"· status {state.get('status')}")
@@ -425,8 +591,10 @@ def print_banner(plan: Plan, state: dict, profile: Profile, daemon: kilo.Daemon 
         f"{ui.style('bonsai task', 'leaf', 'bold')}  {ui.muted(ui.home_path(plan.project))}",
         "",
         f"{ui.muted('goal    ')}{goal}",
-        f"{ui.muted('model   ')}{profile.model_id} {ui.muted('(' + profile.label + ')')}",
+        f"{ui.muted('model   ')}{target.label}",
         f"{ui.muted('plan    ')}{ui.num(done)}/{ui.num(total)} tasks done {status}",
+        f"{ui.muted('limit   ')}{ui.time_limit(opts.max_minutes)}"
+        + ui.muted(f"   (--max-minutes; {opts.max_iter} sessions max)"),
         f"{ui.muted('logs    ')}{ui.home_path(plan.logs)}",
         f"{ui.muted('watch   ')}bonsai watch" + (" [--tui]" if daemon else "")
         + ui.muted("   (from any other terminal)"),
@@ -503,16 +671,28 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
         return 1
 
     k = require_kilo_setup()
+    target = resolve_target(settings, k, opts.profile, opts.model, announce=not opts.quiet_preflight)
+    profile = target.profile
+
+    # Runs on other models don't touch the local server, so they can run alongside.
+    other = active_project(local_only=True) if profile is not None else None
+    if other and other != plan.project:
+        ui.warn(f"another task is already running in {ui.home_path(other)}")
+        ui.hint("Both would share the one model server: with the same profile each run gets slower;")
+        ui.hint("with different profiles the server swaps models on every request. Plans in other")
+        ui.hint("folders stay paused and resume with `bonsai task` there once this one is done.")
+        if not ui.confirm("Start this one anyway?", default=False):
+            return 1
+
     check_dir = plan.project if plan.project.exists() else Path.cwd()
-    if not require_sandbox(k, check_dir, opts.unsafe_no_sandbox):
+    if not require_sandbox(k, check_dir, opts.unsafe_no_sandbox, quiet=opts.quiet_preflight):
         return 1
-    profile = settings.profile(opts.profile or settings.task_profile)
-    if profile.context < 90_000:
-        ui.warn(f"{profile.name} has a {profile.context // 1024}K window; long tasks work best with "
-                "`long` (96K) or `max` (128K)")
+    if profile is not None and profile.context < 90_000:
+        ui.info(f"{profile.name} has a {profile.context // 1024}K window: sessions that fill it end and "
+                "resume from the checkpoint (`long` and `max` end less often)")
 
     # 2. Server and model.
-    ensure_server(settings, profile)
+    ensure_target(settings, target)
 
     # 3. Plan creation / lock.
     if opts.goal:
@@ -526,7 +706,7 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     except PlanError as exc:
         ui.fail(str(exc))
         return 1
-    register_active(plan)
+    register_active(plan, local=profile is not None)
 
     caffeinate = keep_awake()
     daemon = None
@@ -545,8 +725,8 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
                           "(bonsai watch still works)")
     try:
         state = plan.normalize()
-        print_banner(plan, state, profile, daemon, opts)
-        return _loop(opts, settings, plan, project, profile, k, daemon)
+        print_banner(plan, state, target, daemon, opts)
+        return _loop(opts, settings, plan, project, target, k, daemon)
     finally:
         plan.release_lock()
         unregister_active()
@@ -554,11 +734,12 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
             caffeinate.terminate()
 
 
-def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, profile: Profile,
+def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, target: Target,
           k: Path, daemon: kilo.Daemon | None) -> int:
     started = time.monotonic()
     identity = folder_identity(plan.project)
     iterations = stalls = fails = 0
+    full_task, full_count = "", 0   # the same task filling the context session after session
     exit_code, reason = 1, ""
     env = daemon.env() if daemon else None
 
@@ -589,26 +770,28 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, profi
         n = next_iteration_number(plan)
         ui.say("")
         ui.say(task_header(task, n))
-        for note in preflight_notes(task, plan, profile):
+        for note in preflight_notes(task, plan, target):
             ui.warn(note)
 
-        if not server.is_up(settings):
+        if target.profile is not None and not server.is_up(settings):
             ui.warn("the model server stopped; starting it again")
-            ensure_server(settings, profile)
+            ensure_server(settings, target.profile)
 
         title = f"{project} #{n:02d} {task.id}: {task.title}"[:100]
         argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", cfg.KILO_AGENT,
-                "--model", profile.kilo_model, "--variant", opts.variant, "--dir", str(plan.project),
+                "--model", target.kilo_model, "--variant", opts.variant, "--dir", str(plan.project),
                 "--title", title]
         if daemon:
             argv += ["--attach", daemon.url]
-        argv.append(session_message(task))
+        argv.append(session_message(task, context_full=full_task == task.id))
 
         before = plan.fingerprint()
         log_path = plan.logs / f"iter-{n:02d}.jsonl"
-        result = run_kilo(argv, log_path, env=env, root=str(plan.project), context_limit=profile.context,
+        cguard = ContextGuard.for_profile(target.profile)
+        result = run_kilo(argv, log_path, env=env, root=str(plan.project), context_limit=target.context,
                           verbose=opts.verbose, label=f"{task.id} · {ui.shorten(task.title, 40)}",
-                          should_end=OneTaskGuard(plan, task.id),
+                          should_end=first_of(OneTaskGuard(plan, task.id), cguard),
+                          deadline=started + opts.max_minutes * 60,
                           abort=(lambda sid: kilo.abort_session(daemon, sid, str(plan.project))) if daemon else None)
         iterations += 1
         if folder_moved(plan.project, identity):
@@ -626,28 +809,25 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, profi
         s = result.stats
 
         record_iteration(plan, {
-            "n": n, "task": task.id, "title": task.title, "profile": profile.name,
+            "n": n, "task": task.id, "title": task.title, "profile": target.name,
             "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - result.seconds)),
             "seconds": round(result.seconds, 1), "rc": result.rc, "interrupted": result.interrupted,
-            "ended_early": result.ended_early,
+            "ended_early": result.ended_early, "timed_out": result.timed_out, "context_full": cguard.fired,
             "task_status": after_task.status if after_task else "split",
             "plan_status": after_state.get("status"), "next": nxt.id if nxt else None,
             **s.as_dict(),
         })
 
+        if result.timed_out:
+            exit_code, reason = 2, f"reached --max-minutes {opts.max_minutes:g} during {task.id}"
+            break
         if result.interrupted:
             ui.warn(f"interrupted after {ui.duration(result.seconds)}; the task stays where it was")
             ui.hint("resume with: bonsai task")
             return 130
 
-        bits = [ui.duration(result.seconds), f"{s.tools} tool" + ("" if s.tools == 1 else "s")]
-        if s.peak_context:
-            bits.append(f"peak ctx {ui.tokens(s.peak_context)}/{ui.ctx(profile.context)}")
-        if s.tok_per_s:
-            bits.append(f"{s.tok_per_s:.1f} t/s")
-        if s.compactions:
-            bits.append(ui.warn_text(f"compacted ×{s.compactions}"))
-        summary = ui.muted(f" {ui.DOT} ").join(bits)
+        summary = session_summary(result.seconds, s.tools, s.peak_context, target.context, s.tok_per_s,
+                                  s.compactions, cguard.fired)
 
         if result.failed:
             fails += 1
@@ -664,17 +844,9 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, profi
         fails = 0
 
         done_now = after_task is not None and after_task.status == "done"
-        if after_task is None:
-            outcome = ui.leaf(f"{task.id} split")
-        elif done_now:
-            outcome = ui.leaf(f"{ui.OK} {task.id} done")
-        elif after_task.status == "blocked":
-            outcome = ui.warn_text(f"{ui.WARN} {task.id} blocked")
-        else:
-            outcome = ui.style(f"… {task.id} continues", "trunk")
-        following = f"next {nxt.id}" if nxt else "no tasks left"
         d, t = Plan.counts(after_state)
-        ui.say(f"  {outcome}  {summary}  {ui.muted(f'· {following} · {d}/{t} done')}")
+        ui.say(outcome_line(task.id, after_task.status if after_task else "split", summary,
+                            nxt.id if nxt else None, d, t))
 
         if task.id == "T0" and done_now:
             for note in plan_quality_notes(after_state):
@@ -686,6 +858,16 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, profi
                 ui.hint("committed")
             elif res:
                 ui.warn(f"--commit: {res}")
+
+        if cguard.fired and not done_now and after_task is not None:
+            full_count = full_count + 1 if full_task == task.id else 1
+            full_task = task.id
+            if full_count >= CONTEXT_FULL_STOP:
+                exit_code, reason = 1, (f"{task.id} filled the context {full_count} sessions in a row: split it "
+                                        "in .bonsai/state.json or use a profile with a larger window")
+                break
+        else:
+            full_task, full_count = "", 0
 
         if plan.fingerprint() == before:
             stalls += 1
@@ -709,12 +891,22 @@ def _final(plan: Plan, started: float, iterations: int, code: int, reason: str) 
     ui.say("")
     color = "leaf" if code == 0 else ("warn" if code == 2 else "error")
     ui.say(ui.rule(ui.style(reason, color, "bold")))
-    ui.kv([
+    all_seconds, all_sessions = 0.0, 0
+    try:
+        for line in (plan.logs / "iterations.jsonl").read_text().splitlines():
+            all_seconds += float(json.loads(line).get("seconds") or 0)
+            all_sessions += 1
+    except (OSError, ValueError):
+        pass
+    rows = [
         ("plan", f"{ui.num(done)}/{ui.num(total)} tasks done · status {state.get('status', '?')}"),
         ("this run", f"{iterations} session{'s' if iterations != 1 else ''} in "
                      f"{ui.duration(time.monotonic() - started)}"),
-        ("logs", ui.home_path(plan.logs)),
-    ])
+    ]
+    if all_sessions > iterations:
+        rows.append(("all runs", f"{all_sessions} sessions, {ui.duration(all_seconds)} of agent time"))
+    rows.append(("logs", ui.home_path(plan.logs)))
+    ui.kv(rows)
     if code != 0:
         ui.hint("continue with: bonsai task")
     ui.say("")

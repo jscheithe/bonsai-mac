@@ -25,6 +25,9 @@ if log:
 if args[:1] == ["--version"]:
     print("7.8.40")
     sys.exit(0)
+if args[:1] == ["models"]:
+    print("bonsai/bonsai-lite\nbonsai/bonsai-long\ncloud/big-model\nanthropic/claude-sonnet-4-5")
+    sys.exit(0)
 if args[:2] == ["debug", "config"]:
     # $FAKE_KILO_SANDBOX: JSON for the resolved `sandbox` block (default: on)
     print(json.dumps({"sandbox": json.loads(os.environ.get("FAKE_KILO_SANDBOX", '{"enabled": true}')),
@@ -50,4 +53,7 @@ sid = f"ses_test{n}"
 for ev in step.get("events", []):
     ev.setdefault("sessionID", sid)
     print(json.dumps(ev), flush=True)
+if step.get("sleep"):
+    import time
+    time.sleep(step["sleep"])  # a long-running session (killed by the caller's time limit)
 sys.exit(step.get("exit", 0))

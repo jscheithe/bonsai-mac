@@ -33,6 +33,9 @@ COMMANDS = [
         ("bench [profile…]", "speed and memory of each profile on this Mac"),
         ("eval list|new|check|run|…", "repeatable agent runs (see evals/)"),
     ]),
+    ("Maintenance", [
+        ("uninstall", "remove what setup installed (asks first)"),
+    ]),
 ]
 
 
@@ -60,6 +63,11 @@ def print_help() -> None:
 def cmd_setup(a, s: Settings) -> int:
     from .install import setup
     return setup(assume_yes=a.yes, model_dir=a.model_dir or "", skip_model=a.skip_model)
+
+
+def cmd_uninstall(a, s: Settings) -> int:
+    from .install import uninstall
+    return uninstall(assume_yes=a.yes, keep_model=a.keep_model)
 
 
 def cmd_start(a, s: Settings) -> int:
@@ -210,7 +218,8 @@ def cmd_task(a, s: Settings) -> int:
     from .task import TaskOptions, run_task
     opts = TaskOptions(
         directory=Path(a.dir).expanduser(), goal=" ".join(a.goal).strip(), restart=a.restart,
-        profile=a.profile or "", variant=a.variant, max_iter=a.max_iter, max_minutes=a.max_minutes,
+        profile=a.profile or "", model=a.model or "", variant=a.variant, max_iter=a.max_iter,
+        max_minutes=a.max_minutes,
         commit=a.commit, verbose=a.verbose, keep_failed=a.keep_failed, use_daemon=not a.no_daemon,
         unsafe_no_sandbox=a.unsafe_no_sandbox,
     )
@@ -286,7 +295,12 @@ def cmd_eval(a, s: Settings) -> int:
             return evals.check_task(root, a.task, a.against or "")
         if a.eval_cmd == "run":
             return evals.run(root, a.task, s, mode=a.mode, profile_name=a.profile or "", variant=a.variant,
-                             dry_run=a.dry_run)
+                             dry_run=a.dry_run, model=a.model or "", max_minutes=a.max_minutes or 0)
+        if a.eval_cmd == "suite":
+            from . import suites
+            if not a.name:
+                return suites.list_all(root, s)
+            return suites.run(root, a.name, s, list_only=a.list)
         if a.eval_cmd == "report":
             return evals.report_cmd(root, a.run)
         if a.eval_cmd == "analyze":
@@ -328,6 +342,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--model-dir", help="where to download the model (default ~/.local/share/bonsai/models)")
     sp.add_argument("--skip-model", action="store_true", help="do not download the model")
 
+    sp = add("uninstall", cmd_uninstall, "Remove bonsai's server, config, Kilo integration and (if you agree) the model.")
+    sp.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")
+    sp.add_argument("--keep-model", action="store_true", help="keep the downloaded model")
+
     sp = add("start", cmd_start, "Start the model server. Profiles load on first use; name one to load it now.")
     sp.add_argument("profile", nargs="?", help="profile to load right away (see `bonsai profiles`)")
     sp.add_argument("--only", metavar="PROFILE",
@@ -353,10 +371,13 @@ def build_parser() -> argparse.ArgumentParser:
              formatter_class=argparse.RawDescriptionHelpFormatter)
     sp.add_argument("goal", nargs="*", help="what to build and how to verify it (omit to resume)")
     sp.add_argument("--restart", action="store_true", help="archive the existing plan and start a new one")
-    sp.add_argument("-p", "--profile", help="profile (default `long`, 96K)")
+    sp.add_argument("-p", "--profile", help="local profile (default `long`, 96K)")
+    sp.add_argument("-m", "--model", help="any Kilo model instead of a local profile (see `kilo models`)")
     sp.add_argument("-d", "--dir", default=".", help="project directory (default: current)")
     sp.add_argument("--max-iter", type=int, default=30, help="stop after N sessions (default 30)")
-    sp.add_argument("--max-minutes", type=int, default=480, help="stop after N minutes (default 480)")
+    sp.add_argument("--max-minutes", type=float, default=cfg.TASK_MAX_MINUTES,
+                    help="time limit for this call (a resumed run gets a new one); a session still "
+                         f"running then is stopped (default {cfg.TASK_MAX_MINUTES:g} = 12 h)")
     sp.add_argument("--commit", action="store_true", help="git commit after every session")
     sp.add_argument("--variant", default="high", help="reasoning effort: low, medium, high (default)")
     sp.add_argument("-v", "--verbose", action="store_true", help="show all assistant text and raw output")
@@ -412,9 +433,20 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("task")
     e.add_argument("--mode", choices=("multi", "single"), default="multi",
                    help="multi: bonsai task loop (default); single: one Kilo session")
-    e.add_argument("-p", "--profile", help="profile (default from task.json, else `long`)")
-    e.add_argument("--variant", default="high")
+    e.add_argument("-p", "--profile", help="local profile (default from task.json, else `long`)")
+    e.add_argument("-m", "--model", help="any Kilo model instead, e.g. anthropic/claude-sonnet-4-5 (see `kilo models`)")
+    e.add_argument("--variant", default="high", help="reasoning effort variant (default high)")
+    e.add_argument("--max-minutes", type=float,
+                   help="time limit for the whole run, both modes "
+                        f"(default from task.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
     e.add_argument("--dry-run", action="store_true")
+    e.add_argument("--unsafe-no-sandbox", action="store_true",
+                   help="run without Kilo's sandbox and without the check sandbox (VM only)")
+    e = esub.add_parser("suite", help="work through a list of runs in evals/suites/ (resumable)",
+                        description="Run every entry of evals/suites/<name>.txt that has no finished run yet, "
+                                    "one after another. Ctrl-C stops; the same command continues.")
+    e.add_argument("name", nargs="?", help="suite name (omit to list the suites)")
+    e.add_argument("--list", action="store_true", help="show the entries and their runs; start nothing")
     e.add_argument("--unsafe-no-sandbox", action="store_true",
                    help="run without Kilo's sandbox and without the check sandbox (VM only)")
     e = esub.add_parser("report", help="rerun the checks and rewrite report.md")

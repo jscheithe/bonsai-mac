@@ -30,6 +30,15 @@ class EventTests(unittest.TestCase):
         self.assertTrue(any("context compacted" in l for l in lines))
         self.assertFalse(any("Continue if you have next steps" in l for l in lines))
 
+    def test_first_compaction_is_recorded(self):
+        _, st = events.read_log(FIXTURES / "kilo-compaction.jsonl")
+        fc = st.first_compaction
+        # Kilo writes the summary in a step of its own, then emits the compaction event.
+        self.assertEqual((fc["step"], fc["tools"]), (4, 3))
+        self.assertEqual(fc["context"], 16142)
+        self.assertIsNotNone(fc["minutes"])
+        self.assertEqual(st.as_dict()["first_compaction"], fc)
+
     def test_error_event(self):
         evs, st = events.read_log(FIXTURES / "kilo-error.jsonl")
         self.assertEqual(st.errors, ["upstream command exited prematurely"])

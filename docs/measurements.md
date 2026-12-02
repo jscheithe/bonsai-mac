@@ -125,7 +125,9 @@ The fixes, all built into `bonsai task`:
 - fresh sessions per task, so a session rarely gets near the limit;
 - the agent reads line ranges (≤250 lines), never whole files;
 - small tasks (target ≤10% of the window, ceiling 20%), checked before each session;
-- after a compaction, the agent trusts `.bonsai/` over the summary.
+- no compaction at all: a session whose context is nearly full (2K tokens
+  before Kilo's threshold) is ended, and the next one resumes from the newest
+  checkpoint.
 
 ## Cold prefill
 

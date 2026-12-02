@@ -194,6 +194,16 @@ def duration(seconds: float) -> str:
     return f"{s}s"
 
 
+def time_limit(minutes: float, now=None) -> str:
+    """'12 h, until 19:31' (or 'until Thu 07:31' when that is another day)."""
+    from datetime import datetime, timedelta
+    now = now or datetime.now()
+    end = now + timedelta(minutes=minutes)
+    span = f"{minutes / 60:g} h" if minutes >= 60 and minutes % 60 == 0 else duration(minutes * 60)
+    when = f"{end:%H:%M}" if end.date() == now.date() else f"{end:%a %H:%M}"
+    return f"{span}, until {when}"
+
+
 def tokens(n) -> str:
     n = int(n or 0)
     if n >= 1000:
@@ -209,6 +219,15 @@ def ctx(n) -> str:
 
 def gib(n_bytes: float) -> str:
     return f"{n_bytes / 2**30:.1f} GB"
+
+
+def size(n_bytes: float) -> str:
+    """Human-readable size: 812 KB, 34 MB, 7.1 GB."""
+    if n_bytes >= 2**30:
+        return f"{n_bytes / 2**30:.1f} GB"
+    if n_bytes >= 2**20:
+        return f"{n_bytes / 2**20:.0f} MB"
+    return f"{max(1, round(n_bytes / 2**10))} KB"
 
 
 def shorten(text: str, limit: int) -> str:

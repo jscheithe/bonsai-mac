@@ -1,0 +1,293 @@
+diff --git a/parson.c b/parson.c
+index d0bbee0..b04f1eb 100644
+--- a/parson.c
++++ b/parson.c
+@@ -2492,3 +2492,270 @@ void json_set_float_serialization_format(const char *format) {
+ void json_set_number_serialization_function(JSON_Number_Serialization_Function func) {
+     parson_number_serialization_function = func;
+ }
++
++/* JSON Pointer (RFC 6901) */
++static char * pointer_decode_token(const char *start, size_t len) {
++    char *out = (char*)parson_malloc(len + 1);
++    size_t i = 0, o = 0;
++    if (out == NULL) {
++        return NULL;
++    }
++    for (i = 0; i < len; i++) {
++        if (start[i] == '~') {
++            if (i + 1 < len && start[i + 1] == '0') {
++                out[o++] = '~';
++            } else if (i + 1 < len && start[i + 1] == '1') {
++                out[o++] = '/';
++            } else {
++                parson_free(out);
++                return NULL;
++            }
++            i++;
++        } else {
++            out[o++] = start[i];
++        }
++    }
++    out[o] = '\0';
++    return out;
++}
++
++static int pointer_parse_index(const char *token, size_t *out) {
++    size_t value = 0;
++    const char *p = token;
++    if (*p == '\0' || (p[0] == '0' && p[1] != '\0')) {
++        return 0;
++    }
++    for (; *p != '\0'; p++) {
++        if (*p < '0' || *p > '9' || value > (((size_t)-1) - 9) / 10) {
++            return 0;
++        }
++        value = value * 10 + (size_t)(*p - '0');
++    }
++    *out = value;
++    return 1;
++}
++
++static JSON_Value * pointer_child(JSON_Value *value, const char *token) {
++    size_t ix = 0;
++    if (json_value_get_type(value) == JSONObject) {
++        return json_object_get_value(json_value_get_object(value), token);
++    }
++    if (json_value_get_type(value) == JSONArray && pointer_parse_index(token, &ix)) {
++        return json_array_get_value(json_value_get_array(value), ix);
++    }
++    return NULL;
++}
++
++JSON_Value * json_value_get_pointer(const JSON_Value *root, const char *pointer) {
++    JSON_Value *current = (JSON_Value*)root;
++    const char *p = pointer, *end = NULL;
++    char *token = NULL;
++    if (root == NULL || pointer == NULL) {
++        return NULL;
++    }
++    if (*p != '\0' && *p != '/') {
++        return NULL;
++    }
++    while (*p == '/') {
++        p++;
++        end = strchr(p, '/');
++        if (end == NULL) {
++            end = p + strlen(p);
++        }
++        token = pointer_decode_token(p, (size_t)(end - p));
++        if (token == NULL) {
++            return NULL;
++        }
++        current = pointer_child(current, token);
++        parson_free(token);
++        if (current == NULL) {
++            return NULL;
++        }
++        p = end;
++    }
++    return current;
++}
++
++/* JSON Patch (RFC 6902) */
++static JSON_Value * patch_parent(JSON_Value *doc, const char *path, char **last) {
++    const char *slash = NULL;
++    char *parent_pointer = NULL;
++    JSON_Value *parent = NULL;
++    size_t len = 0;
++    *last = NULL;
++    if (path[0] != '/') {
++        return NULL;
++    }
++    slash = strrchr(path, '/');
++    len = (size_t)(slash - path);
++    parent_pointer = (char*)parson_malloc(len + 1);
++    if (parent_pointer == NULL) {
++        return NULL;
++    }
++    memcpy(parent_pointer, path, len);
++    parent_pointer[len] = '\0';
++    parent = json_value_get_pointer(doc, parent_pointer);
++    parson_free(parent_pointer);
++    if (parent == NULL) {
++        return NULL;
++    }
++    *last = pointer_decode_token(slash + 1, strlen(slash + 1));
++    return *last == NULL ? NULL : parent;
++}
++
++/* Takes ownership of value on success. */
++static int patch_add(JSON_Value **doc, const char *path, JSON_Value *value) {
++    JSON_Value *parent = NULL;
++    JSON_Array *array = NULL;
++    char *last = NULL;
++    size_t ix = 0, count = 0;
++    int ok = 0;
++    if (path[0] == '\0') {
++        json_value_free(*doc);
++        *doc = value;
++        return 1;
++    }
++    parent = patch_parent(*doc, path, &last);
++    if (parent == NULL) {
++        parson_free(last);
++        return 0;
++    }
++    if (json_value_get_type(parent) == JSONObject) {
++        ok = json_object_set_value(json_value_get_object(parent), last, value) == JSONSuccess;
++    } else if (json_value_get_type(parent) == JSONArray) {
++        array = json_value_get_array(parent);
++        count = json_array_get_count(array);
++        if (strcmp(last, "-") == 0) {
++            ix = count;
++        } else if (!pointer_parse_index(last, &ix) || ix > count) {
++            parson_free(last);
++            return 0;
++        }
++        if (json_array_append_value(array, value) == JSONSuccess) {
++            if (ix < count) {
++                memmove(array->items + ix + 1, array->items + ix, (count - ix) * sizeof(JSON_Value*));
++                array->items[ix] = value;
++            }
++            ok = 1;
++        }
++    }
++    parson_free(last);
++    return ok;
++}
++
++static int patch_remove(JSON_Value *doc, const char *path) {
++    JSON_Value *parent = NULL;
++    JSON_Object *object = NULL;
++    char *last = NULL;
++    size_t ix = 0;
++    int ok = 0;
++    if (path[0] == '\0') {
++        return 0;
++    }
++    parent = patch_parent(doc, path, &last);
++    if (parent != NULL && json_value_get_type(parent) == JSONObject) {
++        object = json_value_get_object(parent);
++        ok = json_object_get_value(object, last) != NULL && json_object_remove(object, last) == JSONSuccess;
++    } else if (parent != NULL && json_value_get_type(parent) == JSONArray) {
++        ok = pointer_parse_index(last, &ix) && json_array_remove(json_value_get_array(parent), ix) == JSONSuccess;
++    }
++    parson_free(last);
++    return ok;
++}
++
++static int patch_add_copy(JSON_Value **doc, const char *path, const JSON_Value *value) {
++    JSON_Value *copy = json_value_deep_copy(value);
++    if (copy == NULL) {
++        return 0;
++    }
++    if (!patch_add(doc, path, copy)) {
++        json_value_free(copy);
++        return 0;
++    }
++    return 1;
++}
++
++static int patch_apply_one(JSON_Value **doc, const JSON_Object *op) {
++    const char *name = NULL, *path = NULL, *from = NULL;
++    JSON_Value *value = NULL, *source = NULL, *copy = NULL;
++    size_t from_len = 0;
++    int ok = 0;
++    if (op == NULL) {
++        return 0;
++    }
++    name = json_object_get_string(op, "op");
++    path = json_object_get_string(op, "path");
++    if (name == NULL || path == NULL || (path[0] != '\0' && path[0] != '/')) {
++        return 0;
++    }
++    value = json_object_get_value(op, "value");
++    from = json_object_get_string(op, "from");
++    if (strcmp(name, "add") == 0) {
++        return value != NULL && patch_add_copy(doc, path, value);
++    }
++    if (strcmp(name, "remove") == 0) {
++        return patch_remove(*doc, path);
++    }
++    if (strcmp(name, "replace") == 0) {
++        if (value == NULL || json_value_get_pointer(*doc, path) == NULL) {
++            return 0;
++        }
++        if (path[0] != '\0' && !patch_remove(*doc, path)) {
++            return 0;
++        }
++        return patch_add_copy(doc, path, value);
++    }
++    if (strcmp(name, "move") == 0) {
++        if (from == NULL || (source = json_value_get_pointer(*doc, from)) == NULL) {
++            return 0;
++        }
++        if (strcmp(from, path) == 0) {
++            return 1;
++        }
++        from_len = strlen(from);
++        if (strncmp(path, from, from_len) == 0 && path[from_len] == '/') {
++            return 0;
++        }
++        copy = json_value_deep_copy(source);
++        if (copy == NULL) {
++            return 0;
++        }
++        ok = patch_remove(*doc, from) && patch_add(doc, path, copy);
++        if (!ok) {
++            json_value_free(copy);
++        }
++        return ok;
++    }
++    if (strcmp(name, "copy") == 0) {
++        if (from == NULL || (source = json_value_get_pointer(*doc, from)) == NULL) {
++            return 0;
++        }
++        return patch_add_copy(doc, path, source);
++    }
++    if (strcmp(name, "test") == 0) {
++        source = json_value_get_pointer(*doc, path);
++        return value != NULL && source != NULL && json_value_equals(source, value);
++    }
++    return 0;
++}
++
++JSON_Value * json_value_patch(const JSON_Value *document, const JSON_Value *patch) {
++    JSON_Value *doc = NULL;
++    JSON_Array *ops = NULL;
++    size_t i = 0;
++    if (document == NULL || patch == NULL || json_value_get_type(patch) != JSONArray) {
++        return NULL;
++    }
++    doc = json_value_deep_copy(document);
++    if (doc == NULL) {
++        return NULL;
++    }
++    ops = json_value_get_array(patch);
++    for (i = 0; i < json_array_get_count(ops); i++) {
++        if (!patch_apply_one(&doc, json_array_get_object(ops, i))) {
++            json_value_free(doc);
++            return NULL;
++        }
++    }
++    return doc;
++}
+diff --git a/parson.h b/parson.h
+index ee92be0..2e09083 100644
+--- a/parson.h
++++ b/parson.h
+@@ -247,6 +247,13 @@ JSON_Value * json_value_init_number (double number);
+ JSON_Value * json_value_init_boolean(int boolean);
+ JSON_Value * json_value_init_null   (void);
+ JSON_Value * json_value_deep_copy   (const JSON_Value *value);
++
++/* RFC 6901 JSON Pointer lookup. Returns a borrowed value or NULL. */
++JSON_Value * json_value_get_pointer(const JSON_Value *root, const char *pointer);
++
++/* RFC 6902 JSON Patch. Returns a new value (document with patch applied) that the
++   caller owns, or NULL if the patch is invalid or any operation fails. */
++JSON_Value * json_value_patch(const JSON_Value *document, const JSON_Value *patch);
+ void         json_value_free        (JSON_Value *value);
+ 
+ JSON_Value_Type json_value_get_type   (const JSON_Value *value);

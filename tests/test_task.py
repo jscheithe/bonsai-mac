@@ -162,6 +162,52 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(guard(finish), "")          # summary step
         self.assertIn("fresh session", guard(finish))
 
+    def test_context_guard(self):
+        from bonsai import events
+        from bonsai.task import ContextGuard
+        long = self.settings.profile("long")                      # 96K, 8K output reserve
+        guard = ContextGuard.for_profile(long)
+        self.assertEqual(guard.limit, 98304 - 8192 - 2048)
+        finish = lambda total: {"type": "step_finish", "part": {"tokens": {"total": total}}}
+        self.assertEqual(guard(finish(60000)), "")
+        self.assertFalse(guard.fired)
+        self.assertIn("context is nearly full (88.1K)", guard(finish(88064)))
+        self.assertTrue(guard.fired)
+        # other models: window unknown, but a compaction still ends the session
+        other = ContextGuard.for_profile(None)
+        self.assertEqual(other(finish(500000)), "")
+        compaction = {"type": "text", "part": {"synthetic": True, "text": events.COMPACTION_TEXT}}
+        self.assertIn("Kilo compacted", other(compaction))
+
+    def test_full_context_ends_the_session_and_resumes_the_task(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]
+        self.script(
+            step(f"{add} T1", "bonsai checkpoint --task T0 --status done"),
+            step("bonsai checkpoint --task T1 --next 'part 2'", events=full),
+            step("bonsai checkpoint --task T1 --status done"),
+        )
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ending the session: the context is nearly full (90.0K)", out)
+        self.assertIn("context full", out)
+        runs = self.kilo_runs()
+        self.assertNotIn("filled its context", runs[1][-1])
+        self.assertIn("The previous session on T1 filled its context", runs[2][-1])
+        recs = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
+        self.assertEqual([r["context_full"] for r in recs], [False, True, False])
+        self.assertGreater(recs[0]["first_step_s"], 0)
+
+    def test_task_that_never_fits_stops_the_run(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]
+        self.script(step(f"{add} T1", "bonsai checkpoint --task T0 --status done"),
+                    *[step(f"bonsai checkpoint --task T1 --next 'try {i}'", events=full) for i in range(5)])
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(self.kilo_runs()), 4)          # T0 + three full sessions
+        self.assertIn("T1 filled the context 3 sessions in a row", out)
+
     def test_two_failures_stop_and_clean_up_sessions(self):
         err = [{"type": "error", "error": {"name": "APIError", "data": {"message": "Connection refused"}}}]
         self.script(step(exit=1, events=err), step(exit=1, events=err))
@@ -193,6 +239,8 @@ class TaskLoopTests(IsolatedTest):
         rc, out = self.run_task()
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.titles()[-2:], ["proj #03 T2: task T2", "proj #04 T3: task T3"])
+        self.assertIn("all runs", out)            # resumed: the total across calls is shown
+        self.assertIn("4 sessions", out)
 
     def test_project_folder_replaced_mid_run(self):
         # The folder is moved away and a fresh copy put in its place during a session.
@@ -219,6 +267,47 @@ class TaskLoopTests(IsolatedTest):
             self.assertEqual(self.kilo_runs(), [])
             self.assertFalse(Plan(self.project).exists())  # nothing created before the check
 
+    def test_custom_profile_reaches_kilo_without_setup(self):
+        from bonsai.config import Settings as S
+        path = S.path()
+        data = json.loads(path.read_text()) if path.exists() else {}
+        data["profiles"] = {"fast36": {"context": 36864, "kv": "f16", "wired_gb": 12.5}}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data))
+        self.settings = S.load()
+        self.script(step("bonsai checkpoint --task T0 --status done"))
+        rc, out = self.run_task("Build it", profile="fast36")
+        self.assertIn("updated Kilo's bonsai models", out)
+        models = json.loads(kilo.config_file().read_text())["provider"]["bonsai"]["models"]
+        self.assertEqual(models["bonsai-fast36"]["limit"]["context"], 36864)
+        self.assertEqual(self.kilo_runs()[0][self.kilo_runs()[0].index("--model") + 1], "bonsai/bonsai-fast36")
+
+    def test_any_kilo_model_skips_the_local_server(self):
+        self.script(step("bonsai checkpoint --task T0 --status done"))
+        rc, out = self.run_task("Build it", model="cloud/big-model")
+        self.assertEqual(rc, 0, out)
+        run = self.kilo_runs()[0]
+        self.assertEqual(run[run.index("--model") + 1], "cloud/big-model")
+        task.ensure_server.assert_not_called()
+        self.assertIn("go to that model's provider", out)
+        rec = json.loads((self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()[0])
+        self.assertEqual(rec["profile"], "cloud/big-model")
+
+    def test_unknown_or_conflicting_model(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_task("Build it", model="cloud/nope")
+        self.assertEqual(cm.exception.code, 1)
+        with self.assertRaises(SystemExit) as cm:
+            self.run_task("Build it", model="cloud/big-model", profile="lite")
+        self.assertEqual(cm.exception.code, 2)
+        self.assertEqual(self.kilo_runs(), [])
+
+    def test_local_model_id_maps_back_to_its_profile(self):
+        self.script(step("bonsai checkpoint --task T0 --status done"))
+        rc, out = self.run_task("Build it", model="bonsai/bonsai-lite")
+        self.assertEqual(rc, 0, out)
+        task.ensure_server.assert_called()
+
     def test_remote_mode_is_announced(self):
         self.script(step("bonsai checkpoint --task T0 --status done"))
         os.environ["FAKE_KILO_REMOTE"] = "1"
@@ -238,6 +327,19 @@ class TaskLoopTests(IsolatedTest):
             del os.environ["FAKE_KILO_SANDBOX"]
         self.assertEqual(rc, 0, out)
         self.assertIn("running anyway (--unsafe-no-sandbox)", out)
+
+    def test_time_limit_stops_a_running_session(self):
+        import time as _time
+        self.script(dict(step("bonsai checkpoint --task T0 --next 'keep going'"), sleep=60))
+        start = _time.monotonic()
+        rc, out = self.run_task("Build it", max_minutes=0.03)  # 1.8 s
+        self.assertLess(_time.monotonic() - start, 20)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("ending the session: the time limit was reached", out)
+        self.assertIn("reached --max-minutes 0.03 during T0", out)
+        self.assertIn("limit   1s, until", out)  # announced in the banner
+        rec = json.loads((self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()[-1])
+        self.assertTrue(rec["timed_out"])
 
     def test_goal_with_existing_plan_is_refused(self):
         Plan(self.project).create("old goal")
@@ -305,6 +407,26 @@ class ActiveRunTests(IsolatedTest):
             self.assertFalse(task.active_file().exists())
         finally:
             os.chdir(old)
+
+    def test_second_concurrent_run_asks_first(self):
+        other = Plan(self.tmp / "other")
+        other.create("g")
+        other.acquire_lock()                 # held by this (live) process
+        task.register_active(other)
+        try:
+            with mock.patch.object(task, "require_kilo_setup", return_value=Path("/bin/false")):
+                rc, out = self.capture(task.run_task, task.TaskOptions(directory=self.tmp / "p", goal="g"),
+                                       Settings.load())
+            # a run on another model doesn't use the local server: it doesn't count
+            task.register_active(other, local=False)
+            self.assertIsNone(task.active_project(local_only=True))
+            self.assertIsNotNone(task.active_project())
+        finally:
+            other.release_lock()
+            task.unregister_active()
+        self.assertEqual(rc, 1)              # not a TTY: the answer defaults to no
+        self.assertIn("another task is already running", out)
+        self.assertFalse(Plan(self.tmp / "p").exists())
 
     def test_registry_is_cleared_after_a_run(self):
         with mock.patch.object(task, "require_kilo_setup", return_value=Path("/bin/false")), \

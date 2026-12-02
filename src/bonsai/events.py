@@ -66,9 +66,15 @@ class Stats:
     files_edited: set = field(default_factory=set)
     last_text: str = ""
     last_tool: str = ""
+    started_ms: int = 0
+    first_compaction: dict | None = None   # where the session was when context first overflowed
+    first_step_s: float = 0.0  # session start to the first finished step: mostly the cold prefill
 
     def add(self, ev: dict) -> None:
         self.session_id = self.session_id or str(ev.get("sessionID") or "")
+        ts = ev.get("timestamp")
+        if isinstance(ts, (int, float)) and not self.started_ms:
+            self.started_ms = int(ts)
         kind = ev.get("type")
         part = ev.get("part") or {}
         if kind == "step_finish":
@@ -97,6 +103,12 @@ class Stats:
         elif kind == "text":
             if is_compaction(ev):
                 self.compactions += 1
+                if self.first_compaction is None:
+                    self.first_compaction = {
+                        "step": self.steps, "tools": self.tools, "context": self.peak_context,
+                        "minutes": round((ts - self.started_ms) / 60000, 1)
+                        if isinstance(ts, (int, float)) and self.started_ms else None,
+                    }
             elif part.get("text"):
                 self.last_text = str(part["text"]).strip()
         elif kind == "error":
@@ -108,6 +120,7 @@ class Stats:
             "tool_errors": self.tool_errors, "context": self.context, "peak_context": self.peak_context,
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
             "tok_per_s": round(self.tok_per_s, 2), "compactions": self.compactions,
+            "first_compaction": self.first_compaction, "first_step_s": round(self.first_step_s, 1),
             "errors": self.errors, "files_edited": sorted(self.files_edited),
         }
 

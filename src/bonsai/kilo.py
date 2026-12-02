@@ -88,6 +88,33 @@ def write_provider(settings: Settings) -> tuple[Path, bool]:
     return path, changed
 
 
+def remove_integration() -> list[Path]:
+    """Undo write_provider/install_agent_files. Returns what was changed or removed.
+    Leaves everything else in Kilo's config alone, including the sandbox setting."""
+    changed = []
+    path = config_file()
+    if path.exists():
+        try:
+            data = json.loads(path.read_text() or "{}")
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and cfg.KILO_PROVIDER in (data.get("provider") or {}):
+            del data["provider"][cfg.KILO_PROVIDER]
+            if not data["provider"]:
+                del data["provider"]
+            if set(data) <= {"$schema"}:
+                path.unlink()            # nothing of the user's left in it
+            else:
+                path.write_text(json.dumps(data, indent=2) + "\n")
+            changed.append(path)
+    for rel in MANAGED_FILES:
+        f = cfg.kilo_config_dir() / rel
+        if f.exists():
+            f.unlink()
+            changed.append(f)
+    return changed
+
+
 def provider_installed() -> bool:
     try:
         data = json.loads(config_file().read_text())
@@ -278,6 +305,16 @@ def abort_session(daemon: Daemon, session_id: str, directory: str) -> bool:
             return True
     except (OSError, urllib.error.URLError):
         return False
+
+
+def list_models(kilo: Path) -> set[str]:
+    """All `provider/model` ids Kilo knows (empty if the list cannot be read)."""
+    try:
+        out = subprocess.run([str(kilo), "models"], capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    import re
+    return {line.strip() for line in out.splitlines() if re.fullmatch(r"[\w.@-]+/\S+", line.strip())}
 
 
 def delete_session(kilo: Path, session_id: str) -> bool:

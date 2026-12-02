@@ -8,7 +8,9 @@ evals/
   tasks/<task>/            what to do
     task.json              source repo + commit, checks, allowed files, limits
     PROMPT.md              the prompt (the goal, for multi-session runs)
-    check/                 hidden acceptance tests the agent never sees
+    check/                 hidden acceptance tests (not in the agent's prompt) and
+                           reference.patch, a known-good solution
+  suites/<name>.txt        a list of runs to work through (`bonsai eval suite`)
   runs/<run-id>/           one run, named <date>-<task>-<mode>-<profile>
     run.json               settings, versions, status, metrics, check results
     report.md              human-readable summary
@@ -29,10 +31,93 @@ bonsai eval list                                   # tasks and runs
 bonsai eval run parson-json-pointer                # multi-session (bonsai task loop, 96K `long`)
 bonsai eval run parson-json-pointer --mode single  # one long Kilo session
 bonsai eval run parson-json-pointer -p max         # another profile
+bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b   # any Kilo model
 ```
 
 Runs require Kilo's sandbox (`bonsai setup` turns it on), because the agent
 works without asking for approval. See [Security](../README.md#security).
+
+### Suites: everything worth running, queued
+
+A suite is a text file in `suites/` with one run per line, written like the
+arguments of `bonsai eval run`. `bonsai eval suite <name>` runs every line that
+has no finished run from that suite yet, one after another, and keeps the Mac
+awake meanwhile. Ctrl-C stops it; the same command continues with the next
+line, and an interrupted run starts over. A line listed twice gets two runs.
+Keeping awake covers idle sleep only: leave the lid open (or use an external
+display) and the power adapter connected.
+
+```sh
+bonsai eval suite                 # the suites and their progress
+bonsai eval suite local --list    # the lines, their runs and results
+bonsai eval suite local           # start or continue
+```
+
+Two suites come with the collection:
+
+- **`local`**: the local experiments, quickest answers first. Task setup vs one
+  session on the easy task; the reference job on `long` and in one 128K session;
+  window vs speed with `fast` and a custom 36K `fast36`; and the hard job in one
+  session and with the task setup. About 2-4 days in total.
+- **`cloud`**: the same jobs on Qwen3.8 27B (the full-precision model Bonsai 2.5
+  is based on) and the reference job on Bonsai 2. It costs money and needs no
+  local model, so it can run in a second terminal while `local` runs.
+
+A line that can't run (an unknown task or profile) is shown as invalid and
+skipped. A run counts as finished when its status is `complete`, `timeout` or
+`stopped`.
+
+### Comparing with other models
+
+`--model` runs the same task, prompt and checks with any model you have in
+Kilo (`kilo models` lists them), so results sit next to the local runs in
+`bonsai eval list`:
+
+```sh
+bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b             # multi-session
+bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b --mode single
+```
+
+`kilo/qwen/qwen3.8-27b` is the natural opponent. Ternary Bonsai 2.5 27B is a
+ternary compression of **Qwen3.8-27B**, and the model card claims it keeps 90% of
+the full model's agentic-coding score. Running the full-precision model through
+Kilo's gateway shows how much of that holds on a real multi-session task,
+and how much time the local run costs in exchange for privacy and zero API
+spend. Kilo also hosts the previous Bonsai (`kilo/prism-ml/ternary-bonsai-2-27b`),
+which isolates the 2 → 2.5 improvement.
+
+Runs with a non-local model send prompts, code and command output to that
+model's provider, and they cost money: the multi-session mode can take up to
+`max_iter` sessions. Kilo's sandbox and the check sandbox apply all the same.
+Reasoning settings differ between providers, so note the `--variant` you use;
+`run.json` records it.
+
+**Time limit.** A run may take 24 hours by default, in both modes. Set
+`max_minutes` in `task.json` or pass `--max-minutes` to change it; the start of
+the run shows when the limit ends. A session still running when it's reached is stopped cleanly,
+the run is recorded as `timeout`, and the checks run on whatever exists by then.
+Eval runs aren't resumed, so the limit is the total. `report.md` also records the
+first compaction: in which session, after how many minutes, steps and tool calls,
+and at what context size. For example, to see how far one 128K session gets on
+the hard task:
+
+```sh
+bonsai eval run parson-json-patch --mode single -p max
+```
+
+**Window or speed?** Multi-session mode never compacts: a session that fills its
+context ends, and the next one resumes from the checkpoint. That makes small,
+fast profiles a fair experiment. `fast` (48K, f16) decodes ~35% faster than
+`long` (96K, q4_0), but every session that ends at full context costs a fresh
+start-up and some re-reading. `report.md` counts both: "sessions ended at full
+context" and "session start-up" (the wait for the first answer, mostly the
+prefill of Kilo's prompt). Compare, for example:
+
+```sh
+bonsai eval run parson-json-pointer -p long
+bonsai eval run parson-json-pointer -p fast
+bonsai eval run parson-json-pointer -p fast36   # a custom profile, see the main README
+```
 
 A run clones the task's repository at the pinned commit into `runs/<id>/repo/`
 and removes the remote. In multi-session mode the agent's work is committed
@@ -42,6 +127,9 @@ When the run ends, or you press Ctrl-C, bonsai commits whatever is left. It
 then exports the patch, logs and plan, runs the checks and writes `report.md`.
 Machine-specific paths are replaced with `<repo>` and `~`, so everything except
 `repo/` can be committed.
+Build noise is left out of the commits and the changed files: the `*.dSYM`
+debug-symbol folders that macOS compilers write next to binaries built with
+`-g`, and `.DS_Store`. `bonsai eval report <run>` applies this to older runs too.
 
 `repo/` is ignored by the outer git repository. A directory with its own `.git`
 cannot be tracked as files, and `changes.patch` plus `commits.txt` hold
@@ -57,8 +145,8 @@ bonsai eval analyze <run> --model anthropic/claude-sonnet-4-5
 
 `<run>` can be any unique part of the run id.
 
-`analyze` bundles the prompt, metrics, check output, patch, final plan, journal
-and a condensed transcript (one line per tool call, thinking and messages cut
+`analyze` bundles the prompt, metrics, check output, integrity findings, patch,
+final plan, journal and a condensed transcript (one line per tool call, thinking and messages cut
 to their first and last lines). It asks for a verdict with scores, a
 requirement-by-requirement correctness review, a process review, and concrete
 changes to bonsai. With `--model`, the bundle runs through Kilo's read-only
@@ -85,17 +173,32 @@ A capable AI coding agent does steps 1-3 well. Give it the repository, the
 goal, and `check/README.md`, and ask it for a precise prompt and tests that
 cover every stated requirement. The parson task is a worked example.
 
+4. **check/reference.patch**: a known-good solution, as `git diff` output from
+   a solved copy. It can be your own implementation or `changes.patch` of a
+   successful run.
+
 Then validate the checks before the first real run:
 
 ```sh
-bonsai eval check my-feature                    # on the untouched baseline
-bonsai eval check my-feature --against <dir>    # on a known-good solution
+bonsai eval check my-feature                    # baseline, then baseline + reference.patch
+bonsai eval check my-feature --against <dir>    # any other working copy
 ```
 
 On the baseline, the project's own tests should pass and the feature checks must
-fail. A feature check that passes on the baseline doesn't test the task. On a
-good solution, everything passes. A solution can be your own implementation or
-the `repo/` of an earlier run.
+fail. A feature check that passes on the baseline doesn't test the task. With the
+reference applied, every check must pass. To see whether the tests are strict
+enough, break the reference on purpose (an off-by-one, a missing free, a wrong
+error case) and confirm that a test fails. That's how the parson tasks were
+checked.
+
+The hidden checks keep the tests out of the prompt, but they aren't tamper-proof:
+Kilo's sandbox doesn't restrict reads, so an agent could find `check/` on disk.
+`bonsai eval report` therefore scans every tool call of every session, input and
+output, for the task's folder, `evals/tasks`, `reference.patch` and other runs.
+A direct read is caught, and so is a broad `grep` whose output reveals a hidden
+test. Hits appear in `report.md` under "Possible access to hidden checks", in
+`run.json` as `hidden_access`, and in the analysis bundle, which asks the model
+to judge whether the result is tainted.
 
 `task.json` reference:
 
@@ -108,7 +211,7 @@ the `repo/` of an earlier run.
   "profile": "long",
   "allowed_files": ["src/a.c", "tests/test_a.c"],
   "max_iter": 40,
-  "max_minutes": 600,
+  "max_minutes": 1440,
   "checks": [
     {"name": "unit tests", "run": "make test", "timeout": 300},
     {"name": "hidden tests", "run": "sh \"$TASK_DIR/check/run.sh\""}
@@ -126,12 +229,18 @@ directory.
 
 ## Tasks
 
-- **parson-json-pointer**: add RFC 6901 JSON Pointer `get`/`set` to
-  [kgabis/parson](https://github.com/kgabis/parson) at `ec53fb6`. The hidden
-  check builds `parson.c` as strict C89 and runs 44 cases covering every
-  requirement in the prompt. It also counts allocations through parson's
-  allocator hooks to catch leaks, double frees and old values that were never
-  freed.
+All three use [kgabis/parson](https://github.com/kgabis/parson) at `ec53fb6`, so
+results are comparable across difficulty. Each hidden check builds `parson.c` as
+strict C89 and counts allocations through parson's allocator hooks, catching
+leaks, double frees and old values that were never freed. Each task has a
+reference solution, and every check was validated against the baseline (fails),
+the reference (passes) and deliberately broken references (fail).
+
+| task | size | what it measures |
+|---|---|---|
+| `parson-array-find` | small: one function, ~20 lines | The overhead of the task setup. A single session should handle it easily, so compare `--mode single` with the multi-session default to see what planning and fresh sessions cost on a small job. 15 hidden checks. |
+| `parson-json-pointer` | medium: RFC 6901 get/set | The original benchmark. It fits in one 128K session with care. 44 hidden checks. |
+| `parson-json-patch` | large: RFC 6901 lookup plus all six RFC 6902 operations, array insertion (parson has none), deep copies, atomic failure | Where the task setup earns its keep. One 128K session can't hold the reading, the code and the tests, so it pushes planning, task sizing and checkpoints to their limits. 124 hidden checks; limits are 80 sessions and 24 hours. |
 
 ## Runs
 

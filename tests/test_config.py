@@ -46,6 +46,16 @@ class SettingsTests(IsolatedTest):
         self.assertEqual(s.profile("lite").kv, "q4_0")  # untouched fields keep their defaults
         self.assertEqual(s.profile("tiny").context, 32768)
 
+    def test_sampling_defaults_global_and_per_profile_overrides(self):
+        s = cfg.Settings.load()
+        self.assertEqual((s.profile("long").temp, s.profile("long").top_p, s.profile("long").min_p), (1.0, 0.95, 0.0))
+        self.write({"sampling": {"temp": 0.7, "top_p": 0.8, "bogus": 1},
+                    "profiles": {"max": {"temp": 0.6}}})
+        s = cfg.Settings.load()
+        self.assertEqual((s.profile("lite").temp, s.profile("lite").top_p), (0.7, 0.8))
+        self.assertEqual((s.profile("max").temp, s.profile("max").top_p), (0.6, 0.8))  # profile wins
+        self.assertEqual(s.profile("lite").top_k, 20)
+
     def test_profile_lookup_accepts_model_ids(self):
         s = cfg.Settings.load()
         self.assertEqual(s.profile("bonsai-max").name, "max")

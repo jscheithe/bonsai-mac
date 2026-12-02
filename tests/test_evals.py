@@ -7,6 +7,7 @@ from unittest import mock
 from helpers import FAKE_KILO, IsolatedTest
 
 from bonsai import evals, kilo
+from bonsai import task as task_mod
 from bonsai.config import Settings
 from bonsai.sandbox import Sandbox
 
@@ -55,7 +56,7 @@ class _EvalBase(IsolatedTest):
         settings = Settings.load()
         kilo.write_provider(settings)
         kilo.install_agent_files(settings)
-        for p in (mock.patch.object(evals, "ensure_server"),
+        for p in (mock.patch.object(task_mod, "ensure_server"),
                   mock.patch.object(Sandbox, "verify", return_value=[]),
                   mock.patch.object(Sandbox, "kind", new_callable=mock.PropertyMock, return_value="test"),
                   mock.patch.object(Sandbox, "run", run_plain)):
@@ -79,6 +80,9 @@ class EvalTests(_EvalBase):
         self.assertEqual(info["outside_allowed"], ["notes.txt"])
         self.assertTrue(all(c["passed"] for c in info["checks"]))
         self.assertEqual(info["metrics"]["sessions"], 1)
+        self.assertEqual(info["metrics"]["context_full"], 0)
+        self.assertGreaterEqual(info["metrics"]["startup_seconds"], 0)
+        self.assertEqual(info["hidden_access"], [])
         patch = (rdir / "changes.patch").read_text()
         self.assertIn("+hello", patch)
         self.assertIn("~/secret", patch)              # $HOME scrubbed
@@ -86,6 +90,7 @@ class EvalTests(_EvalBase):
         self.assertNotIn(str(self.home), (rdir / "logs/iter-01.jsonl").read_text())
         report = (rdir / "report.md").read_text()
         self.assertIn("| has hello | pass |", report)
+        self.assertNotIn("ended at full context", report)   # single mode: compaction is the measurement
         self.assertIn("outside the allowed files", report)
         # the working copy keeps its own history for the agent's commits
         log = subprocess.run(["git", "-C", str(rdir / "repo"), "log", "--format=%s"], capture_output=True,
@@ -101,6 +106,30 @@ class EvalTests(_EvalBase):
         self.assertIn("## Patch", bundle)
         self.assertIn("Write hello.txt", bundle)
 
+    def test_build_noise_is_not_a_change(self):
+        script = json.loads((self.tmp / "script.json").read_text())
+        script[0]["shell"].append("mkdir -p test.dSYM/Contents && touch test.dSYM/Contents/Info.plist .DS_Store")
+        (self.tmp / "script.json").write_text(json.dumps(script))
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        self.assertEqual(rc, 0, out)
+        rdir = next((self.root / "runs").iterdir())
+        repo = rdir / "repo"
+        tracked = subprocess.run(["git", "-C", str(repo), "ls-files"], capture_output=True, text=True).stdout
+        self.assertNotIn("dSYM", tracked)                   # never committed
+        self.assertNotIn(".DS_Store", tracked)
+        self.assertEqual(json.loads((rdir / "run.json").read_text())["changed_files"], ["hello.txt", "notes.txt"])
+
+        # a run made before the exclude existed: noise already committed; `report` filters it
+        g = ["git", "-C", str(repo)]
+        subprocess.run(g + ["add", "-f", "test.dSYM"], check=True)
+        subprocess.run(g + ["commit", "-qm", "noise"], check=True)
+        rc, out = self.capture(evals.report, rdir, self.root)
+        info = json.loads((rdir / "run.json").read_text())
+        self.assertEqual(info["changed_files"], ["hello.txt", "notes.txt"])
+        self.assertEqual(info["outside_allowed"], ["notes.txt"])
+        self.assertNotIn("dSYM", (rdir / "changes.patch").read_text())
+        self.assertNotIn("dSYM", (rdir / "commits.txt").read_text())
+
     def test_run_folder_removed_during_the_run(self):
         script = json.loads((self.tmp / "script.json").read_text())
         script[0]["shell"] = [f"cd / && rm -rf {self.root}/runs/*"]   # the run folder disappears mid-run
@@ -109,9 +138,63 @@ class EvalTests(_EvalBase):
         self.assertEqual(rc, 1)
         self.assertIn("is gone", out)
 
+    def test_run_with_any_kilo_model(self):
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single",
+                               model="cloud/big-model")
+        self.assertEqual(rc, 0, out)
+        rdir = next((self.root / "runs").iterdir())
+        self.assertTrue(rdir.name.endswith("-hello-single-cloud-big-model"))
+        info = json.loads((rdir / "run.json").read_text())
+        self.assertEqual((info["model"], info["local"], info["profile"], info["context"]),
+                         ("cloud/big-model", False, None, None))
+        task_mod.ensure_server.assert_not_called()
+        self.assertIn("model `cloud/big-model` (variant high)", (rdir / "report.md").read_text())
+        rc, out = self.capture(evals.list_runs, self.root)
+        self.assertIn("cloud/big-model", out)
+
+    def test_peeking_at_hidden_checks_is_flagged(self):
+        check_file = self.root / "tasks/hello/check/secret_test.c"
+        check_file.parent.mkdir(parents=True, exist_ok=True)
+        check_file.write_text("/* hidden */\n")
+        script = json.loads((self.tmp / "script.json").read_text())
+        script[0]["events"] = [
+            {"type": "tool_use", "part": {"tool": "read", "state": {
+                "status": "completed", "input": {"filePath": str(check_file)}, "output": "/* hidden */"}}},
+            {"type": "tool_use", "part": {"tool": "bash", "state": {
+                "status": "completed", "input": {"command": "grep -rl json_value ~ | head"},
+                "output": "../../tasks/hello/check/secret_test.c\n", "metadata": {"exit": 0}}}},
+            {"type": "tool_use", "part": {"tool": "read", "state": {
+                "status": "completed", "input": {"filePath": "pointer_test.c"}, "output": "own test file"}}},
+        ]
+        (self.tmp / "script.json").write_text(json.dumps(script))
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rdir = next((self.root / "runs").iterdir())
+        info = json.loads((rdir / "run.json").read_text())
+        self.assertEqual([(a["tool"], a["where"]) for a in info["hidden_access"]], [("read", "input"), ("bash", "output")])
+        self.assertIn("touched hidden checks", out)
+        self.assertIn("Possible access to hidden checks", (rdir / "report.md").read_text())
+        rc, out = self.capture(evals.analyze, self.root, rdir.name)
+        self.assertIn("secret_test.c", (rdir / "analysis-prompt.md").read_text())
+
+    def test_single_mode_time_limit(self):
+        import time as _time
+        script = json.loads((self.tmp / "script.json").read_text())
+        script[0]["sleep"] = 60
+        (self.tmp / "script.json").write_text(json.dumps(script))
+        start = _time.monotonic()
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single", max_minutes=0.03)
+        self.assertLess(_time.monotonic() - start, 30)
+        rdir = next((self.root / "runs").iterdir())
+        info = json.loads((rdir / "run.json").read_text())
+        self.assertEqual(info["status"], "timeout")
+        self.assertEqual(info["max_minutes"], 0.03)
+        self.assertTrue(info["checks"])                       # checks still ran on what was there
+        self.assertIn("status: **timeout**", (rdir / "report.md").read_text())
+
     def test_dry_run_and_unknown_task(self):
-        rc, _ = self.capture(evals.run, self.root, "hello", Settings.load(), dry_run=True)
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), dry_run=True)
         self.assertEqual(rc, 0)
+        self.assertIn("24 h, until", out)  # default limit, shown up front
         self.assertEqual(list((self.root / "runs").iterdir()), [])
         with self.assertRaises(evals.EvalError):
             evals.load_task(self.root, "nope")
@@ -147,6 +230,22 @@ class AuthoringTests(_EvalBase):
         self.assertIn("hidden tests failed", out)
         self.assertIn("hidden tests not written yet", out)
 
+    def test_check_validates_reference_patch(self):
+        ref = self.root / "tasks/hello/check"
+        ref.mkdir(parents=True, exist_ok=True)
+        (ref / "reference.patch").write_text(
+            "diff --git a/hello.txt b/hello.txt\nnew file mode 100644\nindex 0000000..ce01362\n"
+            "--- /dev/null\n+++ b/hello.txt\n@@ -0,0 +1 @@\n+hello\n")
+        rc, out = self.capture(evals.check_task, self.root, "hello")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("the reference solution passes every check", out)
+        (ref / "reference.patch").write_text(
+            "diff --git a/hello.txt b/hello.txt\nnew file mode 100644\nindex 0000000..e3a4b3f\n"
+            "--- /dev/null\n+++ b/hello.txt\n@@ -0,0 +1 @@\n+bye\n")
+        rc, out = self.capture(evals.check_task, self.root, "hello")
+        self.assertEqual(rc, 1)
+        self.assertIn("the reference solution fails", out)
+
     def test_check_against_a_solution(self):
         sol = self.tmp / "solution"
         sol.mkdir()
@@ -163,6 +262,8 @@ class AuthoringTests(_EvalBase):
                          "pointer tests: 3 passed, 1 failed")
         self.assertEqual(evals._check_summary("building\nFAIL: missing symbol\nld: error\n"),
                          "FAIL: missing symbol")
+        self.assertEqual(evals._check_summary('FAIL: does not link\n13 | printf("FAIL: %s", x);\nld: error\n'),
+                         "FAIL: does not link")
 
 
 class SandboxGateTests(_EvalBase):
@@ -188,3 +289,59 @@ class SandboxGateTests(_EvalBase):
         rc, out = self.capture(evals.analyze, self.root, rdir.name, model="cloud/model")
         self.assertEqual(rc, 1)
         self.assertIn("may contain secrets", out)
+
+
+class SuiteTests(_EvalBase):
+    def setUp(self):
+        super().setUp()
+        from bonsai import suites
+        self.suites = suites
+        script = json.loads((self.tmp / "script.json").read_text())
+        (self.tmp / "script.json").write_text(json.dumps(script * 5))
+        (self.root / "suites").mkdir()
+        (self.root / "suites" / "nightly.txt").write_text(
+            "# A test suite\n"
+            "hello --mode single -p long\n"
+            "hello --mode single -p long   # the same twice: two runs\n"
+            "hello --mode single -p nope\n"
+            "missing-task\n"
+            "hello --bogus\n")
+
+    def test_runs_pending_entries_once_and_resumes(self):
+        rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load())
+        self.assertEqual(rc, 0, out)
+        runs = sorted((self.root / "runs").iterdir())
+        self.assertEqual(len(runs), 2)                       # invalid lines are skipped
+        info = json.loads((runs[0] / "run.json").read_text())
+        self.assertEqual((info["suite"], info["suite_entry"]), ("nightly", "hello --mode single -p long"))
+        self.assertIn("unknown profile `nope`", out)
+        self.assertIn("unknown task 'missing-task'", out)
+        self.assertIn("hello --bogus", out)                  # an unparsable line is shown as written
+        self.assertIn("2/5 done", out)
+
+        rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load())
+        self.assertIn("nothing left to run", out)
+        self.assertEqual(len(list((self.root / "runs").iterdir())), 2)
+
+        rc, out = self.capture(self.suites.list_all, self.root, Settings.load())
+        self.assertIn("2/5 done", out)
+        self.assertIn("A test suite", out)
+
+    def test_interrupted_run_stops_the_suite_and_is_retried(self):
+        with mock.patch.object(evals, "run", return_value=130) as fake:
+            rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load())
+        self.assertEqual(rc, 130)
+        self.assertEqual(fake.call_count, 1)
+        self.assertIn("eval suite nightly` to continue", out)
+        # an unfinished run of an entry doesn't count: the next call runs it again
+        rdir = self.root / "runs" / "x"
+        rdir.mkdir()
+        (rdir / "run.json").write_text(json.dumps({"suite": "nightly", "suite_entry": "hello --mode single -p long",
+                                                   "status": "interrupted"}))
+        entries = self.suites.load(self.root, "nightly", Settings.load())
+        self.assertEqual([len(e.runs) for e in entries[:2]], [0, 0])
+        self.assertEqual(len(entries[0].attempts), 1)
+
+    def test_unknown_suite(self):
+        with self.assertRaises(evals.EvalError):
+            self.suites.load(self.root, "nope", Settings.load())

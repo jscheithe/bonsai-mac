@@ -27,6 +27,15 @@ class CliTests(IsolatedTest):
         self.assertEqual(rc, 1)
         self.assertIn("moved to the Trash", out)
 
+    def test_time_limit_defaults(self):
+        from datetime import datetime
+        from bonsai import cli, ui
+        self.assertEqual(cli.build_parser().parse_args(["task"]).max_minutes, 720)
+        self.assertIsNone(cli.build_parser().parse_args(["eval", "run", "x"]).max_minutes)
+        now = datetime(2026, 12, 2, 19, 30)
+        self.assertEqual(ui.time_limit(720, now), "12 h, until Thu 07:30")
+        self.assertEqual(ui.time_limit(90, now), "1h30m, until 21:00")
+
     def test_version(self):
         rc, out = self.capture(cli.main, ["--version"])
         self.assertEqual(rc, 0)

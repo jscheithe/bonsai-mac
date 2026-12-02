@@ -317,3 +317,121 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
         ui.say(f"    {ui.accent(cmd.ljust(21))}{desc}")
     ui.say("")
     return 0
+
+
+# --------------------------------------------------------------------------
+# uninstall
+
+def safe_to_delete(path: Path) -> bool:
+    """Only folders that are clearly bonsai's own: named `bonsai` or directly inside one,
+    and never the home folder, one of its parents, or a filesystem root."""
+    p = path.resolve()
+    home = Path.home().resolve()
+    if p == Path(p.anchor):
+        return False
+    try:
+        home.relative_to(p)  # succeeds if p is the home folder or a parent of it
+        return False
+    except ValueError:
+        pass
+    return p.name == cfg.APP or p.parent.name == cfg.APP
+
+
+def _size(path: Path) -> int:
+    if path.is_file():
+        return path.stat().st_size
+    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+
+
+def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
+    """Remove what `bonsai setup` and bonsai itself created. Asks before deleting."""
+    import shutil
+    from . import server
+    settings = Settings.load()
+
+    ui.heading("bonsai uninstall")
+    # What bonsai owns. Folders shared with other tools (Kilo itself, Homebrew,
+    # LM Studio, projects' .bonsai/ folders) are never touched.
+    folders, skipped = [], []
+    for p in (cfg.config_dir(), cfg.state_dir(), cfg.log_dir()):
+        if p.exists():
+            (folders if safe_to_delete(p) else skipped).append(p)
+    for p in skipped:
+        ui.warn(f"not deleting {p}: it doesn't look like a bonsai folder (check BONSAI_* variables)")
+    # A folder inside another listed folder goes with its parent.
+    folders = [p for p in folders if not any(q != p and q in p.parents for q in folders)]
+    kilo_files = [p for p in (kilo.config_file(),) if p.exists() and kilo.provider_installed()]
+    kilo_files += [cfg.kilo_config_dir() / rel for rel in kilo.MANAGED_FILES
+                   if (cfg.kilo_config_dir() / rel).exists()]
+    models_dir = cfg.data_dir()
+    model = cfg.find_model(settings)
+    own_model = models_dir.exists() and safe_to_delete(models_dir) and any(models_dir.rglob("*"))
+    running = server.is_up(settings)
+    autostart = server.autostart_enabled()
+
+    if not (folders or kilo_files or own_model or running or autostart):
+        ui.ok("nothing of bonsai is left on this Mac")
+        _final_hints()
+        return 0
+
+    ui.say("  This removes:")
+    if running:
+        ui.info(f"the running model server on {settings.base_url} (stopped)")
+    if autostart:
+        ui.info(f"the login item {ui.home_path(server.launch_agent_path())}")
+    for p in kilo_files:
+        what = "the `bonsai` provider in" if p.name == "config.json" else "Kilo file"
+        ui.info(f"{what} {ui.home_path(p)}")
+    for p in folders:
+        ui.info(f"{ui.home_path(p)} {ui.muted('(' + ui.size(_size(p)) + ')')}")
+    ui.say("")
+    if not ui.confirm("Remove these?", default=False, assume_yes=assume_yes):
+        ui.info("nothing removed")
+        return 1
+
+    if running or server.server_pid(settings):
+        with ui.Spinner("stopping the model server") as sp:
+            server.stop(settings)
+            sp.update(text="model server stopped")
+    if autostart:
+        server.autostart_off()
+        ui.ok("login item removed")
+    for p in kilo.remove_integration():
+        ui.ok(f"removed the `bonsai` provider from {ui.home_path(p)}" if p.name == "config.json"
+              else f"deleted {ui.home_path(p)}")
+    k = cfg.find_kilo()
+    if k and kilo_files and kilo.restart_daemon_if_running(k):
+        ui.ok("restarted the Kilo daemon so it forgets the provider")
+    for p in folders:
+        shutil.rmtree(p, ignore_errors=True)
+        ui.ok(f"deleted {ui.home_path(p)}")
+
+    if own_model:
+        model_size = _size(models_dir)
+        ui.say("")
+        if keep_model:
+            ui.info(f"kept the model in {ui.home_path(models_dir)} (--keep-model)")
+        elif ui.confirm(f"Also delete the downloaded model in {ui.home_path(models_dir)} ({ui.size(model_size)})? "
+                        "This cannot be undone; a new setup downloads it again.",
+                        default=False, assume_yes=assume_yes):
+            shutil.rmtree(models_dir, ignore_errors=True)
+            ui.ok(f"deleted {ui.home_path(models_dir)}")
+        else:
+            ui.info(f"kept the model in {ui.home_path(models_dir)}")
+    elif model:
+        ui.info(f"the model at {ui.home_path(model)} belongs to another app and was left alone")
+    _final_hints()
+    return 0
+
+
+def _final_hints() -> None:
+    ui.say("")
+    ui.say(f"  {ui.style('Left in place', 'trunk')} (other tools may use them):")
+    ui.hint("Kilo's sandbox setting in ~/.config/kilo/config.json   (keep it: it protects all Kilo sessions)")
+    ui.hint("Homebrew packages:  brew uninstall llama-swap llama.cpp")
+    ui.hint("Kilo:               npm uninstall -g @kilocode/cli")
+    ui.hint("task plans in your projects:  the .bonsai/ folders")
+    ui.say("")
+    ui.say(f"  Last step, remove the command itself:  {ui.accent('uv tool uninstall bonsai-mac')}"
+           f"  {ui.muted('(or: pipx uninstall bonsai-mac)')}")
+    ui.say("")

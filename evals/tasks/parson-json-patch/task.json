@@ -1,0 +1,13 @@
+{
+  "description": "hard: JSON Pointer + JSON Patch (RFC 6902) for parson (stresses multi-session)",
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "prompt": "PROMPT.md",
+  "profile": "long",
+  "allowed_files": ["parson.c", "parson.h", "tests.c"],
+  "max_iter": 80,
+  "checks": [
+    {"name": "make test", "run": "make test >/dev/null && ./test", "timeout": 300},
+    {"name": "hidden patch tests", "run": "sh \"$TASK_DIR/check/run.sh\"", "timeout": 120}
+  ]
+}

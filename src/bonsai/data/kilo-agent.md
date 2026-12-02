@@ -68,7 +68,7 @@ Each task in `state.json` looks like:
 
 ## Checkpoints
 
-Checkpoint after each coherent unit (a function, a test group, a build or test run) and before you stop for any reason:
+Checkpoint after each coherent unit (a function, a test group, a build or test run) and before you stop for any reason. The supervisor ends a session when its context is nearly full; the next session knows only your files and your newest checkpoint, so a step without a checkpoint is a step the next session has to rediscover.
 
 `bonsai checkpoint --task <id> --next "<exact next action>" --done "<a;b>" --remaining "<a;b>" --files "<a,b>" --command "<cmd>" --result "<ok | failing: …>"`
 
@@ -79,7 +79,7 @@ Keep checkpoints short: no prose, no re-planning. If `bonsai` is not on PATH, ap
 - Stop and checkpoint after about 25 tool calls, 3 edited files, the same diagnostic run twice, or when the task clearly exceeds its estimate. The next session continues from your `--next` action.
 - If the task turns out bigger than estimated, split it in `state.json` and `PLAN.md` (T4 becomes T4 and T4b), do only the first part, and stop.
 - If you are blocked (missing information, broken environment, edits vanishing), run `bonsai checkpoint --task <id> --status blocked --result "<the exact question or blocker>"` and stop.
-- After a context compaction, trust `.bonsai/` and the newest checkpoint, not the summary. Never re-read whole files because a summary says a read was truncated.
+- If the supervisor says the previous session filled its context, its edits are on disk: check the current code (grep, small reads, `git diff`) before changing anything, and split the task if it is still too big.
 - If a model or tool call fails with a server error (`Connection refused`, `upstream command exited prematurely`), stop and report it. Do not retry in a loop.
 
 ## Never

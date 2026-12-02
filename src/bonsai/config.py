@@ -28,6 +28,10 @@ KILO_AGENT = "bonsai-task"
 # Kilo's system prompt plus tool definitions, measured on Kilo 7.x.
 KILO_PROMPT_TOKENS = 15_000
 
+# Default time limits in minutes: `bonsai task` per call (an overnight run), eval runs in total.
+TASK_MAX_MINUTES = 720
+EVAL_MAX_MINUTES = 1440
+
 
 # --------------------------------------------------------------------------
 # Paths
@@ -75,6 +79,21 @@ class Profile:
     wired_gb: float         # measured or estimated system wired memory, 16 GB M1 Pro
     decode: str             # measured decode speed, short → long context
     use: str
+    # Sampling: the model card's recommendation for thinking mode
+    # (huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF). Kilo sends none of
+    # these, so the server's values are what the model uses.
+    temp: float = 1.0
+    top_p: float = 0.95
+    top_k: int = 20
+    min_p: float = 0.0       # llama.cpp defaults to 0.05; the card asks for 0
+    presence_penalty: float = 0.0
+    repeat_penalty: float = 1.0
+
+    @property
+    def sampling_args(self) -> list[str]:
+        return ["--temp", f"{self.temp:g}", "--top-p", f"{self.top_p:g}", "--top-k", str(self.top_k),
+                "--min-p", f"{self.min_p:g}", "--presence-penalty", f"{self.presence_penalty:g}",
+                "--repeat-penalty", f"{self.repeat_penalty:g}"]
 
     @property
     def model_id(self) -> str:
@@ -111,6 +130,8 @@ PROFILES: dict[str, Profile] = {
     )
 }
 
+SAMPLING_KEYS = ("temp", "top_p", "top_k", "min_p", "presence_penalty", "repeat_penalty")
+
 DEFAULT_PROFILE = "lite"
 DEFAULT_TASK_PROFILE = "long"
 
@@ -120,7 +141,6 @@ SERVER_FLAGS = [
     "--reasoning-effort", "medium",
     "--reasoning-format", "auto",
     "--no-reasoning-preserve",
-    "--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--min-p", "0",
     "--no-mmproj",
 ]
 REASONING_BUDGET_MESSAGE = "Enough planning. Produce the final answer now."
@@ -161,11 +181,15 @@ class Settings:
         for key in ("port", "idle_unload_minutes"):
             if isinstance(raw.get(key), int):
                 setattr(s, key, raw[key])
+        # Sampling for every profile: {"sampling": {"temp": 0.7, "top_p": 0.8}}
+        sampling = {k: v for k, v in (raw.get("sampling") or {}).items() if k in SAMPLING_KEYS}
+        if sampling:
+            s.profiles = {n: replace(p, **sampling) for n, p in s.profiles.items()}
         # Profiles can be tweaked or added: {"profiles": {"lite": {"context": 65536}}}
         for name, over in (raw.get("profiles") or {}).items():
             if not isinstance(over, dict) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
                 continue
-            base = s.profiles.get(name) or replace(PROFILES["lite"], name=name, use="custom profile")
+            base = s.profiles.get(name) or replace(PROFILES["lite"], name=name, use="custom profile", decode="–")
             allowed = {k: v for k, v in over.items() if k in Profile.__dataclass_fields__ and k != "name"}
             s.profiles[name] = replace(base, **allowed)
         # Environment wins over the file, but is never written back by save().

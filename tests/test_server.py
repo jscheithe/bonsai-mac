@@ -46,6 +46,12 @@ class SwapConfigTests(IsolatedTest):
                          "Enough planning. Produce the final answer now.")
         self.assertIn("--chat-template-file", argv)
 
+    def test_sampling_flags(self):
+        _, text = self.render("long")
+        cmd = text.split("cmd: |\n", 1)[1].splitlines()[0]
+        self.assertIn("--temp 1 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 --repeat-penalty 1", cmd)
+        self.assertEqual(cmd.count("--temp"), 1)
+
     def test_ttl_follows_settings(self):
         s = Settings.load()
         s.idle_unload_minutes = 0

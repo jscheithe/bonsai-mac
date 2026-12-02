@@ -42,6 +42,7 @@ def server_command(settings: Settings, profile: Profile, llama_server: Path, mod
         "--host", "127.0.0.1", "--port", port, "--alias", profile.model_id,
         "-c", str(profile.context), "-ctk", profile.kv, "-ctv", profile.kv,
         *cfg.SERVER_FLAGS,
+        *profile.sampling_args,
         "--chat-template-file", str(cfg.chat_template_path()),
     ]
     if profile.reasoning_budget > 0:
