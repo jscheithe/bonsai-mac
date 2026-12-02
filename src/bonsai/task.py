@@ -135,9 +135,11 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                         if verbose and line.strip():
                             ui.say("    " + ui.faint(line.rstrip()))
                         continue
-                    stats.add(ev)
+                    stats.add(ev, after_end=bool(ended))
                     if ev.get("type") == "step_finish" and not stats.first_step_s:
                         stats.first_step_s = time.monotonic() - start
+                    if ended and events.is_abort(ev):
+                        continue   # our own abort, already announced ("ending the session: …")
                     for out in events.render(ev, root, verbose):
                         ui.say(out)
                     if should_end and not ended:
@@ -641,28 +643,38 @@ def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_
         ui.muted(b) if "\x1b" not in b else b for b in bits)
 
 
-def session_stats_line(stats: events.Stats) -> str:
-    """Second line after a session ends: what the session cost and how the machine coped."""
-    bits = [f"{stats.steps} step" + ("" if stats.steps == 1 else "s")]
-    if stats.tool_errors:
-        bits.append(f"{stats.tool_errors} failed tool call" + ("" if stats.tool_errors == 1 else "s"))
+def session_details(stats: events.Stats, window: int) -> list[tuple[str, str]]:
+    """The lines under a finished session's outcome: work, tokens, speed, memory."""
+    work = [f"{stats.steps} step" + ("" if stats.steps == 1 else "s"),
+            f"{stats.tools} tool call" + ("" if stats.tools == 1 else "s")
+            + (f", {stats.tool_errors} failed" if stats.tool_errors else "")]
     if stats.first_step_s:
-        bits.append(f"start-up {ui.duration(stats.first_step_s)}")
-    if stats.input_tokens or stats.output_tokens:
-        bits.append(f"{ui.tokens(stats.input_tokens)} in, {ui.tokens(stats.output_tokens)} out")
+        work.append(f"start-up {ui.duration(stats.first_step_s)}")
+    rows = [("work", " · ".join(work))]
+    tok = []
+    if stats.peak_context:
+        tok.append(f"context peak {ui.tokens(stats.peak_context)}"
+                   + (f" of {ui.ctx(window)} ({stats.peak_context * 100 // window}%)" if window else ""))
+    if stats.input_tokens or stats.cache_read_tokens or stats.output_tokens:
+        total_in = stats.input_tokens + stats.cache_read_tokens
+        tok.append(f"{ui.tokens(total_in)} in" + (f" ({ui.tokens(stats.cache_read_tokens)} from cache)"
+                                                  if stats.cache_read_tokens else ""))
+        tok.append(f"{ui.tokens(stats.output_tokens)} out")
+    if stats.compactions:
+        tok.append(ui.warn_text(f"compacted ×{stats.compactions}"))
+    if tok:
+        rows.append(("tokens", " · ".join(tok)))
     if stats.avg_tok_per_s:
-        bits.append(f"avg {stats.avg_tok_per_s:.1f} t/s")
-    bits += memory_bits(stats)
-    return "    " + ui.muted(f" {ui.DOT} ").join(ui.muted(b) if "\x1b" not in b else b for b in bits)
+        rows.append(("speed", f"{stats.avg_tok_per_s:.1f} t/s average · {stats.tok_per_s:.1f} at the end"))
+    mem = memory_bits(stats)
+    if mem:
+        rows.append(("memory", " · ".join(mem)))
+    return [(k, ui.muted(v) if "\x1b" not in v else v) for k, v in rows]
 
 
-def session_summary(seconds: float, tools: int, peak_context: int, window: int, tok_per_s: float,
-                    compactions: int, context_full: bool) -> str:
-    bits = [ui.duration(seconds), f"{tools} tool" + ("" if tools == 1 else "s")]
-    if peak_context:
-        bits.append(f"peak ctx {ui.tokens(peak_context)}" + (f"/{ui.ctx(window)}" if window else ""))
-    if tok_per_s:
-        bits.append(f"{tok_per_s:.1f} t/s")
+def session_summary(seconds: float, compactions: int = 0, context_full: bool = False) -> str:
+    """What goes on the outcome line itself: the time, and anything unusual."""
+    bits = [ui.duration(seconds)]
     if compactions:
         bits.append(ui.warn_text(f"compacted ×{compactions}"))
     if context_full:
@@ -680,7 +692,7 @@ def outcome_line(task_id: str, status: str, summary: str, next_id: str | None, d
     else:
         outcome = ui.style(f"… {task_id} continues", "trunk")
     following = f"next {next_id}" if next_id else "no tasks left"
-    return f"  {outcome}  {summary}  {ui.muted(f'· {following} · {done}/{total} done')}"
+    return f"  {outcome}  {summary} {ui.muted(f'· {following} · {done}/{total} done')}"
 
 
 def task_header(task: Task, n: int) -> str:
@@ -1012,14 +1024,13 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             ui.hint("resume with: bonsai task")
             return 130
 
-        summary = session_summary(result.seconds, s.tools, s.peak_context, target.context, s.tok_per_s,
-                                  s.compactions, cguard.fired)
+        summary = session_summary(result.seconds, s.compactions, cguard.fired)
 
         if result.failed:
             fails += 1
             why = s.errors[-1] if s.errors else (result.stderr_tail[-1] if result.stderr_tail else f"exit {result.rc}")
             ui.fail(f"{task.id} failed: {ui.shorten(ui.safe(why), 100)}  {ui.muted(summary)}")
-            ui.say(session_stats_line(s))
+            ui.kv(session_details(s, target.context))
             ui.hint(f"log: {ui.home_path(log_path)}")
             if s.session_id and not opts.keep_failed:
                 if kilo.delete_session(k, s.session_id):
@@ -1034,7 +1045,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         d, t = Plan.counts(after_state)
         ui.say(outcome_line(task.id, after_task.status if after_task else "split", summary,
                             nxt.id if nxt else None, d, t))
-        ui.say(session_stats_line(s))
+        ui.kv(session_details(s, target.context))
 
         if task.id == "T0" and done_now:
             for note in plan_quality_notes(after_state):
@@ -1066,7 +1077,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         else:
             stalls = 0
 
-    _final(plan, started, iterations, exit_code, reason)
+    _final(plan, started, iterations, exit_code, reason, target.context)
     return exit_code
 
 
@@ -1105,7 +1116,83 @@ def run_totals(records: list[dict]) -> list[tuple[str, str]]:
     return rows
 
 
-def _final(plan: Plan, started: float, iterations: int, code: int, reason: str) -> None:
+REPORT_MAX_ROWS = 30   # longer runs show the newest sessions in the table; the trends cover all
+
+
+def session_result(rec: dict) -> str:
+    """How one session ended, from its iterations.jsonl record."""
+    if rec.get("interrupted"):
+        return "interrupted"
+    if rec.get("timed_out"):
+        return "time limit"
+    if rec.get("rc") not in (0, None) and not rec.get("ended_early"):
+        return "failed"
+    if rec.get("context_full"):
+        return "context full"
+    return {"done": "done", "blocked": "blocked", "split": "split"}.get(rec.get("task_status"), "continues")
+
+
+def session_table(records: list[dict], window: int) -> tuple[list[str], list[list[str]]]:
+    """Header and plain-text rows, one per session: what it did, cost and needed."""
+    head = ["#", "task", "result", "time", "tools", "peak ctx", "t/s", "wired", "swap", "start-up"]
+    rows = []
+    for r in records:
+        peak = r.get("peak_context") or 0
+        ctx = ui.tokens(peak) + (f" {peak * 100 // window:>3}%" if window and peak else "")
+        tools = str(r.get("tools") or 0) + (f" ({r['tool_errors']}✗)" if r.get("tool_errors") else "")
+        rows.append([f"{r.get('n', 0):02d}", str(r.get("task") or ""), session_result(r),
+                     ui.duration(r.get("seconds") or 0), tools, ctx,
+                     f"{r['avg_tok_per_s']:.1f}" if r.get("avg_tok_per_s") else "",
+                     f"{r['peak_wired_gb']:.1f} GB" if r.get("peak_wired_gb") else "",
+                     f"+{r['swap_growth_gb']:.1f}" if (r.get("swap_growth_gb") or 0) >= 0.1 else "",
+                     ui.duration(r["first_step_s"]) if r.get("first_step_s") else ""])
+    return head, rows
+
+
+def trend_rows(records: list[dict], window: int) -> list[tuple[str, str]]:
+    """One sparkline per measure, one bar per session (oldest first), scaled to the run's own range."""
+    def spark(key, fmt, lo=None, zero_is_data=True, note=""):
+        vals = [float(r.get(key) or 0) for r in records]
+        seen = vals if zero_is_data else [v for v in vals if v]
+        if not any(vals) or not seen:
+            return None
+        if not zero_is_data and lo is None:
+            lo = min(seen)
+        return f"{ui.sparkline(vals, lo)}  {ui.muted(fmt(min(seen)) + ' … ' + fmt(max(seen)) + note)}"
+    ctx_note = ""
+    peaks = [r.get("peak_context") or 0 for r in records if r.get("peak_context")]
+    if window and peaks:
+        ctx_note = f" ({min(peaks) * 100 // window}–{max(peaks) * 100 // window}% of {ui.ctx(window)})"
+    rows = [("time", spark("seconds", ui.duration, lo=0)),
+            ("peak ctx", spark("peak_context", lambda v: ui.tokens(v), zero_is_data=False, note=ctx_note)),
+            ("speed", spark("avg_tok_per_s", lambda v: f"{v:.1f} t/s", zero_is_data=False)),
+            ("wired", spark("peak_wired_gb", lambda v: f"{v:.1f} GB", zero_is_data=False)),
+            ("swap", spark("swap_growth_gb", lambda v: f"+{v:.1f} GB", lo=0))]
+    return [(k, v) for k, v in rows if v]
+
+
+def print_run_report(records: list[dict], window: int) -> None:
+    """The per-session table and trends at the end of a task run (two sessions or more)."""
+    if len(records) < 2:
+        return
+    shown = records[-REPORT_MAX_ROWS:]
+    head, rows = session_table(shown, window)
+    colour = {"done": ui.leaf, "failed": ui.error_text, "context full": ui.warn_text,
+              "time limit": ui.warn_text, "blocked": ui.warn_text, "interrupted": ui.warn_text}
+    for row in rows:
+        row[2] = colour.get(row[2], ui.muted)(row[2])
+    ui.say("")
+    ui.say("    " + ui.muted("sessions" + (f" (newest {len(shown)} of {len(records)})" if len(shown) < len(records)
+                                            else "")))
+    ui.table(head, rows, align="rllrrrrrrr", indent=4)
+    trends = trend_rows(records, window)
+    if trends and len(records) >= 3:
+        ui.say("")
+        ui.say("    " + ui.muted("trends, one bar per session, oldest first"))
+        ui.kv(trends)
+
+
+def _final(plan: Plan, started: float, iterations: int, code: int, reason: str, window: int = 0) -> None:
     try:
         state = plan.load()
     except PlanError:
@@ -1133,6 +1220,7 @@ def _final(plan: Plan, started: float, iterations: int, code: int, reason: str) 
         rows.append(("all runs", f"{all_sessions} sessions, {ui.duration(all_seconds)} of agent time"))
     rows.append(("logs", ui.home_path(plan.logs)))
     ui.kv(rows)
+    print_run_report(records[-iterations:] if iterations else [], window)
     if code != 0:
         ui.hint("continue with: bonsai task")
     ui.say("")

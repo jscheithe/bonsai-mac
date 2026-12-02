@@ -81,8 +81,8 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   <li><strong>Judge the outcome.</strong> Time limit reached → exit 2. Ctrl-C → exit 130 (resume with
     <code>bonsai task</code>). A failed session (non-zero exit, or an error before any step) is counted, its Kilo
     session deleted unless <code>--keep-failed</code>; two in a row → exit 1. Otherwise print the outcome line
-    ([[task.outcome_line]]) and the session's numbers ([[task.session_stats_line]]: steps, failed tool calls,
-    start-up, tokens, average speed, memory peaks), and after T0 warn if the plan looks too coarse ([[task.plan_quality_notes]]).</li>
+    ([[task.outcome_line]]) and the session's numbers below it ([[task.session_details]]: work, tokens with
+    the cached share, speed, memory peaks), and after T0 warn if the plan looks too coarse ([[task.plan_quality_notes]]).</li>
   <li><strong>Commit</strong> (with <code>--commit</code>): [[task.git_commit]] adds and commits everything, through
     [[gitsafe.run]] so no hook or fsmonitor runs.</li>
   <li><strong>Context full again?</strong> If the context guard ended the session and the task isn't done, count it;
@@ -91,7 +91,11 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   <li><strong>Stall detection.</strong> Same fingerprint as before the session → a warning; twice in a row → exit 1.</li>
 </ol>
 <p>When the loop ends, [[task._final]] prints the reason, this run's totals ([[task.run_totals]]: tool calls,
-tokens, peak context, average speed, memory peaks) and the time across all runs of this plan.</p>
+tokens, peak context, average speed, memory peaks) and the time across all runs of this plan. With two sessions or
+more, [[task.print_run_report]] adds a table with one row per session ([[task.session_table]]: result, time, tools,
+peak context, speed, wired memory, swap, start-up) and, from three sessions on, one sparkline per measure
+([[task.trend_rows]], drawn by [[ui.sparkline]]), so the session that took longest or needed the most memory stands
+out. Eval reports get the same table.</p>
 
 <h2 id="run-kilo">5. Inside run_kilo: events, guards, ending a session</h2>
 <p>[[task.run_kilo]] is the piece that runs and supervises one <code>kilo run</code>:</p>
@@ -113,6 +117,9 @@ tokens, peak context, average speed, memory peaks) and the time across all runs 
         anyway ends the session too.</li>
     </ul></li>
   <li>The <code>deadline</code> (the <code>--max-minutes</code> limit) is checked on every pass, events or not.</li>
+  <li>Once the runner has ended a session, the daemon reports the abort as an error, and a tool call it cut off as
+    failed. [[events.Stats.add]] gets <code>after_end</code> then, so neither counts as a failure, and the abort
+    message isn't printed ([[events.is_abort]]).</li>
   <li>Every [[task.MEMORY_SAMPLE_SECS]] seconds it reads memory ([[server.memory]], macOS) into the statistics
     ([[events.Stats.add_memory]]: peak wired, lowest available, swap growth, worst pressure). Every
     <code>status_minutes</code> ([[task.status_interval]]) it prints a [[task.status_line]] that stays in the output,

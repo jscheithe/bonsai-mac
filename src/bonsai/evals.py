@@ -26,7 +26,7 @@ from .plan import Plan
 from .sandbox import Sandbox
 from .secrets import scan_tree
 from .task import (TaskOptions, ensure_target, keep_awake, require_kilo_setup, require_sandbox,
-                   resolve_target, run_kilo, run_task, session_stats_line, session_summary,
+                   resolve_target, run_kilo, run_task, session_details, session_summary,
                    status_interval)
 
 CHECK_OUTPUT_LIMIT = 20_000
@@ -288,9 +288,8 @@ def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", pro
             status = ("timeout" if result.timed_out else "interrupted" if result.interrupted
                       else "failed" if result.failed else "complete")
             st = result.stats
-            ui.say(f"  {ui.muted('session ended:')} " + session_summary(
-                result.seconds, st.tools, st.peak_context, target.context, st.tok_per_s, st.compactions, False))
-            ui.say(session_stats_line(st))
+            ui.say(f"  {ui.muted('session ended')}  " + session_summary(result.seconds, st.compactions))
+            ui.kv(session_details(st, target.context))
             _append_iteration(rdir, 1, result, target.name)
     except KeyboardInterrupt:
         status = "interrupted"
@@ -414,6 +413,21 @@ def export_changes(rdir: Path, repo: Path, info: dict) -> list[str]:
                               check=False).splitlines() if f]
     info["changed_files"] = changed
     return changed
+
+
+def _sessions_markdown(rdir: Path, window: int) -> list[str]:
+    """A table of the sessions for report.md (from logs/iterations.jsonl)."""
+    from .task import session_table
+    try:
+        recs = [json.loads(x) for x in (rdir / "logs" / "iterations.jsonl").read_text().splitlines() if x.strip()]
+    except (OSError, ValueError):
+        return []
+    if len(recs) < 2:
+        return []
+    head, rows = session_table(recs, window)
+    out = ["", "## Sessions", "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    out += ["| " + " | ".join(c.replace("|", "\\|") for c in row) + " |" for row in rows]
+    return out
 
 
 def metrics(rdir: Path) -> dict:
@@ -658,6 +672,7 @@ def report(rdir: Path, root: Path) -> int:
     lines.append(f"- files changed: {', '.join(info.get('changed_files', [])) or 'none'}")
     if outside:
         lines.append(f"- **outside the allowed files:** {', '.join(outside)}")
+    lines += _sessions_markdown(rdir, info.get("context") or 0)
     if access:
         lines += ["", "## ⚠ Possible access to hidden checks", "",
                   "The agent's tool calls touched the task's hidden checks, reference solution or other",

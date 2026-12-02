@@ -505,7 +505,7 @@ class TaskLoopTests(IsolatedTest):
         self.assertIn("⏱", out)                                       # periodic line, also without a TTY
         self.assertIn("12.6 GB wired, 0.8 GB available", out)
         self.assertIn("pressure warn", out)
-        self.assertIn("avg 6.5 t/s", out)                              # after the session
+        self.assertIn("6.5 t/s average", out)                          # after the session
         self.assertIn("wired peak 12.6 GB", out)
         self.assertIn("swap +0.5 GB", out)
         rec = json.loads((self.project / ".bonsai" / "logs" / "iterations.jsonl").read_text().splitlines()[-1])
@@ -524,11 +524,54 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(task.status_interval(Settings.load()), 180)
         self.assertEqual(task.status_interval(None), 600)
 
+    def test_run_report_table_and_trends(self):
+        from bonsai import task
+        recs = [dict(n=i + 1, task=f"T{i}", seconds=sec, tools=5, tool_errors=err, peak_context=pc,
+                     avg_tok_per_s=sp, peak_wired_gb=12.0, swap_growth_gb=sw, first_step_s=44, task_status=st,
+                     rc=rc, ended_early=early, context_full=full)
+                for i, (sec, err, pc, sp, sw, st, rc, early, full) in enumerate([
+                    (600, 0, 30000, 6.0, 0.0, "done", -15, "T0 is finished", False),
+                    (2400, 1, 80000, 5.0, 2.0, "in_progress", -15, "context full", True),
+                    (300, 0, 20000, 6.2, 0.0, "in_progress", 1, "", False),
+                    (900, 0, 40000, 5.8, 0.5, "done", 0, "", False)])]
+        head, rows = task.session_table(recs, 98304)
+        self.assertEqual([r[2] for r in rows], ["done", "context full", "failed", "done"])
+        self.assertEqual(rows[1][4], "5 (1✗)")
+        self.assertEqual(rows[1][5], "80.0K  81%")
+        trends = dict(task.trend_rows(recs, 98304))
+        self.assertTrue(trends["peak ctx"].startswith("▂█▁▃"), trends["peak ctx"])
+        self.assertIn("(20–81% of 96K)", trends["peak ctx"])
+        self.assertIn("+0.0 GB … +2.0 GB", trends["swap"])
+        rc, out = self.capture(task.print_run_report, recs, 98304)
+        self.assertIn("trends, one bar per session", out)
+        rc, out = self.capture(task.print_run_report, recs[:1], 98304)
+        self.assertEqual(out.strip(), "")                     # one session: the totals say it all
+
+    def test_our_own_abort_is_not_an_error(self):
+        from bonsai import events
+        st = events.Stats()
+        aborted = {"type": "error", "error": {"name": "MessageAbortedError", "data": {"message": "Aborted"}}}
+        cut = {"type": "tool_use", "part": {"tool": "bash", "state": {"status": "error", "input": {}}}}
+        st.add(cut, after_end=True)
+        st.add(aborted, after_end=True)
+        self.assertEqual((st.errors, st.tool_errors, st.tools), ([], 0, 1))
+        st.add(aborted)                                         # an abort nobody asked for still counts
+        self.assertEqual(st.errors, ["Aborted"])
+
+    def test_cached_input_is_counted_and_labelled(self):
+        from bonsai import events, task
+        st = events.Stats()
+        st.add({"type": "step_finish", "part": {"tokens": {"total": 28000, "input": 1200, "output": 300,
+                                                          "cache": {"read": 26500, "write": 0}}}})
+        tokens = dict(task.session_details(st, 98304))["tokens"]
+        self.assertIn("27.7K in (26.5K from cache)", tokens)
+        self.assertEqual(st.as_dict()["cache_read_tokens"], 26500)
+
     def test_no_memory_lines_off_macos(self):
         from bonsai import events, task
         st = events.Stats()
         self.assertEqual(task.memory_bits(st), [])
-        self.assertNotIn("wired", task.session_stats_line(st))
+        self.assertNotIn("memory", [k for k, _ in task.session_details(st, 98304)])
 
 
 class ActiveRunTests(IsolatedTest):

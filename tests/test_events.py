@@ -139,3 +139,13 @@ class UntrustedTextTests(unittest.TestCase):
         from bonsai.plan import Plan
         t = Plan.tasks({"tasks": [{"id": "T1\x1b[8m", "title": self.EVIL}]})[0]
         self.assertClean([t.id, t.title])
+
+
+class SparklineTests(unittest.TestCase):
+    def test_scaling_and_width(self):
+        from bonsai import ui
+        self.assertEqual(ui.sparkline([0, 1, 2, 3, 4, 5, 6, 7]), "▁▂▃▄▅▆▇█")
+        self.assertEqual(ui.sparkline([5, 5, 5]), "▄▄▄")                 # no range: flat middle
+        self.assertEqual(ui.sparkline([2, 4], lo=0, hi=8), "▃▅")
+        self.assertEqual(len(ui.sparkline(list(range(200)), width=50)), 50)
+        self.assertEqual(ui.sparkline([]), "")

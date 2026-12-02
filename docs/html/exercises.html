@@ -60,8 +60,8 @@ a reused pid). <a class="ref" href="api-server.html#is_own_process"><code>server
 
 <details><summary>9. The <code>fast</code> profile decodes faster but has half the window of <code>long</code>. What
 does that cost in a task run?</summary>
-<p>More sessions end at full context (<a class="ref" href="api-task.html#ContextGuard"><code>task.ContextGuard</code></a>), so tasks get split more and each extra session pays the
-~4-minute start-up. Whether speed wins depends on the task; that is what the eval suites measure.</p></details>
+<p>More sessions end at full context (<a class="ref" href="api-task.html#ContextGuard"><code>task.ContextGuard</code></a>), so tasks get split more and each extra session pays a
+start-up (under a minute with a warm prompt cache, minutes without). Whether speed wins depends on the task; that is what the eval suites measure.</p></details>
 
 <details><summary>10. An eval run shows a perfect score but "Possible access to hidden checks". What does that mean?</summary>
 <p>A tool call's input or output mentioned the task folder, <code>reference.patch</code> or another run

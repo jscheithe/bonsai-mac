@@ -197,6 +197,27 @@ def confirm(question: str, default: bool = False, assume_yes: bool = False) -> b
 # --------------------------------------------------------------------------
 # Formatting helpers
 
+SPARKS = "▁▂▃▄▅▆▇█"
+
+
+def sparkline(values: Sequence[float], lo: float | None = None, hi: float | None = None, width: int = 60) -> str:
+    """One bar per value, scaled between lo and hi (default: the values' own range).
+    More values than `width` are averaged into `width` bars."""
+    vals = [float(v or 0) for v in values]
+    if len(vals) > width:
+        step = len(vals) / width
+        vals = [sum(vals[int(i * step):max(int((i + 1) * step), int(i * step) + 1)])
+                / len(vals[int(i * step):max(int((i + 1) * step), int(i * step) + 1)]) for i in range(width)]
+    if not vals:
+        return ""
+    lo = min(vals) if lo is None else lo
+    hi = max(vals) if hi is None else hi
+    if hi - lo < 1e-9:
+        return SPARKS[3] * len(vals)
+    top = len(SPARKS) - 1
+    return "".join(SPARKS[max(0, min(top, round((v - lo) / (hi - lo) * top)))] for v in vals)
+
+
 def duration(seconds: float) -> str:
     seconds = int(max(0, seconds))
     h, rem = divmod(seconds, 3600)

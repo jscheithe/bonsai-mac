@@ -98,8 +98,8 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   <li><strong>Judge the outcome.</strong> Time limit reached → exit 2. Ctrl-C → exit 130 (resume with
     <code>bonsai task</code>). A failed session (non-zero exit, or an error before any step) is counted, its Kilo
     session deleted unless <code>--keep-failed</code>; two in a row → exit 1. Otherwise print the outcome line
-    (<a class="ref" href="api-task.html#outcome_line"><code>task.outcome_line()</code></a>) and the session's numbers (<a class="ref" href="api-task.html#session_stats_line"><code>task.session_stats_line()</code></a>: steps, failed tool calls,
-    start-up, tokens, average speed, memory peaks), and after T0 warn if the plan looks too coarse (<a class="ref" href="api-task.html#plan_quality_notes"><code>task.plan_quality_notes()</code></a>).</li>
+    (<a class="ref" href="api-task.html#outcome_line"><code>task.outcome_line()</code></a>) and the session's numbers below it (<a class="ref" href="api-task.html#session_details"><code>task.session_details()</code></a>: work, tokens with
+    the cached share, speed, memory peaks), and after T0 warn if the plan looks too coarse (<a class="ref" href="api-task.html#plan_quality_notes"><code>task.plan_quality_notes()</code></a>).</li>
   <li><strong>Commit</strong> (with <code>--commit</code>): <a class="ref" href="api-task.html#git_commit"><code>task.git_commit()</code></a> adds and commits everything, through
     <a class="ref" href="api-gitsafe.html#run"><code>gitsafe.run()</code></a> so no hook or fsmonitor runs.</li>
   <li><strong>Context full again?</strong> If the context guard ended the session and the task isn't done, count it;
@@ -108,7 +108,11 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   <li><strong>Stall detection.</strong> Same fingerprint as before the session → a warning; twice in a row → exit 1.</li>
 </ol>
 <p>When the loop ends, <a class="ref" href="api-task.html#_final"><code>task._final()</code></a> prints the reason, this run's totals (<a class="ref" href="api-task.html#run_totals"><code>task.run_totals()</code></a>: tool calls,
-tokens, peak context, average speed, memory peaks) and the time across all runs of this plan.</p>
+tokens, peak context, average speed, memory peaks) and the time across all runs of this plan. With two sessions or
+more, <a class="ref" href="api-task.html#print_run_report"><code>task.print_run_report()</code></a> adds a table with one row per session (<a class="ref" href="api-task.html#session_table"><code>task.session_table()</code></a>: result, time, tools,
+peak context, speed, wired memory, swap, start-up) and, from three sessions on, one sparkline per measure
+(<a class="ref" href="api-task.html#trend_rows"><code>task.trend_rows()</code></a>, drawn by <a class="ref" href="api-ui.html#sparkline"><code>ui.sparkline()</code></a>), so the session that took longest or needed the most memory stands
+out. Eval reports get the same table.</p>
 
 <h2 id="run-kilo">5. Inside run_kilo: events, guards, ending a session</h2>
 <p><a class="ref" href="api-task.html#run_kilo"><code>task.run_kilo()</code></a> is the piece that runs and supervises one <code>kilo run</code>:</p>
@@ -130,6 +134,9 @@ tokens, peak context, average speed, memory peaks) and the time across all runs 
         anyway ends the session too.</li>
     </ul></li>
   <li>The <code>deadline</code> (the <code>--max-minutes</code> limit) is checked on every pass, events or not.</li>
+  <li>Once the runner has ended a session, the daemon reports the abort as an error, and a tool call it cut off as
+    failed. <a class="ref" href="api-events.html#Stats-add"><code>events.Stats.add()</code></a> gets <code>after_end</code> then, so neither counts as a failure, and the abort
+    message isn't printed (<a class="ref" href="api-events.html#is_abort"><code>events.is_abort()</code></a>).</li>
   <li>Every <a class="ref" href="api-task.html#MEMORY_SAMPLE_SECS"><code>task.MEMORY_SAMPLE_SECS</code></a> seconds it reads memory (<a class="ref" href="api-server.html#memory"><code>server.memory()</code></a>, macOS) into the statistics
     (<a class="ref" href="api-events.html#Stats-add_memory"><code>events.Stats.add_memory()</code></a>: peak wired, lowest available, swap growth, worst pressure). Every
     <code>status_minutes</code> (<a class="ref" href="api-task.html#status_interval"><code>task.status_interval()</code></a>) it prints a <a class="ref" href="api-task.html#status_line"><code>task.status_line()</code></a> that stays in the output,

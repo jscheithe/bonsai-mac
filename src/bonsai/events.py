@@ -33,6 +33,11 @@ def parse(line: str) -> dict | None:
     return ev if isinstance(ev, dict) and "type" in ev else None
 
 
+def is_abort(ev: dict) -> bool:
+    """An error event that only reports that the session was aborted."""
+    return ev.get("type") == "error" and "abort" in error_message(ev).lower()
+
+
 def is_compaction(ev: dict) -> bool:
     part = ev.get("part") or {}
     meta = part.get("metadata") or {}
@@ -69,6 +74,7 @@ class Stats:
     started_ms: int = 0
     first_compaction: dict | None = None   # where the session was when context first overflowed
     first_step_s: float = 0.0  # session start to the first finished step: mostly the cold prefill
+    cache_read_tokens: int = 0  # prompt tokens served from the server's cache (not prefilled again)
     speed_sum: float = 0.0     # sum and count of per-step generation speeds, for the average
     speed_n: int = 0
     # Memory, sampled by the runner while the session runs (macOS; 0 / "" elsewhere)
@@ -89,7 +95,9 @@ class Stats:
         if order.get(pressure, 0) > order.get(self.pressure, 0):
             self.pressure = pressure
 
-    def add(self, ev: dict) -> None:
+    def add(self, ev: dict, after_end: bool = False) -> None:
+        """Count one event. `after_end`: the runner already ended this session, so an
+        "Aborted" error and tool calls cut off by it are the runner's doing, not failures."""
         self.session_id = self.session_id or str(ev.get("sessionID") or "")
         ts = ev.get("timestamp")
         if isinstance(ts, (int, float)) and not self.started_ms:
@@ -104,6 +112,7 @@ class Stats:
                 self.context = total
                 self.peak_context = max(self.peak_context, total)
             self.input_tokens += int(tok.get("input") or 0)
+            self.cache_read_tokens += int((tok.get("cache") or {}).get("read") or 0)
             self.output_tokens += int(tok.get("output") or 0) + int(tok.get("reasoning") or 0)
             gen = (part.get("metrics") or {}).get("generation")
             if isinstance(gen, (int, float)) and gen > 0:
@@ -113,7 +122,8 @@ class Stats:
         elif kind == "tool_use":
             self.tools += 1
             state = part.get("state") or {}
-            if state.get("status") == "error" or (state.get("metadata") or {}).get("exit") not in (None, 0):
+            failed = state.get("status") == "error" or (state.get("metadata") or {}).get("exit") not in (None, 0)
+            if failed and not after_end:   # a call cut off because the runner ended the session isn't a failure
                 self.tool_errors += 1
             tool = part.get("tool") or ""
             self.last_tool = tool
@@ -133,13 +143,15 @@ class Stats:
             elif part.get("text"):
                 self.last_text = str(part["text"]).strip()
         elif kind == "error":
-            self.errors.append(error_message(ev))
+            if not (after_end and is_abort(ev)):
+                self.errors.append(error_message(ev))
 
     def as_dict(self) -> dict:
         return {
             "session_id": self.session_id, "steps": self.steps, "tools": self.tools,
             "tool_errors": self.tool_errors, "context": self.context, "peak_context": self.peak_context,
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+            "cache_read_tokens": self.cache_read_tokens,
             "tok_per_s": round(self.tok_per_s, 2), "compactions": self.compactions,
             "first_compaction": self.first_compaction, "first_step_s": round(self.first_step_s, 1),
             "errors": self.errors, "files_edited": sorted(self.files_edited),

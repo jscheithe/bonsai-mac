@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from bonsai import events, server, ui  # noqa: E402
 from bonsai.plan import Task  # noqa: E402
-from bonsai.task import (outcome_line, session_stats_line, session_summary, status_line,  # noqa: E402
+from bonsai.task import (outcome_line, session_details, session_summary, status_line,  # noqa: E402
                          task_header)
 
 GB = 2**30
@@ -70,11 +70,11 @@ def main() -> None:
             print(status_line(600, stats(4, 2, 29_800, 29_800, [6.1, 6.0, 5.9, 5.8]), WINDOW, mem))
         for line in events.render(ev, ROOT):
             print(line)
-    end = stats(6, 5, 31_200, 31_200, [6.1, 6.0, 5.9, 5.8, 5.9, 5.9], 172_400, 2_900, 238)
+    end = stats(6, 5, 31_200, 31_200, [6.1, 6.0, 5.9, 5.8, 5.9, 5.9], 31_400, 2_900, 44)
     end.add_memory(int(11.7 * GB), int(2.2 * GB), 0, "normal", 0)
-    summary = session_summary(742, end.tools, end.peak_context, WINDOW, end.tok_per_s, 0, False)
-    print(outcome_line("T2", "done", summary, "T3", 3, 11))
-    print(session_stats_line(end))
+    end.cache_read_tokens = 141_000
+    print(outcome_line("T2", "done", session_summary(742), "T3", 3, 11))
+    ui.kv(session_details(end, WINDOW))
     print()
     print(task_header(Task("T3", "write the array index parser (digits, no leading zeros, \"-\")", "pending",
                            "small", 7, [], {}), 4))

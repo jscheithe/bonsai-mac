@@ -149,7 +149,8 @@ start-up and some re-reading. `report.md` counts both: "sessions ended at full
 context" and "session start-up" (the wait for the first answer, mostly the
 prefill of Kilo's prompt). It also lists the average generation speed and, on
 macOS, the memory peaks (wired, lowest available, swap growth, worst memory
-pressure), sampled every 15 seconds while the sessions ran. Compare, for example:
+pressure), sampled every 15 seconds while the sessions ran, and a table with one
+row per session. Compare, for example:
 
 ```sh
 bonsai eval run parson-json-pointer -p long

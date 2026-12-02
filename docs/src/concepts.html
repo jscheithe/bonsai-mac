@@ -18,8 +18,11 @@ use windows of 48K, 96K and 128K tokens (K = 1,024).</p>
 <tr><td><strong>prefill</strong></td><td>the model reads the whole prompt</td><td>~55–65 tokens/s</td></tr>
 <tr><td><strong>decode</strong></td><td>it writes the answer, one token at a time</td><td>~6–9 tokens/s</td></tr>
 </tbody></table>
-<p>So a fresh session, which must prefill Kilo's 15K-token prompt, waits about four minutes for its first token.
-Later turns reuse the server's <em>prompt cache</em> (the already-processed prefix) and answer in seconds. This is
+<p>So a session that must prefill Kilo's 15K-token prompt from scratch waits about four minutes for its first
+token. The server keeps a <em>prompt cache</em> (the already-processed prefix): later turns reuse it, and so do later
+sessions while Kilo's prompt is still in it, which is the normal case in a task run. In a measured run
+(parson-array-find on <code>long</code>) every session started within 37–53 seconds. Kilo reports cached prompt tokens separately (<code>tokens.cache.read</code>), and
+bonsai-mac shows them as "N in (M from cache)". This is
 why bonsai-mac measures "session start-up" separately (<code>first_step_s</code> in [[events.Stats]]) and why its
 provider timeout in Kilo is 90 minutes ([[kilo.provider_block]]).</p>
 
