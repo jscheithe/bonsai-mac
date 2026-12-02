@@ -48,7 +48,10 @@ so nothing can swap it out during a long run.</p>
 <h2 id="start-stop">Start, load, stop</h2>
 <ul>
   <li><a class="ref" href="api-server.html#prepare"><code>server.prepare()</code></a> finds the binaries and the model (<a class="ref" href="api-config.html#find_llama_server"><code>config.find_llama_server()</code></a>, <a class="ref" href="api-config.html#find_llama_swap"><code>config.find_llama_swap()</code></a>,
-    <a class="ref" href="api-config.html#find_model"><code>config.find_model()</code></a>) and writes the YAML to the state folder.</li>
+    <a class="ref" href="api-config.html#find_model"><code>config.find_model()</code></a>) and writes the YAML to the state folder. The chat template goes there too
+    (<a class="ref" href="api-server.html#template_copy"><code>server.template_copy()</code></a>): a path into the installed package disappears when bonsai is reinstalled, and a
+    running llama-swap would then fail every model process it starts. If the running server's config refers to a
+    file that is gone anyway (<a class="ref" href="api-server.html#missing_files"><code>server.missing_files()</code></a>), the next run restarts it, or says why it can't.</li>
   <li><a class="ref" href="api-server.html#start_detached"><code>server.start_detached()</code></a> starts llama-swap in its own session (it survives Ctrl-C and closing the terminal),
     appends its output to <code>server.log</code> (llama-swap's and, with <code>logToStdout: both</code>, every
     llama-server's: why a model process ended is only there; <a class="ref" href="api-server.html#trim_log"><code>server.trim_log()</code></a> keeps it under 10 MB plus one old

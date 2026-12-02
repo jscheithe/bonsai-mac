@@ -36,14 +36,14 @@ class ServerError(RuntimeError):
 # Config generation
 
 def server_command(settings: Settings, profile: Profile, llama_server: Path, model: Path,
-                   port: str = "${PORT}") -> list[str]:
+                   port: str = "${PORT}", template: Path | None = None) -> list[str]:
     args = [
         str(llama_server), "-m", str(model),
         "--host", "127.0.0.1", "--port", port, "--alias", profile.model_id,
         "-c", str(profile.context), "-ctk", profile.kv, "-ctv", profile.kv,
         *cfg.SERVER_FLAGS,
         *profile.sampling_args,
-        "--chat-template-file", str(cfg.chat_template_path()),
+        "--chat-template-file", str(template or cfg.chat_template_path()),
     ]
     if profile.reasoning_budget > 0:
         args += ["--reasoning-budget", str(profile.reasoning_budget),
@@ -55,7 +55,8 @@ def _yaml_str(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)  # JSON strings are valid YAML scalars
 
 
-def swap_config(settings: Settings, llama_server: Path, model: Path, only: str | None = None) -> str:
+def swap_config(settings: Settings, llama_server: Path, model: Path, only: str | None = None,
+                template: Path | None = None) -> str:
     """Render llama-swap's YAML. `only` limits it to one profile (no swapping)."""
     profiles = [settings.profile(only)] if only else list(settings.profiles.values())
     ttl = max(0, settings.idle_unload_minutes) * 60
@@ -72,7 +73,7 @@ def swap_config(settings: Settings, llama_server: Path, model: Path, only: str |
     ]
     for p in profiles:
         cmd = " ".join(shlex.quote(a) if a != "${PORT}" else a
-                       for a in server_command(settings, p, llama_server, model))
+                       for a in server_command(settings, p, llama_server, model, template=template))
         lines += [
             f"  {p.model_id}:",
             f"    name: {_yaml_str(f'Ternary Bonsai 2.5 27B ({p.name}: {p.label})')}",
@@ -288,8 +289,41 @@ def prepare(settings: Settings, only: str | None = None) -> Prepared:
         raise ServerError("model file not found; run `bonsai setup` to download it")
     path = swap_config_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(swap_config(settings, llama_server, model, only))
+    path.write_text(swap_config(settings, llama_server, model, only, template=template_copy()))
     return Prepared(llama_swap, path, only)
+
+
+def template_copy() -> Path:
+    """The chat template, copied next to the server config. The server must not refer to a
+    file inside the installed package: reinstalling or upgrading bonsai deletes that, and
+    every model process the running server starts afterwards fails at once."""
+    src, dest = cfg.chat_template_path(), cfg.state_dir() / "chat_template.jinja"
+    text = src.read_bytes()
+    if not dest.exists() or dest.read_bytes() != text:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(text)
+    return dest
+
+
+def missing_files() -> list[str]:
+    """Files the current server config refers to (llama-server, model, chat template) that are
+    gone, e.g. after reinstalling bonsai or llama.cpp. A running llama-swap keeps its config;
+    each new model process it starts would fail ("upstream command exited prematurely")."""
+    try:
+        text = swap_config_file().read_text()
+    except OSError:
+        return []
+    lines, missing = text.splitlines(), []
+    for i, line in enumerate(lines[:-1]):
+        if line.strip() != "cmd: |":
+            continue
+        try:
+            args = shlex.split(lines[i + 1].replace("${PORT}", "0"))
+        except ValueError:
+            continue
+        paths = [args[0]] + [args[j + 1] for j, a in enumerate(args[:-1]) if a in ("-m", "--chat-template-file")]
+        missing += [p for p in paths if not Path(p).exists() and p not in missing]
+    return missing
 
 
 def swap_argv(prep: Prepared, settings: Settings) -> list[str]:

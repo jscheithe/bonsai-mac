@@ -5,6 +5,7 @@ from pathlib import Path
 
 from helpers import IsolatedTest
 
+from bonsai import config as cfg
 from bonsai import server
 from bonsai.config import Settings
 
@@ -111,6 +112,55 @@ class ServerLogTests(IsolatedTest):
                 mock.patch.object(server.os, "kill", side_effect=lambda pid, sig: killed.append(pid)):
             server.stop(Settings.load())
         self.assertEqual(killed, [111])                       # also one that listens on no port
+
+
+class ReinstallTests(IsolatedTest):
+    """Reinstalling bonsai deleted the chat template the running server's config pointed at."""
+
+    def test_the_server_uses_a_copy_of_the_template(self):
+        settings = Settings.load()
+        binaries = self.tmp / "bin"
+        binaries.mkdir()
+        for name in ("llama-server", "llama-swap"):
+            (binaries / name).write_text("#!/bin/sh\n")
+            (binaries / name).chmod(0o755)
+        model = self.tmp / "m.gguf"
+        model.write_text("")
+        settings.llama_server, settings.llama_swap, settings.model = (str(binaries / "llama-server"),
+                                                                     str(binaries / "llama-swap"), str(model))
+        with mock.patch.object(cfg, "find_model", return_value=model):
+            server.prepare(settings)
+        text = server.swap_config_file().read_text()
+        copy = server.template_copy()
+        self.assertIn(f"--chat-template-file {copy}", text)
+        self.assertNotIn("site-packages", text)
+        self.assertEqual(copy.read_bytes(), cfg.chat_template_path().read_bytes())
+        self.assertEqual(server.missing_files(), [])
+        copy.unlink()                                          # e.g. bonsai reinstalled the old way
+        model.unlink()
+        self.assertEqual(server.missing_files(), [str(model), str(copy)])
+
+    def test_a_running_server_with_missing_files_is_restarted(self):
+        from bonsai import task
+        s = Settings.load()
+        with mock.patch.object(server, "is_up", return_value=True), \
+                mock.patch.object(server, "current_mode", return_value="all"), \
+                mock.patch.object(server, "missing_files", return_value=["/gone/chat_template.jinja"]), \
+                mock.patch.object(server, "served_models", return_value=[]), \
+                mock.patch.object(task, "running_tasks", return_value=[]), \
+                mock.patch.object(server, "stop") as stop, mock.patch.object(server, "start_detached") as start:
+            rc, out = self.capture(task.ensure_server, s, s.profile("long"), load=False)
+        stop.assert_called_once()
+        start.assert_called_once()
+        self.assertIn("files that are gone", out)
+        with mock.patch.object(server, "is_up", return_value=True), \
+                mock.patch.object(server, "current_mode", return_value="all"), \
+                mock.patch.object(server, "missing_files", return_value=["/gone/chat_template.jinja"]), \
+                mock.patch.object(task, "running_tasks", return_value=[{"project": "/p", "local": True}]), \
+                mock.patch.object(server, "stop") as stop:
+            with self.assertRaises(SystemExit):
+                self.capture(task.ensure_server, s, s.profile("long"), load=False)
+        stop.assert_not_called()                               # a run depends on it: only say so
 
 
 class MemoryTests(unittest.TestCase):

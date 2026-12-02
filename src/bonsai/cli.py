@@ -166,6 +166,10 @@ def cmd_status(a, s: Settings) -> int:
         pid = server.server_pid(s)
         detail = "pinned to " + mode if mode not in (None, "all") else "all profiles"
         rows.append(("server", f"{ui.leaf('●')} {s.base_url} {ui.muted(f'({detail}' + (f', pid {pid})' if pid else ')'))}"))
+        gone = server.missing_files()
+        if gone:
+            rows.append(("problem", ui.error_text(f"refers to {ui.home_path(gone[0])}, which is gone; new models "
+                                                  "won't start") + " " + ui.muted("· bonsai start --restart")))
         running = server.running_models(s)
         rows.append(("loaded", ", ".join(f"{r.get('model')} {ui.muted('(' + str(r.get('state')) + ')')}"
                                          for r in running) or ui.muted("nothing (loads on first request)")))

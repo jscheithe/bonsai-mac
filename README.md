@@ -289,7 +289,9 @@ On macOS Kilo uses Seatbelt. See Kilo's
   processes still running and the programs using the most memory. Usually it's
   memory: close browsers and other large apps, or use a smaller profile. A model
   process left over from an earlier server holds memory too: `bonsai stop` ends
-  it. The log is `~/Library/Logs/bonsai/server.log`; past 10 MB it moves to
+  it. After reinstalling bonsai or llama.cpp, a server that was already running may
+  refer to files that are gone; `bonsai status` says so, and the next run restarts it
+  (or `bonsai start --restart`). The log is `~/Library/Logs/bonsai/server.log`; past 10 MB it moves to
   `server.log.1` and starts again, so at most about 20 MB are kept.
 - **The Mac stalls.** The model's memory can't be swapped out. See
   [memory and swap](docs/measurements.md#memory-swap-and-the-crash).

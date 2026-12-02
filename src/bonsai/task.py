@@ -204,6 +204,10 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
 def ensure_server(settings: Settings, profile: Profile, load: bool = True) -> None:
     """Make sure llama-swap answers and (optionally) the profile is loaded."""
     server.trim_log(server.log_file())
+    gone = server.missing_files() if server.is_up(settings) and server.current_mode() else []
+    if gone:
+        _restart_for(settings, f"it refers to files that are gone (bonsai or llama.cpp reinstalled?): "
+                               f"{ui.home_path(gone[0])}", "with the current files")
     if not server.is_up(settings):
         with ui.Spinner("starting the model server") as sp:
             try:
@@ -256,6 +260,28 @@ def explain_server_failure() -> None:
     if users:
         ui.hint("most memory now: " + ", ".join(f"{name} {gb:.1f} GB" for name, gb in users))
     ui.hint("free memory (close browsers), or try a smaller profile: --profile lite")
+
+
+def _restart_for(settings: Settings, problem: str, result: str) -> None:
+    """Restart the model server because of `problem`, unless a run depends on it or bonsai
+    didn't start it in its default mode."""
+    mode = server.current_mode()
+    other = next((Path(r["project"]) for r in running_tasks() if r.get("local", True)), None)
+    why = ("it was not started by `bonsai start`" if mode is None else
+           f"it is pinned to `{mode}` (bonsai start --only {mode})" if mode != "all" else
+           f"another task run uses it ({ui.home_path(other)})" if other else "")
+    if why:
+        ui.fail(f"the model server needs a restart: {problem}; but {why}")
+        ui.hint("restart it when that's done: bonsai start --restart")
+        raise SystemExit(1)
+    with ui.Spinner(f"restarting the model server: {problem}") as sp:
+        try:
+            server.stop(settings)
+            server.start_detached(settings)
+        except server.ServerError as exc:
+            sp.failed(str(exc))
+            raise SystemExit(1)
+        sp.update(text=f"model server restarted {result} ({problem})")
 
 
 def _serve_new_profile(settings: Settings, profile: Profile) -> None:
