@@ -85,6 +85,8 @@ def cmd_start(a, s: Settings) -> int:
     if server.is_up(s):
         # A plain `bonsai start` never restarts: that could cut off a running task.
         if a.restart or (a.only and mode != want):
+            if _server_in_use(a.yes, "restarting the server"):
+                return 1
             with ui.Spinner("stopping the running server") as sp:
                 server.stop(s)
                 sp.update(text="stopped the running server")
@@ -110,7 +112,23 @@ def cmd_start(a, s: Settings) -> int:
     return 0
 
 
+def _server_in_use(assume_yes: bool, what: str) -> bool:
+    """True if a run uses the local model and the user doesn't want to cut it off."""
+    from .task import running_tasks
+    users = [r for r in running_tasks() if r.get("local", True)]
+    if not users:
+        return False
+    ui.warn(f"a bonsai task is running on the local model ({ui.home_path(users[0]['project'])}"
+            + (f" and {len(users) - 1} more" if len(users) > 1 else "") + f"); {what} ends its current session")
+    if ui.confirm(f"{what[:1].upper() + what[1:]} anyway?", assume_yes=assume_yes):
+        return False
+    ui.info("left the server running" + ("" if sys.stdin.isatty() else " (-y does it without asking)"))
+    return True
+
+
 def cmd_stop(a, s: Settings) -> int:
+    if server.is_up(s) and _server_in_use(a.yes, "stopping the server"):
+        return 1
     with ui.Spinner("stopping the model server") as sp:
         stopped = server.stop(s)
         sp.update(text="server stopped; model memory freed" if stopped else "server was not running")
@@ -484,9 +502,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--only", metavar="PROFILE",
                     help="serve only this profile, so no other request can swap it out (good for long runs)")
     sp.add_argument("--restart", action="store_true", help="restart if already running")
+    sp.add_argument("-y", "--yes", action="store_true", help="restart even if a running task uses the server")
     sp.add_argument("--foreground", action="store_true", help=argparse.SUPPRESS)
 
-    add("stop", cmd_stop, "Stop the server and unload the model.")
+    sp = add("stop", cmd_stop, "Stop the server and unload the model.")
+    sp.add_argument("-y", "--yes", action="store_true", help="stop even if a running task uses the server")
     sp = add("status", cmd_status, "Show the server, loaded model, memory and the task in this directory.")
     sp.add_argument("-v", "--verbose", action="store_true", help="also query the Kilo daemon")
     add("profiles", cmd_profiles, "List profiles: context size, KV cache, memory and speed.")

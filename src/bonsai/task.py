@@ -235,7 +235,7 @@ def _serve_new_profile(settings: Settings, profile: Profile) -> None:
     """The running llama-swap was started before `profile` existed (a new entry in
     config.json, or a profile a suite defines). Restart it if nothing else depends on it."""
     mode = server.current_mode()
-    other = active_project(local_only=True)
+    other = next((Path(r["project"]) for r in running_tasks() if r.get("local", True)), None)
     why = ""
     if mode is None:
         why = "it was not started by `bonsai start`"
@@ -315,8 +315,8 @@ def sync_kilo_profiles(settings: Settings) -> None:
     if changed:
         ui.ok("updated Kilo's bonsai models from your profiles")
         k = cfg.find_kilo()
-        if k and kilo.restart_daemon_if_running(k):
-            ui.ok("restarted the Kilo daemon so it sees them")
+        if k:
+            restart_daemon_when_free(k, "so it sees them")
 
 
 def require_kilo_setup() -> Path:
@@ -386,11 +386,31 @@ def active_file() -> Path:
     return cfg.state_dir() / "active-task.json"
 
 
-def register_active(plan: Plan, local: bool = True) -> None:
+# What a session reports when the Kilo daemon it runs in went away (restarted or stopped)
+DAEMON_LOST = ("ECONNRESET", "ECONNREFUSED", "socket connection was closed", "Session not found",
+               "fetch failed", "Unable to connect")
+DAEMON_RETRIES = 2   # sessions repeated in a row after losing the daemon, before it counts as failing
+
+
+def lost_daemon(stats, result) -> bool:
+    """Did the session fail because its daemon went away, not because of the agent or model?"""
+    text = " ".join(map(str, [*stats.errors, *(result.stderr_tail or [])]))
+    return any(marker in text for marker in DAEMON_LOST)
+
+
+def runners_dir() -> Path:
+    """One file per `bonsai task` loop running on this machine (several can: a local and a cloud suite)."""
+    return cfg.state_dir() / "runners"
+
+
+def register_active(plan: Plan, local: bool = True, daemon: bool = False) -> None:
+    info = {"project": str(plan.project), "pid": os.getpid(), "local": local, "daemon": daemon,
+            "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
     path = active_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"project": str(plan.project), "pid": os.getpid(), "local": local,
-                                "started": time.strftime("%Y-%m-%dT%H:%M:%S")}) + "\n")
+    path.write_text(json.dumps(info) + "\n")
+    runners_dir().mkdir(parents=True, exist_ok=True)
+    (runners_dir() / f"{os.getpid()}.json").write_text(json.dumps(info) + "\n")
 
 
 def unregister_active() -> None:
@@ -399,6 +419,48 @@ def unregister_active() -> None:
             active_file().unlink()
     except (OSError, ValueError):
         pass
+    try:
+        (runners_dir() / f"{os.getpid()}.json").unlink()
+    except OSError:
+        pass
+
+
+def running_tasks() -> list[dict]:
+    """The `bonsai task` loops running now, other than this process (stale entries are dropped)."""
+    found = []
+    for path in sorted(runners_dir().glob("*.json")) if runners_dir().is_dir() else []:
+        try:
+            info = json.loads(path.read_text())
+            pid = int(info["pid"])
+            project = Path(info["project"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if pid == os.getpid():
+            continue
+        if Plan(project).lock_owner() == pid:
+            found.append(info)
+        else:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    return found
+
+
+def restart_daemon_when_free(k: Path, why: str) -> bool:
+    """Restart Kilo's daemon so it reads the new config, unless a running task's sessions live
+    in it: restarting kills them. Returns True if it was restarted."""
+    users = [r for r in running_tasks() if r.get("daemon", True)]
+    if users:
+        where = ", ".join(ui.home_path(r["project"]) for r in users[:2]) + (" …" if len(users) > 2 else "")
+        ui.warn(f"not restarting the Kilo daemon {why}: a running bonsai task uses it ({where})")
+        ui.hint("its sessions would end; once the run is over: kilo daemon restart")
+        ui.hint("until then, new runs use standalone sessions with the new config")
+        return False
+    if kilo.restart_daemon_if_running(k):
+        ui.ok(f"restarted the Kilo daemon {why}")
+        return True
+    return False
 
 
 def active_project(local_only: bool = False) -> Path | None:
@@ -884,7 +946,7 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     except PlanError as exc:
         ui.fail(str(exc))
         return 1
-    register_active(plan, local=profile is not None)
+    register_active(plan, local=profile is not None, daemon=opts.use_daemon)
 
     caffeinate = keep_awake()
     daemon = None
@@ -920,7 +982,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
           k: Path, daemon: kilo.Daemon | None) -> int:
     started = time.monotonic()
     identity = folder_identity(plan.project)
-    iterations = stalls = fails = 0
+    iterations = stalls = fails = lost = 0
     full_task, full_count = "", 0   # the same task filling the context session after session
     exit_code, reason = 1, ""
     env = daemon.env() if daemon else None
@@ -968,6 +1030,16 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         if target.profile is not None and not server.is_up(settings):
             ui.warn("the model server stopped; starting it again")
             ensure_server(settings, target.profile)
+
+        if daemon:
+            # Someone may have restarted the daemon (new address and password) or stopped it.
+            fresh = kilo.ensure_daemon(k)
+            if fresh is None or fresh.stale:
+                ui.warn("the Kilo daemon is gone or runs an older Kilo config; sessions run standalone from here")
+                daemon, env = None, None
+            elif (fresh.url, fresh.password) != (daemon.url, daemon.password):
+                ui.info(f"the Kilo daemon was restarted; reconnected {ui.muted(fresh.url)}")
+                daemon, env = fresh, fresh.env()
 
         title = f"{project} #{n:02d} {task.id}: {task.title}"[:100]
         argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", cfg.KILO_AGENT,
@@ -1028,10 +1100,19 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
 
         summary = session_summary(result.seconds, s.compactions, cguard.fired)
 
+        if result.failed and daemon and lost_daemon(s, result) and lost < DAEMON_RETRIES:
+            lost += 1
+            ui.warn(f"{task.id}: the session lost its Kilo daemon (restarted or stopped?) after "
+                    f"{ui.duration(result.seconds)}; reconnecting and running {task.id} again")
+            ui.hint(f"log: {ui.home_path(log_path)}")
+            if s.session_id:
+                kilo.delete_session(k, s.session_id)
+            continue
+        lost = 0 if not result.failed else lost
         if result.failed:
             fails += 1
             why = s.errors[-1] if s.errors else (result.stderr_tail[-1] if result.stderr_tail else f"exit {result.rc}")
-            ui.fail(f"{task.id} failed: {ui.shorten(ui.safe(why), 100)}  {ui.muted(summary)}")
+            ui.fail(f"{task.id} failed: {ui.shorten(ui.safe(ui.strip_ansi(str(why))), 100)}  {ui.muted(summary)}")
             ui.kv(session_details(s, target.context))
             ui.hint(f"log: {ui.home_path(log_path)}")
             if s.session_id and not opts.keep_failed:

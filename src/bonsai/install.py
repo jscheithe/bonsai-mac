@@ -353,8 +353,9 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
               f"{ui.muted(ui.home_path(cfg.kilo_config_dir()))}")
         if kilo_bin:
             changed = ensure_sandbox(kilo_bin, assume_yes) or changed
-        if kilo_bin and (changed or any(c for _, c in files)) and kilo.restart_daemon_if_running(kilo_bin):
-            ui.ok("restarted the Kilo daemon so it picks up the new config")
+        if kilo_bin and (changed or any(c for _, c in files)):
+            from .task import restart_daemon_when_free
+            restart_daemon_when_free(kilo_bin, "so it picks up the new config")
     except kilo.KiloError as exc:
         ui.fail(str(exc))
         problems += 1
@@ -458,8 +459,9 @@ def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
         ui.ok(f"removed the `bonsai` provider from {ui.home_path(p)}" if p.name == "config.json"
               else f"deleted {ui.home_path(p)}")
     k = cfg.find_kilo()
-    if k and kilo_files and kilo.restart_daemon_if_running(k):
-        ui.ok("restarted the Kilo daemon so it forgets the provider")
+    if k and kilo_files:
+        from .task import restart_daemon_when_free
+        restart_daemon_when_free(k, "so it forgets the provider")
     for p in folders:
         shutil.rmtree(p, ignore_errors=True)
         ui.ok(f"deleted {ui.home_path(p)}")

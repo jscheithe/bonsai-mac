@@ -103,7 +103,8 @@ app.kilo.ai, so you can follow a long `bonsai task` run, answer questions or
 send a follow-up while you're away. Turn it on with `kilo remote`, `/remote`
 in a Kilo session, `KILO_REMOTE=1`, or `"remote_control": true` in your Kilo
 config ([Kilo blog](https://blog.kilo.ai/p/use-custom-models-on-remote-sessions)).
-After a config change, run `kilo daemon restart` so task sessions pick it up.
+After a config change, run `kilo daemon restart` so task sessions pick it up (not while a task runs: it ends
+the sessions in it; `bonsai setup` waits for that by itself).
 bonsai-mac notes at the start of a run when remote mode is on.
 
 Know what you're switching on:

@@ -44,10 +44,10 @@
 <table><thead><tr><th>argument</th><th>meaning</th><th>default</th></tr></thead><tbody><tr><td><code>-y, --yes</code></td><td>answer yes to every question</td><td></td></tr><tr><td><code>--keep-model</code></td><td>keep the downloaded model</td><td></td></tr></tbody></table>
 <h2 id="cmd-start"><code>bonsai start</code></h2>
 <p>Start the model server. Profiles load on first use; name one to load it now.</p>
-<table><thead><tr><th>argument</th><th>meaning</th><th>default</th></tr></thead><tbody><tr><td><code>[profile]</code></td><td>profile to load right away (see `bonsai profiles`)</td><td></td></tr><tr><td><code>--only</code></td><td>serve only this profile, so no other request can swap it out (good for long runs)</td><td></td></tr><tr><td><code>--restart</code></td><td>restart if already running</td><td></td></tr></tbody></table>
+<table><thead><tr><th>argument</th><th>meaning</th><th>default</th></tr></thead><tbody><tr><td><code>[profile]</code></td><td>profile to load right away (see `bonsai profiles`)</td><td></td></tr><tr><td><code>--only</code></td><td>serve only this profile, so no other request can swap it out (good for long runs)</td><td></td></tr><tr><td><code>--restart</code></td><td>restart if already running</td><td></td></tr><tr><td><code>-y, --yes</code></td><td>restart even if a running task uses the server</td><td></td></tr></tbody></table>
 <h2 id="cmd-stop"><code>bonsai stop</code></h2>
 <p>Stop the server and unload the model.</p>
-<p>No options.</p>
+<table><thead><tr><th>argument</th><th>meaning</th><th>default</th></tr></thead><tbody><tr><td><code>-y, --yes</code></td><td>stop even if a running task uses the server</td><td></td></tr></tbody></table>
 <h2 id="cmd-status"><code>bonsai status</code></h2>
 <p>Show the server, loaded model, memory and the task in this directory.</p>
 <table><thead><tr><th>argument</th><th>meaning</th><th>default</th></tr></thead><tbody><tr><td><code>-v, --verbose</code></td><td>also query the Kilo daemon</td><td></td></tr></tbody></table>

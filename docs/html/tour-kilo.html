@@ -85,8 +85,15 @@ name, password and start time from the daemon's state file (the password isn't p
   <li>avoids a <strong>stale</strong> daemon (<a class="ref" href="api-kilo.html#Daemon-stale"><code>kilo.Daemon.stale</code></a>): one started before your Kilo config last changed
     may still run with old settings, perhaps without the sandbox, so sessions run standalone instead.</li>
 </ul>
-<p>The daemon reads configuration only when it starts, which is why setup restarts it after changing the config
-(<a class="ref" href="api-kilo.html#restart_daemon_if_running"><code>kilo.restart_daemon_if_running()</code></a>).</p>
+<p>The daemon reads configuration only when it starts, which is why setup restarts it after changing the config. A
+restart ends every session running in it, so <a class="ref" href="api-task.html#restart_daemon_when_free"><code>task.restart_daemon_when_free()</code></a> does it only while no task run uses the
+daemon. Each running loop registers itself in <code>~/.local/state/bonsai/runners/</code> (<a class="ref" href="api-task.html#running_tasks"><code>task.running_tasks()</code></a>),
+since several can run at once (a local and a cloud suite). With a run going, setup says so and leaves the restart for
+later; new runs see a stale daemon and use standalone sessions meanwhile. <code>bonsai stop</code> and
+<code>bonsai start --restart</code> ask before cutting off a run on the local model.</p>
+<p>If the daemon is restarted anyway (<code>kilo daemon restart</code>), its address and password change. The runner
+reads them again before every session, and a session that ends with a lost connection (<a class="ref" href="api-task.html#lost_daemon"><code>task.lost_daemon()</code></a>) is run
+again instead of counting as a failure, up to <a class="ref" href="api-task.html#DAEMON_RETRIES"><code>task.DAEMON_RETRIES</code></a> times in a row.</p>
 
 <h2 id="sessions">Sessions</h2>
 <p>Every task session is a Kilo session with a readable title (<code>proj #04 T3: …</code>). Failed ones are deleted

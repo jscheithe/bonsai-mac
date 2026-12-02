@@ -49,9 +49,10 @@ def is_compaction(ev: dict) -> bool:
 def error_message(ev: dict) -> str:
     err = ev.get("error") or {}
     if isinstance(err, str):
-        return ui.safe(err)
+        return ui.safe(ui.strip_ansi(err))
     data = err.get("data") or {}
-    return ui.safe(data.get("message") or err.get("message") or err.get("name") or "unknown error")
+    # Kilo colours some messages ("\x1b[91mError: …"); the codes go before printing
+    return ui.safe(ui.strip_ansi(str(data.get("message") or err.get("message") or err.get("name") or "unknown error")))
 
 
 @dataclass

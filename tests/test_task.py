@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -217,6 +218,47 @@ class TaskLoopTests(IsolatedTest):
         self.assertIn("Connection refused", out)
         calls = [json.loads(l) for l in (self.tmp / "kilo.log").read_text().splitlines()]
         self.assertIn(["session", "delete", "ses_test0"], calls)
+
+    def _daemons(self, *urls):
+        """kilo.ensure_daemon answering with these daemons in turn (the last one from then on)."""
+        made = [kilo.Daemon(url=u, username="kilo", password=f"pw-{u}", started=time.time() + 3600) for u in urls]
+        calls = []
+
+        def ensure(_k):
+            calls.append(1)
+            return made[min(len(calls), len(made)) - 1]
+        return mock.patch.object(task.kilo, "ensure_daemon", side_effect=ensure)
+
+    def test_a_restarted_daemon_is_reconnected_and_the_session_repeated(self):
+        lost = [{"type": "error", "error": {"name": "UnknownError", "data": {
+            "message": "ECONNRESET: The socket connection was closed unexpectedly."}}}]
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        self.script(step(exit=1, events=lost),
+                    step(f"{add} T1", "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --status done"))
+        # start, session 1 (same daemon), then it was restarted: a new address and password
+        with self._daemons("http://127.0.0.1:1", "http://127.0.0.1:1", "http://127.0.0.1:2"):
+            rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("lost its Kilo daemon", out)
+        self.assertIn("reconnected", out)
+        attach = [r[r.index("--attach") + 1] for r in self.kilo_runs()]
+        self.assertEqual(attach, ["http://127.0.0.1:1", "http://127.0.0.1:2", "http://127.0.0.1:2"])
+
+    def test_a_daemon_that_keeps_going_away_fails_the_run(self):
+        lost = [{"type": "error", "error": {"name": "UnknownError", "data": {"message": "Session not found"}}}]
+        self.script(*[step(exit=1, events=lost)] * 5)
+        with self._daemons("http://127.0.0.1:1"):
+            rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(self.kilo_runs()), 2 + 2)           # two repeats, then two failures
+        self.assertIn("two failed sessions in a row", out)
+
+    def test_colour_codes_in_errors_are_not_printed(self):
+        err = [{"type": "error", "error": {"name": "E", "data": {"message": "\x1b[91m\x1b[1mError: \x1b[0mbroken"}}}]
+        self.script(step(exit=1, events=err), step(exit=1, events=err))
+        rc, out = self.run_task("Build it")
+        self.assertIn("failed: Error: broken", out)
 
     def test_stall_detection(self):
         self.script(step(), step(), step())
@@ -726,6 +768,45 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class RunnerRegisterTests(IsolatedTest):
+    """Several runs can go at once; what would cut their sessions off must know about all of them."""
+
+    def _runner(self, name, pid, **info):
+        project = self.tmp / name
+        Plan(project).create("g")
+        task.runners_dir().mkdir(parents=True, exist_ok=True)
+        (task.runners_dir() / f"{pid}.json").write_text(json.dumps({"project": str(project), "pid": pid, **info}))
+        return project
+
+    def test_running_tasks_and_the_daemon_restart(self):
+        live = self._runner("a", 4242, daemon=True, local=False)
+        self._runner("b", 4343, daemon=True)                       # its process is gone
+        with mock.patch.object(Plan, "lock_owner", lambda plan: 4242 if plan.project == live.resolve() else None):
+            self.assertEqual([r["project"] for r in task.running_tasks()], [str(live)])
+            self.assertFalse((task.runners_dir() / "4343.json").exists())   # stale entry removed
+            with mock.patch.object(task.kilo, "restart_daemon_if_running", return_value=True) as restart:
+                rc, out = self.capture(task.restart_daemon_when_free, Path("/bin/kilo"), "so it sees them")
+            restart.assert_not_called()
+            self.assertIn("not restarting the Kilo daemon so it sees them", out)
+            # nothing uses it any more: restart
+            with mock.patch.object(task, "running_tasks", return_value=[]), \
+                    mock.patch.object(task.kilo, "restart_daemon_if_running", return_value=True) as restart:
+                rc, out = self.capture(task.restart_daemon_when_free, Path("/bin/kilo"), "so it sees them")
+            restart.assert_called_once()
+
+    def test_stop_asks_while_a_local_run_uses_the_server(self):
+        from bonsai import cli
+        with mock.patch("bonsai.task.running_tasks", return_value=[{"project": str(self.tmp), "local": True}]), \
+                mock.patch.object(cli.server, "is_up", return_value=True), \
+                mock.patch.object(cli.server, "stop") as stop:
+            rc, out = self.capture(cli.main, ["stop"])
+            self.assertEqual(rc, 1)
+            stop.assert_not_called()
+            self.assertIn("-y does it without asking", out)
+            rc, out = self.capture(cli.main, ["stop", "-y"])
+            stop.assert_called_once()
+
+
 class ServeNewProfileTests(IsolatedTest):
     """A profile added after llama-swap started (config.json or a suite) needs a restart."""
 
@@ -741,7 +822,8 @@ class ServeNewProfileTests(IsolatedTest):
         with mock.patch.object(self.server, "is_up", return_value=True), \
                 mock.patch.object(self.server, "served_models", return_value=served), \
                 mock.patch.object(self.server, "current_mode", return_value=mode), \
-                mock.patch.object(self.task, "active_project", return_value=other), \
+                mock.patch.object(self.task, "running_tasks",
+                                  return_value=[{"project": str(other), "local": True}] if other else []), \
                 mock.patch.object(self.server, "stop") as stop, \
                 mock.patch.object(self.server, "start_detached") as start:
             try:
