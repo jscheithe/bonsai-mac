@@ -15,6 +15,54 @@ class CliTests(IsolatedTest):
         for word in ("setup", "code", "task", "start", "stop", "status", "watch", "bench", "eval"):
             self.assertIn(word, out)
 
+    def test_every_command_help_looks_like_the_main_help(self):
+        import argparse
+
+        def walk(parser, words):
+            yield words
+            for a in parser._actions:
+                if isinstance(a, argparse._SubParsersAction):
+                    for name, sub in a.choices.items():
+                        yield from walk(sub, words + [name])
+        for words in list(walk(cli.build_parser(), []))[1:]:
+            with self.assertRaises(SystemExit):
+                rc, out = self.capture(cli.main, words + ["--help"])
+            out = "\n".join(cli.help_lines(self._parser(words)))
+            self.assertIn("Usage", out, words)
+            self.assertNotIn("usage:", out, words)                  # not argparse's own layout
+            self.assertNotIn("positional arguments", out, words)
+            self.assertIn(f"bonsai {' '.join(words)}", out, words)
+            undocumented = [a.option_strings or a.dest for a in self._parser(words)._actions
+                            if not a.help and not isinstance(a, (argparse._HelpAction, argparse._SubParsersAction))]
+            self.assertEqual(undocumented, [], words)                # every argument says what it does
+
+    def _parser(self, words):
+        import argparse
+        parser = cli.build_parser()
+        for w in words:
+            parser = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices[w]
+        return parser
+
+    def test_command_help(self):
+        with self.assertRaises(SystemExit):
+            self.capture(cli.main, ["eval", "report", "--help"])
+        out = "\n".join(cli.help_lines(self._parser(["eval", "report"])))
+        self.assertIn("Rerun the checks and rewrite report.md.", out)
+        self.assertIn("bonsai eval report [options] [run]", out)
+        self.assertIn("Examples", out)
+        out = "\n".join(cli.help_lines(self._parser(["eval"])))
+        self.assertIn("Commands", out)
+        self.assertIn("clean", out)
+        self.assertIn("--evals dir", out)
+        out = "\n".join(cli.help_lines(self._parser(["checkpoint"])))
+        self.assertIn("--next text", out)                            # a placeholder, not the option again
+
+    def test_help_word_for_a_command(self):
+        with mock.patch.object(cli._Parser, "print_help") as shown:
+            with self.assertRaises(SystemExit):
+                self.capture(cli.main, ["help", "eval", "clean"])
+        shown.assert_called_once()
+
     def test_unknown_command(self):
         rc, out = self.capture(cli.main, ["serve"])
         self.assertEqual(rc, 2)

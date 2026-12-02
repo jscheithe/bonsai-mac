@@ -323,6 +323,8 @@ def cmd_eval(a, s: Settings) -> int:
             if a.force and not a.all:
                 raise evals.EvalError("--force goes with --all (a named run is always reported again)")
             return evals.report_all(root, force=a.force) if a.all else evals.report_cmd(root, a.run)
+        if a.eval_cmd == "clean":
+            return evals.clean(root, a.runs, force=a.force, assume_yes=a.yes)
         if a.eval_cmd == "analyze":
             return evals.analyze(root, a.run, model=a.model or "", force=a.force)
     except evals.EvalError as exc:
@@ -344,6 +346,115 @@ class _Parser(argparse.ArgumentParser):
         ui.fail(message)
         ui.hint(f"see: {self.prog} --help")
         raise SystemExit(2)
+
+    def print_help(self, file=None):
+        for line in help_lines(self):
+            ui.say(line)
+
+
+# --------------------------------------------------------------------------
+# `bonsai <command> --help`, in the style of `bonsai --help`
+
+HELP_COL = 31   # width of the name column, as in the top-level help
+# Placeholders for option values where the option's own name would just repeat itself
+PLACEHOLDERS = {"model_dir": "dir", "variant": "level", "task": "id", "next": "text", "done": "items",
+                "remaining": "items", "command": "cmd", "result": "text", "read_ranges": "ranges",
+                "sizes": "list", "repo": "url", "commit": "sha", "description": "text"}
+
+
+def _metavar(a: argparse.Action) -> str:
+    if a.choices and not isinstance(a, argparse._SubParsersAction):
+        return "|".join(map(str, a.choices))
+    if a.metavar:
+        return str(a.metavar).lower()
+    if a.type in (int, float):
+        return "N"
+    if a.option_strings and a.dest in PLACEHOLDERS:
+        return PLACEHOLDERS[a.dest]
+    return a.dest.replace("_", "-")
+
+
+def _positional(a: argparse.Action) -> str:
+    if isinstance(a, argparse._SubParsersAction):
+        return "<command>"
+    name = _metavar(a)
+    return {"?": f"[{name}]", "*": f"[{name} …]", "+": f"{name} …"}.get(a.nargs, name)
+
+
+def _visible(parser: argparse.ArgumentParser) -> list:
+    return [a for a in parser._actions
+            if a.help != argparse.SUPPRESS and not isinstance(a, argparse._HelpAction)]
+
+
+def usage_line(parser: argparse.ArgumentParser) -> str:
+    acts = _visible(parser)
+    parts = [parser.prog] + (["[options]"] if any(a.option_strings for a in acts) else [])
+    return " ".join(parts + [_positional(a) for a in acts if not a.option_strings])
+
+
+def _rows(rows: list, indent: int = 4) -> list[str]:
+    """Name/description rows like the top-level help, descriptions wrapped to the terminal."""
+    import textwrap
+    col = indent + HELP_COL
+    room = max(30, ui.width() - col)
+    out = []
+    for name, desc in rows:
+        wrapped = textwrap.wrap(desc, room) or [""]
+        pad = HELP_COL - ui.visible_len(name)
+        if pad < 2:                       # a long name gets the description on the next line
+            out.append(" " * indent + name)
+            out += [" " * col + w for w in wrapped]
+            continue
+        out.append(" " * indent + name + " " * pad + wrapped[0])
+        out += [" " * col + w for w in wrapped[1:]]
+    return out
+
+
+def _epilog(text: str) -> list[str]:
+    """`examples:` followed by commands with `# comments`, or a plain note."""
+    lines = text.strip("\n").splitlines()
+    head = lines[0].strip()
+    if head.endswith(":") and len(lines) > 1:
+        out = ["", f"  {ui.style(head[:-1].capitalize(), 'trunk')}"]
+        body = [l.strip() for l in lines[1:] if l.strip()]
+        cmds = [l.split("#", 1)[0].rstrip() for l in body]
+        # align the comments, but not behind an outlier: long commands without one don't count
+        pad = max([len(c) for c, l in zip(cmds, body) if "#" in l and len(c) <= 44] or [0])
+        for cmd, line in zip(cmds, body):
+            note = line[len(cmd):].strip()
+            out.append(f"    {ui.accent(cmd.ljust(pad) if note else cmd)}" + (f"  {ui.muted(note)}" if note else ""))
+        return out
+    import textwrap
+    return [""] + [f"  {ui.muted(w)}" for w in textwrap.wrap(" ".join(lines), ui.width() - 4)]
+
+
+def help_lines(parser: argparse.ArgumentParser) -> list[str]:
+    import textwrap
+    acts = _visible(parser)
+    out = ["", f"  {ui.style(parser.prog, 'leaf', 'bold')}"]
+    if parser.description:
+        desc = parser.description[:1].upper() + parser.description[1:]
+        out += [f"    {w}" for w in textwrap.wrap(desc, ui.width() - 6)]
+    out += ["", f"  {ui.style('Usage', 'trunk')}", f"    {ui.accent(usage_line(parser))}"]
+    for a in acts:
+        if isinstance(a, argparse._SubParsersAction):
+            out += ["", f"  {ui.style('Commands', 'trunk')}"]
+            out += _rows([(ui.accent(c.dest), c.help or "") for c in a._choices_actions])
+    args = [a for a in acts if not a.option_strings and not isinstance(a, argparse._SubParsersAction)]
+    if args:
+        out += ["", f"  {ui.style('Arguments', 'trunk')}"]
+        out += _rows([(ui.accent(_positional(a)), a.help or "") for a in args])
+    opts = [a for a in acts if a.option_strings]
+    if opts:
+        out += ["", f"  {ui.style('Options', 'trunk')}"]
+        out += _rows([(ui.accent(", ".join(a.option_strings))
+                       + (" " + ui.muted(_metavar(a)) if a.nargs != 0 else ""), a.help or "") for a in opts])
+    if parser.epilog:
+        out += _epilog(parser.epilog)
+    tail = "  " + ui.muted("Details:") + " bonsai " + parser.prog.split(" ", 1)[-1] + " <command> --help" \
+        if any(isinstance(a, argparse._SubParsersAction) for a in acts) else ""
+    out += ["", tail] if tail else []
+    return out + [""]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -419,7 +530,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("checkpoint", cmd_checkpoint, "Record task progress in .bonsai/ (used by the agent).")
     sp.add_argument("--task", default="", help="task id (default: the current task)")
     sp.add_argument("--next", default="", help="exact next action")
-    sp.add_argument("--status", default="in_progress", choices=("in_progress", "done", "blocked"))
+    sp.add_argument("--status", default="in_progress", choices=("in_progress", "done", "blocked"),
+                    help="the task's status (default in_progress)")
     sp.add_argument("--done", default="", help="finished items, ';'-separated")
     sp.add_argument("--remaining", default="", help="remaining items, ';'-separated")
     sp.add_argument("--files", default="", help="changed files, ','-separated")
@@ -434,10 +546,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-tokens", type=int, default=64, help="tokens to generate per request")
 
     sp = add("autostart", cmd_autostart, "Start the model server at login (macOS launchd).")
-    sp.add_argument("state", choices=("on", "off", "status"))
+    sp.add_argument("state", choices=("on", "off", "status"),
+                    help="on: start at login; off: don't; status: show which")
 
     sp = add("eval", cmd_eval, "Repeatable agent runs collected in evals/runs/ for later analysis.")
-    sp.add_argument("--evals", help="evals directory (default: ./evals or the nearest parent)")
+    sp.add_argument("--evals", metavar="DIR", help="evals directory (default: ./evals or the nearest parent)")
     esub = sp.add_subparsers(dest="eval_cmd", parser_class=_Parser)
     esub.add_parser("list", help="problems and runs")
     e = esub.add_parser("new", help="scaffold a new problem in evals/problems/")
@@ -446,11 +559,11 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--commit", default="", help="commit to pin (default: the repo's current HEAD)")
     e.add_argument("--description", default="", help="one line for `bonsai eval list`")
     e = esub.add_parser("check", help="run a problem's checks on its baseline or on a solution")
-    e.add_argument("problem")
+    e.add_argument("problem", help="problem name (see `bonsai eval list`)")
     e.add_argument("--against", metavar="DIR", help="a working copy to check instead of the baseline")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help="run checks without a sandbox (VM only)")
     e = esub.add_parser("run", help="start a run of a problem")
-    e.add_argument("problem")
+    e.add_argument("problem", help="problem name (see `bonsai eval list`)")
     e.add_argument("--mode", choices=("multi", "single"), default="multi",
                    help="multi: bonsai task loop (default); single: one Kilo session")
     e.add_argument("-p", "--profile", help="local profile (default from problem.json, else `long`)")
@@ -459,7 +572,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--max-minutes", type=float,
                    help="time limit for the whole run, both modes "
                         f"(default from problem.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
-    e.add_argument("--dry-run", action="store_true")
+    e.add_argument("--dry-run", action="store_true", help="show what the run would do; start nothing")
     e.add_argument("--unsafe-no-sandbox", action="store_true",
                    help="run without Kilo's sandbox and without the check sandbox (VM only)")
     e = esub.add_parser("suite", help="work through a list of runs in evals/suites/ (resumable)",
@@ -480,13 +593,34 @@ def build_parser() -> argparse.ArgumentParser:
                    help="every finished run that has no report.md yet (runs still marked running are skipped)")
     e.add_argument("--force", action="store_true", help="with --all: also rewrite reports that exist")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help="run checks without a sandbox (VM only)")
+    e = esub.add_parser("clean", help="delete failed and interrupted runs (asks first)",
+                        epilog="examples:\n  bonsai eval clean               # failed and interrupted runs, "
+                               "leftover folders\n  bonsai eval clean 1353-parson   # this run, whatever its status",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    e.add_argument("runs", nargs="*", metavar="run",
+                   help="run ids (or unique parts) to delete instead, whatever their status")
+    e.add_argument("-y", "--yes", action="store_true", help="delete without asking")
+    e.add_argument("--force", action="store_true",
+                   help="also delete a named run marked running (one that stopped without finishing)")
     e = esub.add_parser("analyze", help="write an AI analysis bundle; with --model, run it through Kilo")
     e.add_argument("run", help="run id (or a unique part of it)")
     e.add_argument("-m", "--model", help="Kilo model for the analysis, e.g. anthropic/claude-sonnet-4-5")
     e.add_argument("--force", action="store_true", help="send it even if it may contain secrets")
 
     add("version", cmd_version, "Print the version.")
+    _fill_descriptions(p)
     return p
+
+
+def _fill_descriptions(parser: argparse.ArgumentParser) -> None:
+    """A subcommand's --help starts with the line its parent lists it with."""
+    for a in parser._actions:
+        if isinstance(a, argparse._SubParsersAction):
+            for c in a._choices_actions:
+                sub = a.choices[c.dest]
+                text = sub.description or c.help or ""
+                sub.description = text + ("." if text and text[-1] not in ".!?" else "")
+                _fill_descriptions(sub)
 
 
 def _interrupt(signum, frame):
@@ -507,6 +641,8 @@ def install_signal_handlers() -> None:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
+    if argv[:1] == ["help"] and argv[1:]:      # `bonsai help eval report` = `bonsai eval report --help`
+        argv = [*argv[1:], "--help"]
     if not argv or argv[0] in ("-h", "--help", "help"):
         print_help()
         return 0

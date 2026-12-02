@@ -139,7 +139,7 @@ Know what you're switching on:
 | `bonsai autostart on\|off` | start the server at login |
 | `bonsai clean` | delete the Kilo sessions a task run created |
 | `bonsai uninstall` | remove what setup installed (asks first) |
-| `bonsai eval …` | repeatable agent runs: `list`, `new`, `check`, `run`, `suite`, `report`, `analyze`; `--model` compares with any Kilo model. `bonsai eval` alone shows what is there and how to start; see [evals/](evals/README.md) |
+| `bonsai eval …` | repeatable agent runs: `list`, `new`, `check`, `run`, `suite`, `report`, `analyze`, `clean`; `--model` compares with any Kilo model. `bonsai eval` alone shows what is there and how to start; see [evals/](evals/README.md) |
 
 Every command has `--help`.
 

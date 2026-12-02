@@ -26,7 +26,9 @@ pick it up.</p>
     [[config.Settings]]. Return an exit code. Import heavy modules inside the function, as the others do, so
     <code>bonsai --help</code> stays fast.</li>
   <li>Register it in [[cli.build_parser]] with <code>add("name", cmd_name, "One-sentence description.")</code> and its
-    arguments.</li>
+    arguments, each with a <code>help</code> text (a test checks). Its <code>--help</code> is drawn by [[cli.help_lines]]
+    in the style of <code>bonsai --help</code>; an <code>epilog</code> starting with <code>examples:</code> becomes an
+    Examples section.</li>
   <li>Add it to [[cli.COMMANDS]] so it appears in <code>bonsai --help</code>. [[cli.main]] also uses that list to reject
     unknown commands, so a command missing from it is unreachable (except the few listed by hand there).</li>
   <li>Print through [[ui.py]] (<code>ui.ok</code>, <code>ui.warn</code>, <code>ui.fail</code>, <code>ui.hint</code>,

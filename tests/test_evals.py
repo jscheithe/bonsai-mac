@@ -155,6 +155,57 @@ class EvalTests(_EvalBase):
             self.assertEqual(rc, 1, argv)
             self.assertIn(msg, out)
 
+    def test_clean_deletes_failed_runs_only(self):
+        runs = self.root / "runs"
+
+        def fake_run(name, status, sessions=()):
+            rdir = runs / name
+            (rdir / "logs").mkdir(parents=True)
+            (rdir / "run.json").write_text(json.dumps({"id": name, "problem": "hello", "status": status}))
+            (rdir / "logs" / "iterations.jsonl").write_text(
+                "".join(json.dumps({"n": i + 1, "session_id": sid}) + "\n" for i, sid in enumerate(sessions)))
+            return rdir
+
+        outside = self.tmp / "outside.txt"
+        outside.write_text("keep me")
+        failed = fake_run("2026-01-01-hello-multi-long", "failed", ["ses_a", "ses_b"])
+        locked = failed / "repo" / "locked"
+        (locked / "inner").mkdir(parents=True)
+        (locked / "inner" / "f.c").write_text("x")
+        (failed / "repo" / "link").symlink_to(outside)        # planted by the agent: removed, not followed
+        os.chmod(locked, 0o500)                               # and a folder it made read-only
+        interrupted = fake_run("2026-01-02-hello-single-long", "interrupted")
+        leftover = runs / "2026-01-03-hello-single-long"      # the clone failed: no run.json
+        leftover.mkdir()
+        done = fake_run("2026-01-04-hello-single-long", "complete")
+        live = fake_run("2026-01-05-hello-multi-long", "running")
+
+        rc, out = self.capture(evals.clean, self.root, [])  # no terminal, no -y: only shows them
+        self.assertEqual(rc, 0)
+        self.assertIn("3 runs to delete", out)
+        self.assertIn("nothing deleted (-y deletes without asking)", out)
+        self.assertTrue(failed.exists())
+
+        deleted = []
+        with mock.patch.object(evals.cfg, "find_kilo", return_value=Path("/bin/kilo")), \
+                mock.patch.object(evals.kilo, "delete_session", side_effect=lambda k, sid: deleted.append(sid)):
+            rc, out = self.capture(evals.clean, self.root, [], assume_yes=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([p.name for p in sorted(runs.iterdir())], [done.name, live.name])
+        self.assertEqual(deleted, ["ses_a", "ses_b"])
+        self.assertEqual(outside.read_text(), "keep me")
+        self.assertFalse(interrupted.exists() or leftover.exists())
+
+        rc, out = self.capture(evals.clean, self.root, [])
+        self.assertIn("no failed or interrupted runs", out)
+
+        with self.assertRaisesRegex(evals.EvalError, "marked running"):
+            evals.clean(self.root, ["2026-01-05"], assume_yes=True)
+        rc, out = self.capture(evals.clean, self.root, ["2026-01-05"], force=True, assume_yes=True)
+        self.assertFalse(live.exists())
+        rc, out = self.capture(evals.clean, self.root, ["2026-01-04"], assume_yes=True)  # named: any status
+        self.assertFalse(done.exists())
+
     def test_build_noise_is_not_a_change(self):
         script = json.loads((self.tmp / "script.json").read_text())
         script[0]["shell"].append("mkdir -p test.dSYM/Contents && touch test.dSYM/Contents/Info.plist .DS_Store")

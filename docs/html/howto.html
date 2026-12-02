@@ -43,7 +43,9 @@ pick it up.</p>
     <a class="ref" href="api-config.html#Settings"><code>config.Settings</code></a>. Return an exit code. Import heavy modules inside the function, as the others do, so
     <code>bonsai --help</code> stays fast.</li>
   <li>Register it in <a class="ref" href="api-cli.html#build_parser"><code>cli.build_parser()</code></a> with <code>add("name", cmd_name, "One-sentence description.")</code> and its
-    arguments.</li>
+    arguments, each with a <code>help</code> text (a test checks). Its <code>--help</code> is drawn by <a class="ref" href="api-cli.html#help_lines"><code>cli.help_lines()</code></a>
+    in the style of <code>bonsai --help</code>; an <code>epilog</code> starting with <code>examples:</code> becomes an
+    Examples section.</li>
   <li>Add it to <a class="ref" href="api-cli.html#COMMANDS"><code>cli.COMMANDS</code></a> so it appears in <code>bonsai --help</code>. <a class="ref" href="api-cli.html#main"><code>cli.main()</code></a> also uses that list to reject
     unknown commands, so a command missing from it is unreachable (except the few listed by hand there).</li>
   <li>Print through <a class="ref" href="api-ui.html"><code>ui.py</code></a> (<code>ui.ok</code>, <code>ui.warn</code>, <code>ui.fail</code>, <code>ui.hint</code>,

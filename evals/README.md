@@ -226,6 +226,19 @@ debug-symbol folders that macOS compilers write next to binaries built with
 cannot be tracked as files, and `changes.patch` plus `commits.txt` hold
 everything needed to review the result. Keep `repo/` locally to rerun the checks.
 
+```sh
+bonsai eval clean                 # delete failed and interrupted runs (asks first)
+bonsai eval clean <run> …         # delete these runs, whatever their status
+```
+
+`clean` lists what it would delete (with sizes) and asks; `-y` skips the
+question. It removes each run folder, its working copy and the run's sessions
+in Kilo. Without names it takes runs whose status is `failed` or `interrupted`,
+and folders without `run.json` (a run whose clone failed). Finished runs
+(`complete`, `timeout`, `stopped`) go only when named, and a run marked
+`running` also needs `--force`. Suites don't mind: a deleted attempt is simply
+not there, and the entry still runs again.
+
 ## Interpreting
 
 ```sh
