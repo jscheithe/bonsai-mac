@@ -80,15 +80,24 @@ bonsai eval suite local --list    # the lines, their runs and results
 bonsai eval suite local           # start or continue
 ```
 
-Two suites come with the collection:
+These suites come with the collection:
 
 - **`local`**: the local experiments, quickest answers first. Task setup vs one
   session on the easy problem; the reference job on `long` and in one 128K session;
   window vs speed with `fast` and a 36K `fast36` (defined in the suite); and the hard job in one
   session and with the task setup. About 2-4 days in total.
-- **`cloud`**: the same jobs on Qwen3.8 27B (the full-precision model Bonsai 2.5
-  is based on) and the reference job on Bonsai 2. It costs money and needs no
-  local model, so it can run in a second terminal while `local` runs.
+- One suite per cloud model, each running every problem in both modes (six
+  runs), named after the model:
+  - **`qwen3.8-27b`**: the full-precision model Bonsai 2.5 is a compression of.
+  - **`ternary-bonsai-2-27b`**: Bonsai 2, the previous release.
+  - **`deepseek-v4.1-flash-1017`**: a much larger, inexpensive model as a
+    reference point for the setup itself.
+
+  They cost money and need no local model, so they can run in a second terminal
+  while `local` runs. Each one lists the problems in full rather than "all
+  problems": a suite is a fixed record of what was run, so a problem added later
+  doesn't quietly turn a finished suite into an unfinished one. Add the new
+  lines when you want them.
 
 Before a suite starts, bonsai-mac shows its description (the comment block at
 the top of the file), how many runs are left, their time limits and whether

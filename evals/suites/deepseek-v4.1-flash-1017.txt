@@ -1,0 +1,23 @@
+# DeepSeek V4.1 Flash 1017 via Kilo: all problems, both modes.
+#
+# A much larger, inexpensive cloud model as a reference point: how far the same
+# setup (Kilo, the task loop, the same checks) gets with a stronger model.
+# Costs money.
+#
+# Start or continue:  bonsai eval suite deepseek-v4.1-flash-1017
+# It needs no local model, so it can run in a second terminal while `local` runs.
+#
+# Prompts, code and command output go to the model's provider. Check prices
+# with `kilo models` first: a multi-session run can take up to max_iter sessions.
+
+# 1. Easy: what the task loop costs on a job one session handles easily
+parson-array-find --mode single -m kilo/deepseek/deepseek-v4.1-flash-1017
+parson-array-find -m kilo/deepseek/deepseek-v4.1-flash-1017
+
+# 2. Medium: the reference job
+parson-json-pointer -m kilo/deepseek/deepseek-v4.1-flash-1017
+parson-json-pointer --mode single -m kilo/deepseek/deepseek-v4.1-flash-1017
+
+# 3. Hard: how far one session gets, then the task loop
+parson-json-patch --mode single -m kilo/deepseek/deepseek-v4.1-flash-1017
+parson-json-patch -m kilo/deepseek/deepseek-v4.1-flash-1017

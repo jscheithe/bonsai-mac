@@ -1,0 +1,22 @@
+# Qwen3.8 27B via Kilo: all problems, both modes.
+#
+# The full-precision model that Ternary Bonsai 2.5 27B compresses: next to the
+# same lines in `local`, it shows what the ternary compression costs. Costs money.
+#
+# Start or continue:  bonsai eval suite qwen3.8-27b
+# It needs no local model, so it can run in a second terminal while `local` runs.
+#
+# Prompts, code and command output go to the model's provider. Check prices
+# with `kilo models` first: a multi-session run can take up to max_iter sessions.
+
+# 1. Easy: what the task loop costs on a job one session handles easily
+parson-array-find --mode single -m kilo/qwen/qwen3.8-27b
+parson-array-find -m kilo/qwen/qwen3.8-27b
+
+# 2. Medium: the reference job
+parson-json-pointer -m kilo/qwen/qwen3.8-27b
+parson-json-pointer --mode single -m kilo/qwen/qwen3.8-27b
+
+# 3. Hard: how far one session gets, then the task loop
+parson-json-patch --mode single -m kilo/qwen/qwen3.8-27b
+parson-json-patch -m kilo/qwen/qwen3.8-27b
