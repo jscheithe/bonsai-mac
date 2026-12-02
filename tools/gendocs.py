@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build bonsai-mac's HTML documentation in docs/html/ (stdlib only).
 
-    python3 tools/gendocs.py            # write docs/html/
-    python3 tools/gendocs.py --check    # fail if docs/html/ is out of date (used by the tests)
+    python3 tools/gendocs.py            # write docs/html/ (not in git), then open docs/html/index.html
+    python3 tools/gendocs.py --check    # build in a temporary folder: fails on a broken reference or link
 
 Two kinds of pages:
 
@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import filecmp
 import html
 import json
 import os
@@ -907,29 +906,20 @@ def build(out: Path) -> None:
         (out / p.file).write_text(render(p, pages, __version__))
 
 
-def same_tree(a: Path, b: Path) -> list[str]:
-    cmp = filecmp.dircmp(a, b)
-    diffs = cmp.left_only + cmp.right_only
-    _, mismatch, errors = filecmp.cmpfiles(a, b, cmp.common_files, shallow=False)
-    return sorted(diffs + mismatch + errors)
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--check", action="store_true", help="fail if docs/html/ is not what the code generates")
+    ap.add_argument("--check", action="store_true",
+                    help="build in a temporary folder and only report problems (used by the tests)")
     ap.add_argument("--out", type=Path, default=OUT)
     a = ap.parse_args(argv)
     if a.check:
         with tempfile.TemporaryDirectory() as tmp:
             build(Path(tmp) / "html")
-            diffs = same_tree(Path(tmp) / "html", a.out) if a.out.exists() else ["(docs/html missing)"]
-        if diffs:
-            print("docs/html is out of date; run: python3 tools/gendocs.py\n  " + "\n  ".join(diffs))
-            return 1
-        print("docs/html is up to date")
+        print("the docs build: every reference and link resolves")
         return 0
     build(a.out)
-    print(f"wrote {a.out.relative_to(ROOT) if a.out.is_relative_to(ROOT) else a.out}")
+    shown = a.out.relative_to(ROOT) if a.out.resolve().is_relative_to(ROOT) else a.out
+    print(f"wrote {shown}; open {shown}/index.html")
     return 0
 
 
