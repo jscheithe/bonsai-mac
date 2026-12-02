@@ -94,8 +94,9 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
 tokens, peak context, average speed, memory peaks) and the time across all runs of this plan. With two sessions or
 more, [[task.print_run_report]] adds a table with one row per session ([[task.session_table]]: result, time, tools,
 peak context, speed, wired memory, swap, start-up) and, from three sessions on, one sparkline per measure
-([[task.trend_rows]], drawn by [[ui.sparkline]]), so the session that took longest or needed the most memory stands
-out. Eval reports get the same table.</p>
+([[task.trend_rows]], drawn by [[ui.sparkline]]) with its minimum, average and maximum, so the session that took
+longest or needed the most memory stands out. Each line is scaled to the run's own range, so small differences look
+large: read the numbers beside it before worrying about a tall bar. Eval reports get the same table.</p>
 
 <h2 id="run-kilo">5. Inside run_kilo: events, guards, ending a session</h2>
 <p>[[task.run_kilo]] is the piece that runs and supervises one <code>kilo run</code>:</p>

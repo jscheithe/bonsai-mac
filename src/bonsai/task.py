@@ -1150,24 +1150,29 @@ def session_table(records: list[dict], window: int) -> tuple[list[str], list[lis
 
 
 def trend_rows(records: list[dict], window: int) -> list[tuple[str, str]]:
-    """One sparkline per measure, one bar per session (oldest first), scaled to the run's own range."""
-    def spark(key, fmt, lo=None, zero_is_data=True, note=""):
+    """One sparkline per measure, one bar per session (oldest first), with min, average and max.
+
+    Each line is scaled to the run's own range, so a flat-looking line means the sessions were alike.
+    """
+    def spark(key, fmt, unit="", lo=None, zero_is_data=True, note=""):
         vals = [float(r.get(key) or 0) for r in records]
         seen = vals if zero_is_data else [v for v in vals if v]
         if not any(vals) or not seen:
             return None
         if not zero_is_data and lo is None:
             lo = min(seen)
-        return f"{ui.sparkline(vals, lo)}  {ui.muted(fmt(min(seen)) + ' … ' + fmt(max(seen)) + note)}"
+        avg = sum(seen) / len(seen)
+        stats = f"min {fmt(min(seen))} · avg {fmt(avg)} · max {fmt(max(seen))}{unit}"
+        return f"{ui.sparkline(vals, lo)}  {ui.muted(stats + note)}"
     ctx_note = ""
     peaks = [r.get("peak_context") or 0 for r in records if r.get("peak_context")]
     if window and peaks:
         ctx_note = f" ({min(peaks) * 100 // window}–{max(peaks) * 100 // window}% of {ui.ctx(window)})"
     rows = [("time", spark("seconds", ui.duration, lo=0)),
             ("peak ctx", spark("peak_context", lambda v: ui.tokens(v), zero_is_data=False, note=ctx_note)),
-            ("speed", spark("avg_tok_per_s", lambda v: f"{v:.1f} t/s", zero_is_data=False)),
-            ("wired", spark("peak_wired_gb", lambda v: f"{v:.1f} GB", zero_is_data=False)),
-            ("swap", spark("swap_growth_gb", lambda v: f"+{v:.1f} GB", lo=0))]
+            ("speed", spark("avg_tok_per_s", lambda v: f"{v:.1f}", " t/s", zero_is_data=False)),
+            ("wired", spark("peak_wired_gb", lambda v: f"{v:.1f}", " GB", zero_is_data=False)),
+            ("swap", spark("swap_growth_gb", lambda v: f"+{v:.1f}", " GB", lo=0))]
     return [(k, v) for k, v in rows if v]
 
 

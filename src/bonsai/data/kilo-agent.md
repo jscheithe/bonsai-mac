@@ -21,6 +21,7 @@ The supervisor (`bonsai task`) tells you which task to work on. Do that task and
 4. Do the work in small steps (see "Reading" and "Checkpoints").
 5. Run the task's `verify` command. Only when it passes:
    `bonsai checkpoint --task <id> --status done --command "<verify cmd>" --result "<short evidence>" --files "<changed files>"`
+   The checkpoint updates `state.json` and the checkboxes and `Status:`/`Next:` lines in `PLAN.md` for you; do not edit them by hand afterwards.
 6. End your turn with: task id, status, evidence, files changed, next task. Do **not** start the next task: the supervisor ends this session shortly after a task is marked done and starts the next one fresh.
 
 ## Planning (task T0)
