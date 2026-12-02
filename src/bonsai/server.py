@@ -267,6 +267,25 @@ def server_pid(settings: Settings) -> int | None:
     return pids[0] if pids else None
 
 
+OWN_PROGRAMS = ("llama-swap", "llama-server")
+
+
+def process_name(pid: int) -> str:
+    """Executable name of a running process ('' if unknown)."""
+    try:
+        out = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True,
+                             timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return os.path.basename(out)
+
+
+def is_own_process(pid: int) -> bool:
+    """Only llama-swap and llama-server are ever signalled: a port or a stale pid file can
+    belong to an unrelated program (another dev server, or a reused pid)."""
+    return any(name in process_name(pid) for name in OWN_PROGRAMS)
+
+
 def stop(settings: Settings, timeout: float = 15) -> bool:
     """Stop llama-swap and any orphaned llama-server children. True if something ran."""
     was_up = is_up(settings, 1)
@@ -278,7 +297,7 @@ def stop(settings: Settings, timeout: float = 15) -> bool:
         pids.add(int(info["pid"]))
     # A hard-killed llama-swap can leave its llama-server child holding a port.
     children = set(listening_pids(f"{CHILD_PORT_START}-{CHILD_PORT_END}"))
-    targets = pids | children
+    targets = {p for p in pids | children if p != os.getpid() and is_own_process(p)}
     for pid in targets:
         try:
             os.kill(pid, signal.SIGTERM)

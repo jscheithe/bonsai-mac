@@ -67,6 +67,20 @@ def strip_ansi(text: str) -> str:
     return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
 
 
+_UNSAFE = None
+
+
+def safe(text) -> str:
+    """Text from the model, tools or files, made safe to print: no escape sequences or other
+    control characters (they could move the cursor, set the clipboard, retitle the window or
+    hide text), and no bidirectional overrides that make a command read differently."""
+    global _UNSAFE
+    if _UNSAFE is None:
+        import re
+        _UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+    return _UNSAFE.sub("", str(text).replace("\t", " "))
+
+
 def visible_len(text: str) -> int:
     return len(strip_ansi(text))
 

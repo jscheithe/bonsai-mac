@@ -29,9 +29,12 @@ if args[:1] == ["models"]:
     print("bonsai/bonsai-lite\nbonsai/bonsai-long\ncloud/big-model\nanthropic/claude-sonnet-4-5")
     sys.exit(0)
 if args[:2] == ["debug", "config"]:
-    # $FAKE_KILO_SANDBOX: JSON for the resolved `sandbox` block (default: on)
-    print(json.dumps({"sandbox": json.loads(os.environ.get("FAKE_KILO_SANDBOX", '{"enabled": true}')),
-                      "remote_control": os.environ.get("FAKE_KILO_REMOTE") == "1"}))
+    # $FAKE_KILO_SANDBOX: JSON for the resolved `sandbox` block (default: on);
+    # a kilo.json in the working directory is merged over it, like a project config.
+    sandbox = json.loads(os.environ.get("FAKE_KILO_SANDBOX", '{"enabled": true}'))
+    if os.path.exists("kilo.json"):
+        sandbox.update(json.load(open("kilo.json")).get("sandbox") or {})
+    print(json.dumps({"sandbox": sandbox, "remote_control": os.environ.get("FAKE_KILO_REMOTE") == "1"}))
     sys.exit(0)
 if args[:1] == ["daemon"]:
     sys.exit(1)  # no daemon: the runner must fall back to standalone sessions

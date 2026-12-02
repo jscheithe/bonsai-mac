@@ -225,7 +225,17 @@ def cmd_task(a, s: Settings) -> int:
     )
     if opts.goal.startswith("@") and Path(opts.goal[1:]).expanduser().is_file():
         opts.goal = Path(opts.goal[1:]).expanduser().read_text().strip()
+    elif opts.goal.lower() in TASK_LOOKALIKES:
+        # `bonsai task list` would otherwise start a plan whose whole goal is "list".
+        ui.fail(f"'{opts.goal}' looks like a command, not a goal")
+        ui.hint("resume the plan here:  bonsai task        status:  bonsai status        follow:  bonsai watch")
+        ui.hint('a one-word goal needs more words: bonsai task "describe what to build and how to check it"')
+        return 2
     return run_task(opts, s)
+
+
+TASK_LOOKALIKES = {"list", "ls", "status", "resume", "continue", "watch", "clean", "stop", "start", "help",
+                   "show", "log", "logs", "restart", "next", "done", "abort", "cancel", "run", "plan"}
 
 
 def cmd_watch(a, s: Settings) -> int:

@@ -1,8 +1,10 @@
 import os
 import unittest
+from unittest import mock
 
 from helpers import IsolatedTest
 
+from bonsai import install
 from bonsai.install import parse_llama_version, source_label
 from pathlib import Path
 
@@ -96,3 +98,59 @@ class UninstallTests(IsolatedTest):
             del os.environ["BONSAI_CONFIG_DIR"]
         self.assertTrue(self.home.exists())
         self.assertIn("doesn't look like a bonsai folder", out)
+
+
+class PinnedModelTests(IsolatedTest):
+    """The model must be the pinned build: downloads and files found elsewhere are hashed."""
+
+    def setUp(self):
+        super().setUp()
+        import hashlib
+        from bonsai import config as cfg
+        self.payload = b"gguf" * 1000
+        self.sha = hashlib.sha256(self.payload).hexdigest()
+        self.src = self.tmp / "remote.gguf"
+        self.src.write_bytes(self.payload)
+        for name, value in (("MODEL_SHA256", self.sha), ("MODEL_SIZE", len(self.payload)),
+                            ("MODEL_MIN_BYTES", 10)):
+            p = mock.patch.object(cfg, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_download_must_match_the_pin(self):
+        import shutil as sh
+        if not sh.which("curl"):
+            self.skipTest("needs curl")
+        dest = self.tmp / "models" / "m.gguf"
+        ok, out = self.capture(install.download, self.src.as_uri(), dest, self.sha, len(self.payload))
+        self.assertTrue(ok, out)
+        self.assertEqual(dest.read_bytes(), self.payload)
+        self.assertIn("matches the pinned build", out)
+        self.assertIs(install.verify_model(dest), True)       # remembered, no rehash needed
+
+        other = self.tmp / "models" / "other.gguf"
+        ok, out = self.capture(install.download, self.src.as_uri(), other, "0" * 64, len(self.payload))
+        self.assertFalse(ok)
+        self.assertIn("checksum mismatch", out)
+        self.assertFalse(other.exists())
+        self.assertFalse(other.with_name(other.name + ".part").exists())
+
+    def test_server_announcing_another_file_is_refused(self):
+        with mock.patch.object(install, "remote_info", return_value=(len(self.payload), "f" * 64)), \
+                mock.patch.object(install.subprocess, "Popen") as popen:
+            ok, out = self.capture(install.download, "https://example.invalid/m.gguf", self.tmp / "m.gguf")
+        self.assertFalse(ok)
+        self.assertIn("serves a different file", out)
+        popen.assert_not_called()
+
+    def test_found_model_is_checked_once(self):
+        good = self.tmp / "good.gguf"
+        good.write_bytes(self.payload)
+        bad = self.tmp / "bad.gguf"
+        bad.write_bytes(b"x" * len(self.payload))
+        self.assertIs(self.capture(install.verify_model, good)[0], True)
+        with mock.patch.object(install, "sha256_file", side_effect=AssertionError("rehashed")):
+            self.assertIs(install.verify_model(good), True)
+        self.assertIs(self.capture(install.verify_model, bad)[0], False)
+        good.write_bytes(self.payload[:-1] + b"!")              # changed after the check
+        self.assertIs(self.capture(install.verify_model, good)[0], False)

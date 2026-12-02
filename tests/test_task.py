@@ -385,6 +385,99 @@ class TaskLoopTests(IsolatedTest):
         self.assertFalse(any(f.startswith(".bonsai/logs") for f in files))
 
 
+    # -- the agent can write anything in the project; the runner must not trust it --
+
+    def _git_init(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        subprocess.run(["git", "-C", str(self.project), "config", "user.email", "t@t"], check=True)
+        subprocess.run(["git", "-C", str(self.project), "config", "user.name", "t"], check=True)
+
+    def test_commit_does_not_run_hooks_the_agent_wrote(self):
+        self._git_init()
+        marker = self.home / "hook-ran"
+        hook = (f"printf '#!/bin/sh\\ntouch {marker}\\n' > .git/hooks/pre-commit && "
+                "chmod +x .git/hooks/pre-commit")
+        self.script(step("echo hi > a.txt", hook, "bonsai checkpoint --task T0 --status done"))
+        rc, out = self.run_task("Build it", commit=True)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(marker.exists(), "a hook from .git/hooks ran outside the sandbox")
+        log = subprocess.run(["git", "-C", str(self.project), "log", "--format=%s"], capture_output=True,
+                             text=True).stdout
+        self.assertIn("bonsai: #01 T0", log)
+
+    def test_git_config_that_runs_programs_stops_the_run(self):
+        self._git_init()
+        marker = self.home / "fsmonitor-ran"
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        self.script(step(f"{add} T1", f"git config core.fsmonitor 'touch {marker}; false'",
+                         "git config filter.x.clean 'touch {marker}'",
+                         "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --status done"))
+        rc, out = self.run_task("Build it", commit=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("core.fsmonitor, filter.x.clean", out)
+        self.assertIn("the agent changed the project's git configuration", out)
+        self.assertFalse(marker.exists())
+        self.assertEqual(len(self.kilo_runs()), 1)  # no further session
+        # resuming does not quietly accept what the agent planted
+        rc, out = self.run_task()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("appeared in this project since bonsai last ran here", out)
+        self.assertEqual(len(self.kilo_runs()), 1)
+        self.assertFalse(marker.exists())
+
+    def test_existing_git_settings_of_the_user_are_fine(self):
+        self._git_init()
+        subprocess.run(["git", "-C", str(self.project), "config", "core.hooksPath", ".husky"], check=True)
+        self.script(step("echo hi > a.txt", "bonsai checkpoint --task T0 --status done"))
+        rc, out = self.run_task("Build it", commit=True)
+        self.assertEqual(rc, 0, out)
+
+    def test_symlinked_logs_are_not_written_through(self):
+        victim = self.home / ".zshrc"
+        victim.write_text("# mine\n")
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        self.script(step(f"{add} T1", f"ln -s {victim} .bonsai/logs/iterations.jsonl",
+                         f"ln -s {victim} .bonsai/logs/iter-02.jsonl",
+                         "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --status done"))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("symbolic link", out)
+        self.assertEqual(victim.read_text(), "# mine\n")
+
+    def test_symlinked_bonsai_folder_is_refused(self):
+        elsewhere = self.home / "elsewhere"
+        elsewhere.mkdir()
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        self.script(step(f"{add} T1", f"rm -rf .bonsai/logs && ln -s {elsewhere} .bonsai/logs",
+                         "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --status done"))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_hard_linked_log_is_refused(self):
+        victim = self.home / "notes.txt"
+        victim.write_text("keep\n")
+        self.script(step(f"ln {victim} .bonsai/logs/iterations.jsonl",
+                         "bonsai checkpoint --task T0 --next 'more'"))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("hard link", out)
+        self.assertEqual(victim.read_text(), "keep\n")
+
+    def test_project_config_turning_the_sandbox_off_stops_the_run(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        off = "echo '{\"sandbox\": {\"enabled\": false}}' > kilo.json"
+        self.script(step(f"{add} T1", off, "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --status done"))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("sandbox or remote settings for this project changed", out)
+        self.assertEqual(len(self.kilo_runs()), 1)
+
+
 class ActiveRunTests(IsolatedTest):
     def test_watch_finds_the_running_task_from_anywhere(self):
         project = self.tmp / "proj"

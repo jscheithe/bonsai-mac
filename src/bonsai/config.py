@@ -19,7 +19,14 @@ APP = "bonsai"
 
 MODEL_REPO = "prism-ml/Ternary-Bonsai-2.5-27B-GGUF"
 MODEL_FILE = "Ternary-Bonsai-2.5-27B-Q2_0.gguf"
-MODEL_URL = f"https://huggingface.co/{MODEL_REPO}/resolve/main/{MODEL_FILE}"
+# The exact build the profiles, measurements and bundled chat template were made with.
+# Downloads come from this commit and must match this hash, whatever the server says.
+# To move to a newer upload: take the commit and the file's SHA-256 and size from
+# https://huggingface.co/api/models/<MODEL_REPO>/revision/main?blobs=true, re-measure, update all three.
+MODEL_REVISION = "28a7093cc25bc151cc2b284c5570f12ce343fdcf"
+MODEL_SHA256 = "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa"
+MODEL_SIZE = 7_673_194_848
+MODEL_URL = f"https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REVISION}/{MODEL_FILE}"
 MODEL_MIN_BYTES = 7 * 2**30  # the GGUF is ~7.1 GiB; anything smaller is partial
 
 DEFAULT_PORT = 1235

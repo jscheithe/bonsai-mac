@@ -18,9 +18,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config as cfg
-from . import events, kilo, server, ui
+from . import events, gitsafe, kilo, server, ui
 from .config import Profile, Settings
-from .plan import MAX_PCT, Plan, PlanError, Task
+from .plan import MAX_PCT, Plan, PlanError, Task, open_for_write, write_text_safe
 
 HEARTBEAT_SECS = int(os.environ.get("BONSAI_HEARTBEAT_SECS", "300"))
 TIME_LIMIT = "the time limit was reached"
@@ -67,20 +67,24 @@ def _terminate(proc: subprocess.Popen) -> None:
 
 def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: str = "",
              context_limit: int = 0, verbose: bool = False, label: str = "working",
-             should_end=None, abort=None, deadline: float | None = None) -> RunResult:
+             should_end=None, abort=None, deadline: float | None = None,
+             log_root: Path | None = None) -> RunResult:
     """Run kilo with --format json, tee raw events to `log_path`, render a live view.
 
     `should_end(event)` may return a reason to end the session early (the
     process is terminated and the run is not counted as failed). `abort(session_id)`
     is called first when the session runs inside a daemon, so it stops there too.
     `deadline` (a time.monotonic() value) ends the session the same way.
+    `log_root`: a folder the agent can write to that contains the log; the logs are
+    then opened without following links planted below it (see plan.open_for_write).
     """
     log_path.parent.mkdir(parents=True, exist_ok=True)
     err_path = log_path.with_suffix(".stderr.log")
     stats = events.Stats()
     lines: "queue.Queue[str | None]" = queue.Queue()
     start = time.monotonic()
-    with open(log_path, "w", encoding="utf-8") as log, open(err_path, "w", encoding="utf-8") as err:
+    trusted = log_root or log_path.parent
+    with open_for_write(log_path, trusted) as log, open_for_write(err_path, trusted) as err:
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err, stdin=subprocess.DEVNULL,
                                 text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
                                 start_new_session=True)
@@ -604,7 +608,7 @@ def print_banner(plan: Plan, state: dict, target: Target, daemon: kilo.Daemon | 
 
 def record_iteration(plan: Plan, record: dict) -> None:
     plan.logs.mkdir(parents=True, exist_ok=True)
-    with open(plan.logs / "iterations.jsonl", "a", encoding="utf-8") as fh:
+    with open_for_write(plan.logs / "iterations.jsonl", plan.project, append=True) as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
@@ -622,9 +626,11 @@ def folder_moved(path: Path, identity: tuple[int, int] | None) -> bool:
 
 
 def git_commit(project: Path, message: str) -> str:
-    """Commit everything. Returns '' (nothing to do), 'ok', or an error message."""
+    """Commit everything. Returns '' (nothing to do), 'ok', or an error message.
+
+    Hooks don't run on these commits: the agent can write `.git/hooks` (see gitsafe)."""
     def git(*args):
-        return subprocess.run(["git", "-C", str(project), *args], capture_output=True, text=True)
+        return gitsafe.run(project, *args)
     try:
         if git("rev-parse", "--git-dir").returncode != 0:
             return "not a git repository"
@@ -637,6 +643,55 @@ def git_commit(project: Path, message: str) -> str:
         return "ok"
     except (OSError, subprocess.SubprocessError) as exc:
         return str(exc)
+
+
+def _git_trust_file() -> Path:
+    return cfg.state_dir() / "git-trust.json"
+
+
+def trusted_git_config(project: Path) -> dict | None:
+    """The program-running git settings this project had when bonsai last accepted them,
+    kept outside the project (the agent can't edit it). None the first time."""
+    try:
+        data = json.loads(_git_trust_file().read_text())
+        known = data.get(str(project))
+        return known if isinstance(known, dict) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def trust_git_config(project: Path, config: dict) -> None:
+    path = _git_trust_file()
+    try:
+        data = json.loads(path.read_text())
+        data = data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        data = {}
+    data[str(project)] = config
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+
+def check_git_config(project: Path) -> dict | None:
+    """The project's program-running git settings, if it is fine to run git with them; None to stop.
+
+    The first run in a project accepts what is there (the user's own setup). Later runs ask
+    about anything new: it may have been planted by an earlier session (one that was
+    stopped for exactly this reason, then resumed)."""
+    current = gitsafe.risky_config(project)
+    known = trusted_git_config(project)
+    new = gitsafe.new_risky(known or {}, current) if known is not None else []
+    if new:
+        ui.warn("git settings that make git run programs appeared in this project since bonsai last ran here:")
+        for key in new:
+            ui.hint(f"{key} = {ui.shorten(current[key].encode('unicode_escape').decode(), 80)}")
+        ui.hint("an agent session may have written them; bonsai runs git here outside the sandbox")
+        if not ui.confirm("Trust them and continue?", default=False):
+            ui.hint("remove them with `git config --unset <key>` (or edit .git/config), then resume")
+            return None
+    if known != current:
+        trust_git_config(project, current)
+    return current
 
 
 def run_task(opts: TaskOptions, settings: Settings) -> int:
@@ -687,6 +742,8 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     check_dir = plan.project if plan.project.exists() else Path.cwd()
     if not require_sandbox(k, check_dir, opts.unsafe_no_sandbox, quiet=opts.quiet_preflight):
         return 1
+    if check_git_config(plan.project) is None:
+        return 1
     if profile is not None and profile.context < 90_000:
         ui.info(f"{profile.name} has a {profile.context // 1024}K window: sessions that fill it end and "
                 "resume from the checkpoint (`long` and `max` end less often)")
@@ -695,13 +752,14 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     ensure_target(settings, target)
 
     # 3. Plan creation / lock.
-    if opts.goal:
-        if opts.restart and plan.exists():
-            dest = plan.archive()
-            ui.info(f"previous plan archived to {ui.home_path(dest)}")
-        plan.create(opts.goal)
-    plan.ensure_gitignore()
     try:
+        plan.check_links()
+        if opts.goal:
+            if opts.restart and plan.exists():
+                dest = plan.archive()
+                ui.info(f"previous plan archived to {ui.home_path(dest)}")
+            plan.create(opts.goal)
+        plan.ensure_gitignore()
         plan.acquire_lock()
     except PlanError as exc:
         ui.fail(str(exc))
@@ -727,6 +785,10 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
         state = plan.normalize()
         print_banner(plan, state, target, daemon, opts)
         return _loop(opts, settings, plan, project, target, k, daemon)
+    except PlanError as exc:
+        ui.fail(str(exc))
+        ui.hint("bonsai stopped without running git or writing there; inspect .bonsai/ before resuming")
+        return 1
     finally:
         plan.release_lock()
         unregister_active()
@@ -742,6 +804,10 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
     full_task, full_count = "", 0   # the same task filling the context session after session
     exit_code, reason = 1, ""
     env = daemon.env() if daemon else None
+    # The agent can edit the project's kilo.json and .git/config. Remember how they were
+    # before it ran, and check again around every session (see gitsafe, kilo.safety_snapshot).
+    safety = None if opts.unsafe_no_sandbox else kilo.safety_snapshot(k, plan.project)
+    git_baseline = gitsafe.risky_config(plan.project)   # accepted by check_git_config in run_task
 
     while True:
         if folder_moved(plan.project, identity):
@@ -773,6 +839,12 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         for note in preflight_notes(task, plan, target):
             ui.warn(note)
 
+        if safety is not None and kilo.safety_snapshot(k, plan.project) != safety:
+            ui.fail("Kilo's sandbox or remote settings for this project changed since the run started")
+            ui.hint("a project kilo.json(c) is inside the project, where the agent can write; check it, then resume")
+            exit_code, reason = 1, "Kilo's sandbox settings changed during the run"
+            break
+
         if target.profile is not None and not server.is_up(settings):
             ui.warn("the model server stopped; starting it again")
             ensure_server(settings, target.profile)
@@ -792,12 +864,20 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                           verbose=opts.verbose, label=f"{task.id} · {ui.shorten(task.title, 40)}",
                           should_end=first_of(OneTaskGuard(plan, task.id), cguard),
                           deadline=started + opts.max_minutes * 60,
-                          abort=(lambda sid: kilo.abort_session(daemon, sid, str(plan.project))) if daemon else None)
+                          abort=(lambda sid: kilo.abort_session(daemon, sid, str(plan.project))) if daemon else None,
+                          log_root=plan.project)
         iterations += 1
         if folder_moved(plan.project, identity):
             ui.fail(f"{ui.home_path(plan.project)} was moved, replaced or deleted during this session")
             ui.hint("run `bonsai task` again from the folder's new location to resume")
             return 1
+        planted = gitsafe.new_risky(git_baseline, gitsafe.risky_config(plan.project))
+        if planted:
+            ui.fail(f"this session changed git settings that make git run programs: {', '.join(planted)}")
+            ui.hint("bonsai runs git outside the sandbox, so it stops here without running git again;")
+            ui.hint("check .git/config (and files it includes) before you run git in this folder yourself")
+            exit_code, reason = 1, "the agent changed the project's git configuration"
+            break
         try:
             after_state = plan.normalize()
         except PlanError as exc:
@@ -832,7 +912,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         if result.failed:
             fails += 1
             why = s.errors[-1] if s.errors else (result.stderr_tail[-1] if result.stderr_tail else f"exit {result.rc}")
-            ui.fail(f"{task.id} failed: {ui.shorten(why, 100)}  {ui.muted(summary)}")
+            ui.fail(f"{task.id} failed: {ui.shorten(ui.safe(why), 100)}  {ui.muted(summary)}")
             ui.hint(f"log: {ui.home_path(log_path)}")
             if s.session_id and not opts.keep_failed:
                 if kilo.delete_session(k, s.session_id):
@@ -1040,5 +1120,5 @@ def clean(directory: Path, keep: int = 1, assume_yes: bool = False) -> int:
     for r in records:
         if r.get("session_id") in deleted:
             r["session_deleted"] = True
-    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+    write_text_safe(path, plan.project, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
     return 0 if len(deleted) == len(candidates) else 1

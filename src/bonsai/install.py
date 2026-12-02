@@ -4,6 +4,7 @@ Idempotent: re-running it only fixes what is missing or outdated.
 """
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -118,10 +119,19 @@ def sha256_file(path: Path, label: str) -> str:
     return h.hexdigest()
 
 
-def download(url: str, dest: Path) -> bool:
+def download(url: str, dest: Path, expected_sha: str | None = None, expected_size: int | None = None) -> bool:
+    """Download with resume; the result must match the pinned size and SHA-256 or it is deleted."""
+    expected_sha = cfg.MODEL_SHA256 if expected_sha is None else expected_sha
+    expected_size = cfg.MODEL_SIZE if expected_size is None else expected_size
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
-    total, expected_sha = remote_info(url)
+    total, served_sha = remote_info(url)
+    if served_sha and expected_sha and served_sha != expected_sha:
+        ui.fail(f"Hugging Face serves a different file than the pinned one "
+                f"(SHA-256 {served_sha[:12]}…, expected {expected_sha[:12]}…); not downloading it")
+        ui.hint("if the model was updated upstream, bonsai needs a new pin (MODEL_REVISION/MODEL_SHA256)")
+        return False
+    total = expected_size or total
     cmd = ["curl", "-fL", "--retry", "5", "--retry-delay", "3", "-C", "-", "-sS", "-o", str(part), url]
     sp = ui.Spinner(f"downloading {dest.name}").begin()
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -162,11 +172,52 @@ def download(url: str, dest: Path) -> bool:
             ui.fail(f"checksum mismatch (expected {expected_sha[:12]}…, got {actual[:12]}…); "
                     "the download was deleted, rerun `bonsai setup`")
             return False
-        ui.ok(f"SHA-256 matches Hugging Face ({expected_sha[:12]}…)")
+        ui.ok(f"SHA-256 matches the pinned build ({expected_sha[:12]}…)")
+        remember_verified(dest, part.stat())
     else:
-        ui.warn("Hugging Face did not report a checksum; the file was only checked by size")
+        ui.warn("no checksum to compare with; the file was only checked by size")
     part.rename(dest)
     return True
+
+
+def _verified_file() -> Path:
+    return cfg.state_dir() / "model-verified.json"
+
+
+def _stamp(st) -> dict:
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": cfg.MODEL_SHA256}
+
+
+def remember_verified(path: Path, st=None) -> None:
+    try:
+        f = _verified_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        data = json.loads(f.read_text()) if f.exists() else {}
+        data[str(path)] = _stamp(st or path.stat())
+        f.write_text(json.dumps(data, indent=2) + "\n")
+    except (OSError, ValueError):
+        pass
+
+
+def verify_model(path: Path) -> bool | None:
+    """True if `path` is the pinned build, False if not, None if it could not be read.
+    Hashing 7 GB takes a while, so a match is remembered until the file changes."""
+    try:
+        st = path.stat()
+        data = json.loads(_verified_file().read_text()) if _verified_file().exists() else {}
+    except (OSError, ValueError):
+        return None
+    if data.get(str(path)) == _stamp(st):
+        return True
+    if st.st_size != cfg.MODEL_SIZE:
+        return False
+    try:
+        ok = sha256_file(path, f"checking {path.name} against the pinned SHA-256") == cfg.MODEL_SHA256
+    except OSError:
+        return None
+    if ok:
+        remember_verified(path, st)
+    return ok
 
 
 # --------------------------------------------------------------------------
@@ -266,7 +317,14 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     ui.heading("Model")
     model = cfg.find_model(settings)
     if model:
-        ui.ok(f"{model.name} {ui.muted(ui.home_path(model.parent))}")
+        verified = verify_model(model)
+        if verified is False:
+            ui.warn(f"{ui.home_path(model)} is not the pinned build of {cfg.MODEL_FILE} "
+                    f"(SHA-256 {cfg.MODEL_SHA256[:12]}…); the profiles and chat template were measured with that one")
+            ui.hint("delete it and rerun `bonsai setup` to download the pinned file, or keep it at your own risk")
+        else:
+            ui.ok(f"{model.name} {ui.muted(ui.home_path(model.parent))}"
+                  + (f" {ui.muted('· SHA-256 matches the pin')}" if verified else ""))
     elif skip_model:
         ui.warn("model not downloaded (--skip-model)")
         problems += 1

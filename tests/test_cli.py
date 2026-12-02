@@ -20,6 +20,18 @@ class CliTests(IsolatedTest):
         self.assertEqual(rc, 2)
         self.assertIn("unknown command 'serve'", out)
 
+    def test_task_with_a_command_word_is_not_a_goal(self):
+        with mock.patch("bonsai.task.run_task") as run:
+            rc, out = self.capture(cli.main, ["task", "list", "-d", str(self.tmp)])
+        self.assertEqual(rc, 2)
+        self.assertIn("looks like a command", out)
+        run.assert_not_called()
+        self.assertFalse(Plan(self.tmp).exists())
+        with mock.patch("bonsai.task.run_task", return_value=0) as run:
+            rc, _ = self.capture(cli.main, ["task", "list", "the", "files", "-d", str(self.tmp)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(run.call_args[0][0].goal, "list the files")
+
     def test_refuses_to_run_in_the_trash(self):
         trashed = Path("/Users/me/.Trash/bonsai 23.59.01")
         with mock.patch.object(Path, "cwd", return_value=trashed):

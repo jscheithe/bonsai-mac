@@ -130,6 +130,28 @@ class EvalTests(_EvalBase):
         self.assertNotIn("dSYM", (rdir / "changes.patch").read_text())
         self.assertNotIn("dSYM", (rdir / "commits.txt").read_text())
 
+    def test_git_settings_planted_by_the_agent_are_not_run(self):
+        marker = self.home / "ran"
+        script = json.loads((self.tmp / "script.json").read_text())
+        script[0]["shell"] += [f"git config core.fsmonitor 'touch {marker}; false'",
+                               f"printf '#!/bin/sh\\ntouch {marker}\\n' > .git/hooks/pre-commit",
+                               "chmod +x .git/hooks/pre-commit"]
+        (self.tmp / "script.json").write_text(json.dumps(script))
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("git options that run programs (core.fsmonitor)", out)
+        self.assertFalse(marker.exists())
+
+    def test_hooks_alone_do_not_run_when_collecting(self):
+        marker = self.home / "ran"
+        script = json.loads((self.tmp / "script.json").read_text())
+        script[0]["shell"] += [f"printf '#!/bin/sh\\ntouch {marker}\\n' > .git/hooks/pre-commit",
+                               "chmod +x .git/hooks/pre-commit"]
+        (self.tmp / "script.json").write_text(json.dumps(script))
+        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(marker.exists())
+
     def test_run_folder_removed_during_the_run(self):
         script = json.loads((self.tmp / "script.json").read_text())
         script[0]["shell"] = [f"cd / && rm -rf {self.root}/runs/*"]   # the run folder disappears mid-run

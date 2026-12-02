@@ -4,9 +4,15 @@ Eval checks build and run code the agent wrote, so they get the same kind of
 fence as the agent itself, and a little more:
 
 * no network;
-* writes only to the working copy and a private temp directory;
+* writes only to the working copy and a private temp directory (on macOS
+  also the per-user temp and cache folders in /private/var/folders, which
+  compilers need);
 * no reading of files in your home folder, except the working copy and the
-  task directory (keys, tokens and browser data stay out of reach).
+  task directory (keys, tokens and browser data stay out of reach);
+* only a short list of environment variables (no tokens or keys from your
+  shell), no terminal, and no way to hand work to something outside the
+  sandbox: on macOS no LaunchServices (`open`), Apple Events or launchd jobs,
+  on Linux no session bus (`systemd-run --user`) and a private /tmp.
 
 macOS uses Seatbelt (`sandbox-exec`), Linux uses bubblewrap (`bwrap`). Before
 first use in a process, `verify()` proves the fence holds on this machine by
@@ -25,6 +31,20 @@ from pathlib import Path
 from . import config as cfg
 
 SEATBELT = "/usr/bin/sandbox-exec"
+
+# What a build or test needs from the caller's environment. Everything else
+# (API keys, GH_TOKEN, AWS_*, SSH_AUTH_SOCK, …) stays outside.
+ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TZ", "NO_COLOR", "FORCE_COLOR",
+            "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "LIBS", "MAKEFLAGS", "PKG_CONFIG_PATH",
+            "DEVELOPER_DIR", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "CPATH", "LIBRARY_PATH",
+            "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "PYTHONPATH", "VIRTUAL_ENV", "JAVA_HOME", "GOPATH",
+            "GOROOT", "CARGO_HOME", "RUSTUP_HOME", "NODE_PATH")
+ENV_KEEP_PREFIXES = ("LC_",)
+
+
+def check_env(environ: dict | None = None) -> dict:
+    environ = os.environ if environ is None else environ
+    return {k: v for k, v in environ.items() if k in ENV_KEEP or k.startswith(ENV_KEEP_PREFIXES)}
 
 
 class SandboxError(RuntimeError):
@@ -49,12 +69,22 @@ def seatbelt_profile(writable: list[Path], readable: list[Path], home: Path) -> 
   (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))
 (deny file-read-data (subpath {_sb_str(real(home))}))
 (allow file-read-data {reads})
+(deny job-creation)
+(deny lsopen)
+(deny appleevent-send)
+(deny mach-lookup (global-name "com.apple.coreservices.launchservicesd"))
 """
 
 
 def bwrap_args(writable: list[Path], readable: list[Path], home: Path) -> list[str]:
     args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-            "--unshare-net", "--unshare-pid", "--die-with-parent"]
+            "--unshare-net", "--unshare-pid", "--unshare-ipc", "--new-session", "--die-with-parent"]
+    # Hide sockets that reach programs outside: the user's session bus and agents
+    # (/run/user/<uid>: `systemd-run --user …` would run unsandboxed), X11 and
+    # whatever other users keep in /tmp.
+    for hidden in ("/tmp", f"/run/user/{os.getuid()}"):
+        if os.path.isdir(hidden):
+            args += ["--tmpfs", hidden]
     if home.exists():
         args += ["--tmpfs", str(home)]  # hide the home folder …
     for p in readable:
@@ -89,7 +119,7 @@ class Sandbox:
         raise SandboxError("no sandbox available (needs sandbox-exec on macOS or bwrap on Linux)")
 
     def env(self) -> dict:
-        env = dict(os.environ)
+        env = check_env()
         if self.tmp:
             env["TMPDIR"] = str(self.tmp)
         return env
@@ -98,7 +128,10 @@ class Sandbox:
         env = self.env()
         env.update(extra_env or {})
         try:
+            # No terminal: stdin from /dev/null and a new session, so nothing can be typed
+            # into the user's shell (TIOCSTI) or read from it.
             res = subprocess.run(self.wrap(["/bin/sh", "-c", command]), cwd=cwd, env=env,
+                                 stdin=subprocess.DEVNULL, start_new_session=True,
                                  capture_output=True, text=True, timeout=timeout)
             return res.returncode, res.stdout + res.stderr
         except subprocess.TimeoutExpired as exc:
@@ -122,6 +155,11 @@ class Sandbox:
             ]
             if shutil.which("cc"):
                 probes.append(("run the C compiler", "cc --version", True))
+            if self.kind == "seatbelt":
+                # Finder is always running; if this is allowed at all it only re-opens it hidden.
+                probes.append(("open apps through LaunchServices", "/usr/bin/open -g -j -a Finder", False))
+            if self.kind == "bwrap" and os.path.exists(f"/run/user/{os.getuid()}/bus"):
+                probes.append(("reach your session bus", f"test -e /run/user/{os.getuid()}/bus", False))
             for label, cmd, should_work in probes:
                 if label == "reach the network" and not shutil.which("curl"):
                     continue

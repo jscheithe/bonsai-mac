@@ -44,9 +44,9 @@ def is_compaction(ev: dict) -> bool:
 def error_message(ev: dict) -> str:
     err = ev.get("error") or {}
     if isinstance(err, str):
-        return err
+        return ui.safe(err)
     data = err.get("data") or {}
-    return str(data.get("message") or err.get("message") or err.get("name") or "unknown error")
+    return ui.safe(data.get("message") or err.get("message") or err.get("name") or "unknown error")
 
 
 @dataclass
@@ -129,6 +129,7 @@ class Stats:
 # Rendering
 
 def _rel(path: str, root: str) -> str:
+    path = ui.safe(path)
     if root and path.rstrip("/") == root.rstrip("/"):
         return "."
     if root and path.startswith(root.rstrip("/") + "/"):
@@ -139,7 +140,7 @@ def _rel(path: str, root: str) -> str:
 def _first_line(text: str) -> str:
     for line in str(text).splitlines():
         if line.strip():
-            return line.strip()
+            return ui.safe(line).strip()
     return ""
 
 
@@ -157,7 +158,7 @@ def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
             start = int(off or 1)
             detail += ui.muted(f":{start}-{start + int(lim or 0) - 1}" if lim else f":{start}-")
     elif tool in ("grep", "glob"):
-        detail = f'"{ui.shorten(inp.get("pattern", ""), 60)}"'
+        detail = f'"{ui.shorten(ui.safe(inp.get("pattern", "")), 60)}"'
         where = inp.get("path") or inp.get("include")
         if where:
             detail += ui.muted(f" in {_rel(str(where), root)}")
@@ -172,7 +173,8 @@ def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
         if isinstance(code, int):
             suffix = ui.leaf(ui.OK) if code == 0 else ui.error_text(f"exit {code}")
             if code != 0:
-                tail = [l for l in str(state.get("output") or meta.get("output") or "").splitlines() if l.strip()]
+                tail = [ui.safe(l) for l in str(state.get("output") or meta.get("output") or "").splitlines()
+                        if ui.safe(l).strip()]
                 if tail:
                     suffix += ui.muted(f"  {ui.shorten(tail[-1], 60)}")
     elif tool in ("edit", "write", "multiedit", "patch", "apply_patch"):
@@ -182,9 +184,9 @@ def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
         done = sum(1 for t in todos if isinstance(t, dict) and t.get("status") == "completed")
         detail = f"{len(todos)} todos" + (ui.muted(f", {done} done") if done else "")
     elif tool in ("webfetch",):
-        detail = str(inp.get("url", ""))
+        detail = ui.safe(inp.get("url", ""))
     else:
-        detail = ui.shorten(str(state.get("title") or json.dumps(inp)[:80]), 80)
+        detail = ui.shorten(ui.safe(state.get("title") or json.dumps(inp)[:80]), 80)
     if state.get("status") == "error":
         msg = _first_line(state.get("error") or "failed")
         suffix = ui.error_text(f"{ui.FAIL} {ui.shorten(msg, 70)}")
@@ -200,7 +202,8 @@ def head_tail(lines: list[str], head: int = 2, tail: int = 2) -> tuple[list[str]
 
 def _block(text, bar: str, color, verbose: bool) -> list[str]:
     """Assistant text or thinking: first and last two lines, the middle elided."""
-    lines = [l.strip() for l in str(text or "").splitlines() if l.strip()]
+    lines = [ui.safe(l).strip() for l in str(text or "").splitlines()]
+    lines = [l for l in lines if l]
     if not lines:
         return []
     pad, limit = "    ", ui.width() - 8
@@ -218,7 +221,7 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
     part = ev.get("part") or {}
     pad = "    "
     if kind == "tool_use":
-        tool = part.get("tool") or "?"
+        tool = ui.safe(part.get("tool") or "?")
         detail, suffix = tool_summary(part, root)
         icon = ICONS.get(tool, "•")
         name = {"todowrite": "todo", "multiedit": "edit", "apply_patch": "patch"}.get(tool, tool)

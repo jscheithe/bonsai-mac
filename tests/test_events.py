@@ -99,3 +99,43 @@ class EventTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UntrustedTextTests(unittest.TestCase):
+    """Model output, tool output and file names reach the terminal: no escape sequences."""
+
+    EVIL = "a\x1b]52;c;cm0gLXJmIH4=\x07b\x1b[2J\x9b31m\u202ec\rd"
+
+    def assertClean(self, lines):
+        text = "\n".join(lines)
+        for bad in ("\x1b", "\x07", "\x9b", "\u202e", "\r"):
+            self.assertNotIn(bad, text)
+
+    def test_every_rendered_field_is_cleaned(self):
+        evil = self.EVIL
+        evs = [
+            {"type": "text", "part": {"text": evil}},
+            {"type": "reasoning", "part": {"text": evil}},
+            {"type": "error", "error": {"data": {"message": evil}}},
+            {"type": "error", "error": evil},
+            {"type": "tool_use", "part": {"tool": "bash", "state": {
+                "input": {"command": evil}, "metadata": {"exit": 1}, "output": evil}}},
+            {"type": "tool_use", "part": {"tool": "read", "state": {"input": {"filePath": evil}}}},
+            {"type": "tool_use", "part": {"tool": "grep", "state": {"input": {"pattern": evil, "path": evil}}}},
+            {"type": "tool_use", "part": {"tool": "webfetch", "state": {"input": {"url": evil}}}},
+            {"type": "tool_use", "part": {"tool": evil, "state": {"title": evil, "status": "error",
+                                                                 "error": evil}}},
+        ]
+        for ev in evs:
+            out = events.render(ev, "/p", verbose=True)
+            self.assertTrue(out, ev)
+            self.assertClean(out)
+
+    def test_plain_text_is_kept(self):
+        out = events.render({"type": "text", "part": {"text": "Ünïcode → fine\ttabbed"}})
+        self.assertIn("Ünïcode → fine tabbed", out[0])
+
+    def test_task_titles_from_state_json_are_cleaned(self):
+        from bonsai.plan import Plan
+        t = Plan.tasks({"tasks": [{"id": "T1\x1b[8m", "title": self.EVIL}]})[0]
+        self.assertClean([t.id, t.title])

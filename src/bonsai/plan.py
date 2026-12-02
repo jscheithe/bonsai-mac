@@ -11,11 +11,14 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+
+from . import gitsafe
 
 TARGET_PCT = 10   # target share of the conversation budget per task
 MAX_PCT = 20      # hard ceiling: the runner warns above this
@@ -32,11 +35,65 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _printable(value) -> str:
+    """The agent writes state.json; its strings are printed in the runner's terminal."""
+    return re.sub("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", " ", str(value))
+
+
 def _split(value: str) -> list[str]:
     return [x.strip() for x in re.split(r"[;,]", value or "") if x.strip()]
 
 
-def write_json_atomic(path: Path, data) -> None:
+def check_dirs(root: Path, directory: Path) -> None:
+    """Raise PlanError unless every folder from `root` down to `directory` is a real folder.
+
+    The agent can write anything inside the project, including symlinks. bonsai
+    writes into `.bonsai/` from outside the sandbox, so a planted link such as
+    `.bonsai/logs -> ~/Library` would let it write where the agent cannot.
+    """
+    cur = Path(root)
+    for part in Path(directory).relative_to(root).parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise PlanError(f"{cur} is a symbolic link; bonsai does not write through links in .bonsai/")
+
+
+def open_for_write(path: Path, root: Path, append: bool = False, encoding: str = "utf-8"):
+    """Open a file under `root` for writing without following links the agent may have planted.
+
+    Refuses a symlink anywhere below `root` (O_NOFOLLOW for the file itself) and a
+    file with more than one hard link (it could be another name for a file outside
+    the project). Truncates only after those checks.
+    """
+    path = Path(path)
+    check_dirs(root, path.parent)
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | (os.O_APPEND if append else 0)
+    try:
+        fd = os.open(path, flags, 0o644)
+    except OSError as exc:
+        if path.is_symlink():
+            raise PlanError(f"{path} is a symbolic link; bonsai does not write through links in .bonsai/") from None
+        raise exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+            raise PlanError(f"{path} is not a plain file (hard link or special file); refusing to write it")
+        if not append:
+            os.ftruncate(fd, 0)
+        return os.fdopen(fd, "a" if append else "w", encoding=encoding)
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def write_text_safe(path: Path, root: Path, text: str) -> None:
+    with open_for_write(path, root) as fh:
+        fh.write(text)
+
+
+def write_json_atomic(path: Path, data, root: Path | None = None) -> None:
+    if root is not None:
+        check_dirs(root, path.parent)
     fd, tmp = tempfile.mkstemp(prefix=".tmp.", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -113,8 +170,13 @@ class Plan:
     def exists(self) -> bool:
         return self.state_path.exists()
 
+    def check_links(self) -> None:
+        """PlanError if `.bonsai/` or its logs folder is a symlink (see check_dirs)."""
+        check_dirs(self.project, self.logs)
+
     def create(self, goal: str) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.check_links()
         state = {
             "goal": goal,
             "status": "pending",
@@ -125,22 +187,24 @@ class Plan:
             "tasks": [dict(T0)],
             "last_result": None,
         }
-        write_json_atomic(self.state_path, state)
-        self.plan_path.write_text(PLAN_TEMPLATE.format(goal=goal.strip(), target=TARGET_PCT, ceiling=MAX_PCT))
-        self.journal_path.write_text("")
+        write_json_atomic(self.state_path, state, self.project)
+        write_text_safe(self.plan_path, self.project,
+                        PLAN_TEMPLATE.format(goal=goal.strip(), target=TARGET_PCT, ceiling=MAX_PCT))
+        write_text_safe(self.journal_path, self.project, "")
         self.ensure_gitignore()
 
     def ensure_gitignore(self) -> None:
         """Keep logs and the lock out of the project's git history."""
         self.dir.mkdir(parents=True, exist_ok=True)
         gi = self.dir / ".gitignore"
-        if not gi.exists():
-            gi.write_text("logs/\nlock\narchive/\n")
+        if not gi.exists() and not gi.is_symlink():
+            write_text_safe(gi, self.project, "logs/\nlock\narchive/\n")
 
     def archive(self) -> Path:
         """Move the current plan aside (for `bonsai task --restart`)."""
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         dest = self.dir / "archive" / stamp
+        check_dirs(self.project, self.dir / "archive")
         dest.mkdir(parents=True, exist_ok=True)
         for p in (self.state_path, self.plan_path, self.journal_path, self.logs):
             if p.exists():
@@ -167,8 +231,8 @@ class Plan:
                 continue
             est = raw.get("estimate_pct")
             out.append(Task(
-                id=str(raw.get("id", "?")),
-                title=" ".join(str(raw.get("title") or "").split()),
+                id=_printable(raw.get("id", "?")).strip() or "?",
+                title=" ".join(_printable(raw.get("title") or "").split()),
                 status=str(raw.get("status") or "pending"),
                 effort=str(raw.get("effort") or ""),
                 estimate_pct=int(est) if isinstance(est, (int, float)) else None,
@@ -214,7 +278,7 @@ class Plan:
         if state.get("status") != want_status or state.get("next_task_id") != want_next:
             state["status"] = want_status
             state["next_task_id"] = want_next
-            write_json_atomic(self.state_path, state)
+            write_json_atomic(self.state_path, state, self.project)
         return state
 
     def fingerprint(self) -> str:
@@ -226,9 +290,7 @@ class Plan:
             except OSError:
                 pass
         try:
-            out = subprocess.run(["git", "-C", str(self.project), "status", "--porcelain"],
-                                 capture_output=True, timeout=30).stdout
-            h.update(out)
+            h.update(gitsafe.run(self.project, "status", "--porcelain", timeout=30).stdout.encode())
         except (OSError, subprocess.SubprocessError):
             pass
         return h.hexdigest()
@@ -278,7 +340,7 @@ class Plan:
             "read_ranges": _split(read_ranges),
         }
         self.dir.mkdir(parents=True, exist_ok=True)
-        with open(self.journal_path, "a", encoding="utf-8") as fh:
+        with open_for_write(self.journal_path, self.project, append=True) as fh:
             fh.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
 
         task["status"] = status
@@ -303,7 +365,7 @@ class Plan:
         state["next_task_id"] = nxt.id if nxt else None
         if status != "blocked":
             state["status"] = self.overall_status(state)
-        write_json_atomic(self.state_path, state)
+        write_json_atomic(self.state_path, state, self.project)
         self._update_plan_md(state)
 
         if status == "done":
@@ -327,7 +389,7 @@ class Plan:
         for t in self.tasks(state):
             box = "x" if t.status == "done" else ("!" if t.status == "blocked" else " ")
             text = re.sub(rf"(?m)^(\s*- )\[[ xX!~]\]( {re.escape(t.id)}\b)", rf"\g<1>[{box}]\g<2>", text)
-        self.plan_path.write_text(text, encoding="utf-8")
+        write_text_safe(self.plan_path, self.project, text)
 
     # ------------------------------------------------------------ lock
     def lock_owner(self) -> int | None:
@@ -354,6 +416,7 @@ class Plan:
             raise PlanError(f"a task runner is already working on this project (pid {owner})")
         self.release_lock(force=True)
         self.dir.mkdir(parents=True, exist_ok=True)
+        check_dirs(self.project, self.dir)
         fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         with os.fdopen(fd, "w") as fh:
             fh.write(str(os.getpid()))

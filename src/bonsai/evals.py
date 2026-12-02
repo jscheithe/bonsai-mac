@@ -19,7 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, events, kilo, ui
+from . import __version__, events, gitsafe, kilo, ui
 from . import config as cfg
 from .config import Settings
 from .plan import Plan
@@ -62,10 +62,19 @@ def load_task(root: Path, name: str) -> tuple[Path, dict]:
 
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
-    res = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    """git in a working copy; with gitsafe's overrides, since the agent can write its .git/."""
+    res = gitsafe.run(repo, *args)
     if check and res.returncode != 0:
         raise EvalError(f"git {' '.join(args)}: {res.stderr.strip()}")
     return res.stdout
+
+
+def require_clean_git(repo: Path) -> None:
+    """The working copy was cloned with no such settings, so any now came from the agent."""
+    planted = sorted(gitsafe.risky_config(repo))
+    if planted:
+        raise EvalError(f"the agent set git options that run programs ({', '.join(planted)}) in "
+                        f"{ui.home_path(repo)}; bonsai does not run git there. Inspect .git/config")
 
 
 def scrub(text: str, repo: Path) -> str:
@@ -289,6 +298,7 @@ def finalize(rdir: Path, root: Path) -> None:
     info = json.loads((rdir / "run.json").read_text())
     repo = rdir / "repo"
     if repo.is_dir():
+        require_clean_git(repo)
         with ui.Spinner("collecting results") as sp:
             if git(repo, "status", "--porcelain", check=False).strip():
                 git(repo, "add", "-A", check=False)
@@ -484,6 +494,7 @@ def report(rdir: Path, root: Path) -> int:
     repo = rdir / "repo"
     if repo.is_dir():
         if info.get("baseline"):
+            require_clean_git(repo)
             export_changes(rdir, repo, info)
         info["checks"] = run_checks(rdir, root, info)
     _, spec = load_task(root, info["task"])

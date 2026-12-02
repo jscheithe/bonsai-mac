@@ -176,6 +176,19 @@ def sandbox_config(kilo: Path, directory: Path) -> dict | None:
     return sb if isinstance(sb, dict) else {}
 
 
+def safety_snapshot(kilo: Path, directory: Path) -> dict | None:
+    """The settings that keep an auto-approved session contained, as Kilo resolves them for
+    `directory` (your config merged with the project's). None if they cannot be read.
+
+    The project's own kilo.json is inside the project, so the agent can edit it; the
+    runner compares this snapshot before every session."""
+    data = resolved_config(kilo, directory)
+    if data is None:
+        return None
+    sb = data.get("sandbox")
+    return {"sandbox": sb if isinstance(sb, dict) else {}, "remote_control": bool(data.get("remote_control"))}
+
+
 def remote_enabled(kilo: Path, directory: Path) -> bool:
     """Kilo's remote mode (session relay to the Kilo app/web) switched on by config or env."""
     data = resolved_config(kilo, directory) or {}

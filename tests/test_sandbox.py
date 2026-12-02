@@ -6,7 +6,7 @@ from pathlib import Path
 
 from helpers import IsolatedTest
 
-from bonsai.sandbox import Sandbox, bwrap_args, seatbelt_profile
+from bonsai.sandbox import Sandbox, bwrap_args, check_env, seatbelt_profile
 
 
 class ProfileTests(unittest.TestCase):
@@ -18,10 +18,24 @@ class ProfileTests(unittest.TestCase):
         # the allows come after the denies (later rules win in SBPL)
         self.assertLess(prof.index("(deny file-write*)"), prof.index("(allow file-write*"))
 
+    def test_seatbelt_blocks_handing_work_to_launchd_and_apps(self):
+        prof = seatbelt_profile([Path("/w/repo")], [], Path("/Users/me"))
+        for rule in ("(deny job-creation)", "(deny lsopen)", "(deny appleevent-send)",
+                     '(deny mach-lookup (global-name "com.apple.coreservices.launchservicesd"))'):
+            self.assertIn(rule, prof)
+
     def test_bwrap_hides_home_then_binds_back(self):
         args = bwrap_args([Path("/h/me/repo")], [Path("/h/me/task")], Path("/tmp"))
         self.assertIn("--unshare-net", args)
+        self.assertIn("--new-session", args)  # no TIOCSTI into the user's terminal
         self.assertLess(args.index("--tmpfs"), args.index("--bind"))
+        if os.path.isdir("/tmp"):
+            self.assertEqual(args[args.index("--tmpfs") + 1], "/tmp")
+
+    def test_environment_is_filtered(self):
+        env = check_env({"PATH": "/bin", "LC_ALL": "C", "GH_TOKEN": "ghp_x", "AWS_SECRET_ACCESS_KEY": "y",
+                         "SSH_AUTH_SOCK": "/tmp/agent", "OPENAI_API_KEY": "sk-z", "CC": "clang"})
+        self.assertEqual(env, {"PATH": "/bin", "LC_ALL": "C", "CC": "clang"})
 
 
 class RealSandboxTests(IsolatedTest):
@@ -47,3 +61,27 @@ class RealSandboxTests(IsolatedTest):
         rc, _ = self.sb.run("echo ok > inside.txt", self.repo, 30)
         self.assertEqual((self.repo / "inside.txt").read_text(), "ok\n")
         self.assertEqual(os.environ.get("TMPDIR") != str(self.sb.tmp), True)
+
+    def test_tokens_in_the_environment_stay_outside(self):
+        os.environ["GH_TOKEN"] = "ghp_not_for_checks"
+        try:
+            rc, out = self.sb.run("env", self.repo, 30)
+        finally:
+            del os.environ["GH_TOKEN"]
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("ghp_not_for_checks", out)
+        self.assertIn("PATH=", out)
+
+    def test_no_terminal_and_private_tmp(self):
+        rc, out = self.sb.run("test -t 0 || echo no-tty", self.repo, 30)
+        self.assertIn("no-tty", out)
+        marker = Path(tempfile.gettempdir()) / f"bonsai-visible-{os.getpid()}"
+        marker.write_text("x")
+        try:
+            rc, out = self.sb.run(f"cat {marker}", self.repo, 30)
+            if self.sb.kind == "bwrap":
+                self.assertNotEqual(rc, 0, out)
+        finally:
+            marker.unlink()
+        rc, out = self.sb.run('echo ok > "$TMPDIR/t" && cat "$TMPDIR/t"', self.repo, 30)
+        self.assertEqual((rc, out.strip()), (0, "ok"))

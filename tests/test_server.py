@@ -97,3 +97,16 @@ class SecretScanTests(unittest.TestCase):
         ])
         kinds = {kind for _, kind in scan_text(text)}
         self.assertEqual(kinds, {"private key", "AWS access key", "GitHub token"})
+
+    def test_more_formats(self):
+        from bonsai.secrets import scan_text
+        samples = {
+            "PGP private key": "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----",
+            "AWS secret key": "aws_secret_access_key = " + "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY",
+            "GitLab token": "glpat-" + "x" * 20,
+            "Stripe live key": "sk_live_" + "4" * 24,
+            "Slack webhook": "https://hooks.slack.com/services/" + "T000/B000/" + "x" * 24,
+        }
+        for kind, line in samples.items():
+            self.assertEqual([k for _, k in scan_text(line)], [kind], line)
+        self.assertEqual(scan_text("sk_test_" + "4" * 24 + " and glpat- short"), [])
