@@ -87,9 +87,12 @@ def suites_dir(root: Path) -> Path:
     return root / "suites"
 
 
+RESERVED = ("list",)   # `bonsai eval suite list` lists the suites, so no suite can have that name
+
+
 def names(root: Path) -> list[str]:
     d = suites_dir(root)
-    return sorted(p.stem for p in d.glob("*.txt")) if d.is_dir() else []
+    return sorted(p.stem for p in d.glob("*.txt") if p.stem not in RESERVED) if d.is_dir() else []
 
 
 @dataclass

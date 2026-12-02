@@ -633,6 +633,16 @@ class SuiteTests(_EvalBase):
                 self.capture(self.suites.run, self.root, "nightly", Settings.load())
         fake.assert_not_called()
 
+    def test_suite_list_like_eval_list(self):
+        from bonsai import cli
+        (self.root / "suites" / "list.txt").write_text("hello -p long\n")   # reserved: never a suite
+        for argv in (["suite"], ["suite", "list"], ["suite", "--list"]):
+            rc, out = self.capture(cli.main, ["eval", "--evals", str(self.root), *argv])
+            self.assertEqual(rc, 0, out)
+            self.assertIn("Suites", out, argv)
+            self.assertIn("nightly", out, argv)
+        self.assertNotIn("list", self.suites.names(self.root))
+
     def test_shipped_suites_are_valid(self):
         """The suites in this repository's evals/ must run without extra setup."""
         repo_evals = Path(__file__).resolve().parents[1] / "evals"

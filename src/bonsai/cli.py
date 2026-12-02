@@ -314,7 +314,7 @@ def cmd_eval(a, s: Settings) -> int:
                              dry_run=a.dry_run, model=a.model or "", max_minutes=a.max_minutes or 0)
         if a.eval_cmd == "suite":
             from . import suites
-            if not a.name:
+            if not a.name or a.name == "list":    # `bonsai eval suite list`, like `bonsai eval list`
                 return suites.list_all(root, s)
             return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes)
         if a.eval_cmd == "report":
@@ -578,7 +578,7 @@ def build_parser() -> argparse.ArgumentParser:
     e = esub.add_parser("suite", help="work through a list of runs in evals/suites/ (resumable)",
                         description="Run every entry of evals/suites/<name>.txt that has no finished run yet, "
                                     "one after another. Ctrl-C stops; the same command continues.")
-    e.add_argument("name", nargs="?", help="suite name (omit to list the suites)")
+    e.add_argument("name", nargs="?", help="suite name; `list` or nothing lists the suites")
     e.add_argument("--list", action="store_true", help="show the entries and their runs; start nothing")
     e.add_argument("-y", "--yes", action="store_true", help="start without asking")
     e.add_argument("--unsafe-no-sandbox", action="store_true",
@@ -621,6 +621,31 @@ def _fill_descriptions(parser: argparse.ArgumentParser) -> None:
                 text = sub.description or c.help or ""
                 sub.description = text + ("." if text and text[-1] not in ".!?" else "")
                 _fill_descriptions(sub)
+
+
+def stale_checkout(start: Path) -> Path | None:
+    """The bonsai-mac checkout around `start`, if its code isn't the code running now.
+
+    `uv tool install git+…` installs a copy; after a pull or a local change, `bonsai`
+    still runs the old one, and e.g. suite files written for the new code look broken."""
+    running = Path(__file__).resolve().parent
+    for d in (start, *start.parents):
+        src = d / "src" / "bonsai"
+        if not (src / "__init__.py").is_file():
+            continue
+        try:
+            if 'name = "bonsai-mac"' not in (d / "pyproject.toml").read_text():
+                return None
+            if src.resolve() == running:
+                return None
+            files = {p.relative_to(src) for p in (*src.glob("*.py"), *src.glob("data/*"))}
+            files |= {p.relative_to(running) for p in (*running.glob("*.py"), *running.glob("data/*"))}
+            same = all((src / f).is_file() and (running / f).is_file()
+                       and (src / f).read_bytes() == (running / f).read_bytes() for f in files)
+        except OSError:
+            return None
+        return None if same else d
+    return None
 
 
 def _interrupt(signum, frame):
@@ -674,6 +699,11 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "func", None):
         print_help()
         return 0
+    if args.func not in (cmd_checkpoint, cmd_version) and not getattr(args, "foreground", False):
+        checkout = stale_checkout(cwd)
+        if checkout:
+            ui.warn(f"the bonsai you are running is not the code in {ui.home_path(checkout)}")
+            ui.hint(f"to run that code: uv tool install --editable {ui.home_path(checkout)} --force")
     if args.func is not cmd_start or not getattr(args, "foreground", False):
         install_signal_handlers()  # `start --foreground` execs llama-swap, which handles its own
     try:

@@ -37,7 +37,10 @@ the rename need nothing: they are listed, reported and analysed as they are, and
 ## Getting started
 
 The problems and suites live in this repository, not in the installed tool, so run
-the commands from a clone (or pass `--evals DIR`):
+the commands from a clone (or pass `--evals DIR`). Install bonsai from that clone
+too (`uv tool install --editable . --force`), so `bonsai` is always the code you
+see: a copy installed from GitHub stays as it was, and bonsai warns when the
+checkout you're in differs from the code it runs.
 
 ```sh
 git clone https://github.com/jscheithe/bonsai-mac && cd bonsai-mac
@@ -75,7 +78,7 @@ Keeping awake covers idle sleep only: leave the lid open (or use an external
 display) and the power adapter connected.
 
 ```sh
-bonsai eval suite                 # the suites and their progress
+bonsai eval suite list            # the suites and their progress
 bonsai eval suite local --list    # the lines, their runs and results
 bonsai eval suite local           # start or continue
 ```

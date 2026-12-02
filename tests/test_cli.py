@@ -63,6 +63,21 @@ class CliTests(IsolatedTest):
                 self.capture(cli.main, ["help", "eval", "clean"])
         shown.assert_called_once()
 
+    def test_stale_checkout_is_detected(self):
+        import shutil
+        running = Path(cli.__file__).resolve().parent
+        checkout = self.tmp / "bonsai-mac"
+        shutil.copytree(running, checkout / "src" / "bonsai", ignore=shutil.ignore_patterns("__pycache__"))
+        (checkout / "pyproject.toml").write_text('[project]\nname = "bonsai-mac"\n')
+        inner = checkout / "evals" / "runs" / "x"
+        inner.mkdir(parents=True)
+        self.assertIsNone(cli.stale_checkout(inner))                   # same code: nothing to say
+        (checkout / "src" / "bonsai" / "suites.py").write_text("# newer\n")
+        self.assertEqual(cli.stale_checkout(inner), checkout)
+        (checkout / "pyproject.toml").write_text('[project]\nname = "something-else"\n')
+        self.assertIsNone(cli.stale_checkout(inner))                   # not a bonsai-mac checkout
+        self.assertIsNone(cli.stale_checkout(Path(cli.__file__).resolve().parents[2]))  # the running code
+
     def test_unknown_command(self):
         rc, out = self.capture(cli.main, ["serve"])
         self.assertEqual(rc, 2)
