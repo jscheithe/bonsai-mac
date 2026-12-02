@@ -22,6 +22,7 @@ import argparse
 import ast
 import filecmp
 import html
+import json
 import os
 import re
 import shutil
@@ -368,12 +369,27 @@ svg.diagram .small { font-size: 11px; fill: var(--muted); }
 svg.diagram .title { font-weight: 700; }
 footer { margin-top: 4rem; color: var(--muted); font-size: .82rem; border-top: 1px solid var(--line);
          padding-top: 1rem; }
+.search { margin: -.4rem 0 .6rem; }
+.search input { width: 100%; padding: .45rem .65rem; border: 1px solid var(--line); border-radius: 8px;
+                background: var(--bg); color: var(--fg); font: inherit; font-size: .9rem; }
+.search input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+#search-results { position: fixed; top: 1rem; left: 290px; width: min(720px, calc(100vw - 310px)); max-height: 80vh;
+                  overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+                  box-shadow: 0 12px 40px rgba(0,0,0,.18); z-index: 10; padding: .4rem; }
+#search-results a { display: block; padding: .5rem .7rem; border-radius: 7px; color: var(--fg); }
+#search-results a:hover, #search-results a.active { background: var(--accent-soft); text-decoration: none; }
+#search-results .r-title { font-weight: 600; }
+#search-results .r-page { color: var(--muted); font-size: .8rem; margin-left: .4rem; }
+#search-results .r-text { color: var(--muted); font-size: .85rem; margin-top: .15rem; }
+#search-results mark { background: var(--warn-soft); color: inherit; border-radius: 3px; padding: 0 .1rem; }
+#search-results .r-none { padding: .7rem; color: var(--muted); }
 .pager { display: flex; justify-content: space-between; gap: 1rem; margin-top: 3rem; }
 .pager a { border: 1px solid var(--line); border-radius: 8px; padding: .6rem 1rem; background: var(--card); }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   nav.side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   main { padding: 1.5rem 1.2rem 4rem; }
+  #search-results { left: .6rem; right: .6rem; width: auto; top: .6rem; }
 }
 """
 
@@ -404,6 +420,8 @@ def render(page: Page, pages: list[Page], version: str) -> str:
 <nav class="side">
 <a class="brand" href="index.html"><span>bonsai-mac</span> docs</a>
 <div class="version">version {esc(version)} · command <code>bonsai</code></div>
+<div class="search"><input id="search" type="search" placeholder="Search  ( / )" autocomplete="off"
+  aria-label="Search the docs" aria-controls="search-results"></div>
 {"".join(groups)}
 </nav>
 <main>
@@ -414,6 +432,9 @@ def render(page: Page, pages: list[Page], version: str) -> str:
 changing either.</footer>
 </main>
 </div>
+<div id="search-results" role="listbox" hidden></div>
+<script src="search-index.js"></script>
+<script src="search.js"></script>
 </body>
 </html>
 """
@@ -748,6 +769,120 @@ command modules sit on top.</p>
 
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Search: a static index loaded as a script (works from file:// too, unlike fetch)
+
+def _text(fragment: str) -> str:
+    fragment = re.sub(r"<svg.*?</svg>|<pre>.*?</pre>", " ", fragment, flags=re.S)
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
+
+
+def search_index(pages: list[Page]) -> list[list]:
+    """[[title, page title, url, text, kind], …]; kind 0 = page or section, 1 = API item."""
+    entries = []
+    for p in sorted(pages, key=lambda q: q.file):
+        body = p.body
+        if p.nav == "API":
+            module = p.title[:-3]
+            for m in re.finditer(r'<div class="api-item" id="([^"]+)"><h3>(.*?)<span class="sig">(.*?)</span>'
+                                 r'.*?</h3>(.*?)<div class="meta">', body, re.S):
+                name = _text(m.group(2)).replace("class ", "")
+                doc = _text(m.group(4))
+                entries.append([f"{module}.{name}", p.title, f"{p.file}#{m.group(1)}",
+                                (_text(m.group(3)) + " " + doc).strip()[:1200], 1])
+            for m in re.finditer(r'<tr id="([^"]+)"><td><code>([^<]+)</code></td><td><code>(.*?)</code>', body, re.S):
+                entries.append([f"{module}.{m.group(2)}", p.title, f"{p.file}#{m.group(1)}",
+                                _text(m.group(3))[:300], 1])
+            first = re.search(r'<div class="doc">(.*?)</div>', body, re.S)
+            entries.append([p.title, "API", p.file, _text(first.group(1))[:1200] if first else "", 0])
+            continue
+        heads = list(re.finditer(r'<h([23])[^>]*\bid="([^"]+)"[^>]*>(.*?)</h\1>', body, re.S))
+        top = body[:heads[0].start()] if heads else body
+        entries.append([p.title, p.nav, p.file, _text(top)[:2000], 0])
+        for i, h in enumerate(heads):
+            end = heads[i + 1].start() if i + 1 < len(heads) else len(body)
+            entries.append([_text(h.group(3)), p.title, f"{p.file}#{h.group(2)}",
+                            _text(body[h.end():end])[:2000], 0])
+    return entries
+
+
+SEARCH_JS = r"""// Search for the bonsai-mac docs: plain JS over window.SEARCH_INDEX (search-index.js).
+(function () {
+  var input = document.getElementById("search"), box = document.getElementById("search-results");
+  var index = window.SEARCH_INDEX || [], active = -1, links = [];
+  if (!input || !box) return;
+  function esc(s) { return s.replace(/[&<>"]/g, function (c) {
+    return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
+  function mark(s, terms) {
+    var out = esc(s);
+    terms.forEach(function (t) {
+      if (!t) return;
+      var re = new RegExp("(" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "ig");
+      out = out.replace(re, "<mark>$1</mark>");
+    });
+    return out;
+  }
+  function snippet(text, terms) {
+    var low = text.toLowerCase(), at = -1;
+    for (var i = 0; i < terms.length && at < 0; i++) at = low.indexOf(terms[i]);
+    if (at < 0) return text.slice(0, 140);
+    var start = Math.max(0, at - 60);
+    return (start ? "…" : "") + text.slice(start, start + 160) + (start + 160 < text.length ? "…" : "");
+  }
+  function score(e, terms, q) {
+    var title = e[0].toLowerCase(), text = e[3].toLowerCase(), s = 0;
+    for (var i = 0; i < terms.length; i++) {
+      var t = terms[i];
+      if (title.indexOf(t) >= 0) s += (title.split(/[.\s_()]+/).indexOf(t) >= 0 ? 12 : 8);
+      else if (text.indexOf(t) >= 0) s += 1 + Math.min(3, text.split(t).length - 1) * 0.5;
+      else return 0;
+    }
+    if (title === q || title.endsWith("." + q)) s += 30;
+    if (e[4] === 0 && s) s += 2;              // learning pages a little ahead of API entries
+    return s;
+  }
+  function render() {
+    var q = input.value.trim().toLowerCase();
+    if (q.length < 2) { box.hidden = true; return; }
+    var terms = q.split(/\s+/).filter(Boolean), hits = [];
+    index.forEach(function (e) { var s = score(e, terms, q); if (s) hits.push([s, e]); });
+    hits.sort(function (a, b) { return b[0] - a[0] || a[1][0].length - b[1][0].length; });
+    hits = hits.slice(0, 25);
+    box.innerHTML = hits.length ? hits.map(function (h) {
+      var e = h[1];
+      return '<a href="' + esc(e[2]) + '"><span class="r-title">' + mark(e[0], terms) +
+        '</span><span class="r-page">' + esc(e[1]) + '</span><div class="r-text">' +
+        mark(snippet(e[3], terms), terms) + "</div></a>";
+    }).join("") : '<div class="r-none">No results for “' + esc(q) + '”</div>';
+    box.hidden = false;
+    links = box.querySelectorAll("a"); active = -1;
+  }
+  function move(d) {
+    if (!links.length) return;
+    if (active >= 0) links[active].classList.remove("active");
+    active = (active + d + links.length) % links.length;
+    links[active].classList.add("active");
+    links[active].scrollIntoView({block: "nearest"});
+  }
+  input.addEventListener("input", render);
+  input.addEventListener("focus", render);
+  input.addEventListener("keydown", function (ev) {
+    if (ev.key === "ArrowDown") { move(1); ev.preventDefault(); }
+    else if (ev.key === "ArrowUp") { move(-1); ev.preventDefault(); }
+    else if (ev.key === "Enter" && links.length) { window.location.href = links[Math.max(active, 0)].href; }
+    else if (ev.key === "Escape") { input.value = ""; box.hidden = true; input.blur(); }
+  });
+  document.addEventListener("keydown", function (ev) {
+    var tag = (document.activeElement || {}).tagName;
+    if (ev.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA") { input.focus(); ev.preventDefault(); }
+  });
+  document.addEventListener("click", function (ev) {
+    if (!box.contains(ev.target) && ev.target !== input) box.hidden = true;
+  });
+})();
+"""
+
+
 def build(out: Path) -> None:
     from bonsai import __version__
     mods = read_package()
@@ -764,6 +899,9 @@ def build(out: Path) -> None:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     (out / "style.css").write_text(CSS.lstrip())
+    (out / "search.js").write_text(SEARCH_JS.lstrip())
+    index = json.dumps(search_index(pages), ensure_ascii=False, separators=(",", ":"))
+    (out / "search-index.js").write_text(f"window.SEARCH_INDEX = {index};\n")
     for p in pages:
         (out / p.file).write_text(render(p, pages, __version__))
 
