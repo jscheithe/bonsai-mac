@@ -70,7 +70,7 @@ def sync_kilo_profiles(settings: Settings) -> None:
         ui.warn(str(exc))
         return
     if changed:
-        ui.ok("updated Kilo's bonsai models from your profiles")
+        ui.ok("updated Kilo's bonsai provider (profiles, server address and key)")
         k = cfg.find_kilo()
         if k:
             runners.restart_daemon_when_free(k, "so it sees them")

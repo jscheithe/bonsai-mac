@@ -328,7 +328,7 @@ class TaskLoopTests(IsolatedTest):
         self.settings = S.load()
         self.script(step("bonsai checkpoint --task T0 --status done"))
         rc, out = self.run_task("Build it", profile="fast36")
-        self.assertIn("updated Kilo's bonsai models", out)
+        self.assertIn("updated Kilo's bonsai provider", out)
         models = json.loads(kilo.config_file().read_text())["provider"]["bonsai"]["models"]
         self.assertEqual(models["bonsai-fast36"]["limit"]["context"], 36864)
         self.assertEqual(self.kilo_runs()[0][self.kilo_runs()[0].index("--model") + 1], "bonsai/bonsai-fast36")

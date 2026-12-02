@@ -96,6 +96,9 @@ def cmd_start(a, s: Settings) -> int:
                   f"{ui.muted('(' + ('pinned to ' + mode if mode not in (None, 'all') else 'all profiles') + ')')}")
             mode = None
     if not server.is_up(s):
+        if kilo.provider_installed():           # Kilo needs the server's current address and key
+            from .preflight import sync_kilo_profiles
+            sync_kilo_profiles(s)
         with ui.Spinner("starting the model server") as sp:
             try:
                 pid = server.start_detached(s, a.only)
@@ -226,10 +229,10 @@ def cmd_profiles(a, s: Settings) -> int:
 
 
 def cmd_code(a, s: Settings) -> int:
-    from .preflight import ensure_server, require_kilo_setup
+    from .preflight import Target, ensure_target, require_kilo_setup
     k = require_kilo_setup()
     profile = s.profile(a.profile)
-    ensure_server(s, profile)
+    ensure_target(s, Target.local(profile))     # also brings Kilo's provider up to date
     directory = Path(a.dir).expanduser().resolve()
     argv = [str(k), str(directory), "--model", profile.kilo_model, *a.kilo_args]
     ui.info(f"opening Kilo with {profile.kilo_model} in {ui.home_path(directory)}")
