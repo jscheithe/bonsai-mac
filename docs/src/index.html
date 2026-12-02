@@ -55,8 +55,9 @@ model with a small context window can still finish it.</p>
 <p>The learning pages are written by hand in <code>docs/src/</code>. The reference pages are generated from the code
 by <code>tools/gendocs.py</code>: the command list from the argument parser, the settings and profile tables from
 [[config.py]], and the API pages from each module's syntax tree. Code references in the learning pages, such as
-[[task.run_task]], are checked when the docs are built, and a test fails if <code>docs/html/</code> is out of date. So
-when these pages and the code disagree, it is a bug.</p>
+[[task.run_task]], are checked when the docs are built, and a test fails if one no longer resolves. So when these
+pages and the code disagree, it is a bug. The built pages are not kept in git: they are published from
+<code>main</code>, or built locally with <code>python3 tools/gendocs.py</code>.</p>
 <div class="tip"><p>Press <kbd>/</kbd> to search every page, section, function and constant; arrow keys and Enter open
 a result. Search works offline, also when you open the files directly.</p></div>
 <div class="tip"><p>Open the API pages next to your editor. Every function lists the functions it uses and is used by,

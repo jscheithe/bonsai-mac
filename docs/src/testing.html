@@ -69,9 +69,9 @@ no terminal and <code>/tmp</code> is private. Without the tool these tests are s
 to run them.</p>
 
 <h2 id="docs-test">The docs are tested too</h2>
-<p><code>tests/test_docs.py</code> runs <code>tools/gendocs.py --check</code>: it fails when a <code>&#91;&#91;reference&#93;&#93;</code>
-in a learning page names something that no longer exists, when a page links to a missing page, or when
-<code>docs/html/</code> wasn't regenerated after a code change.</p>
+<p><code>tests/test_docs.py</code> builds the docs into a temporary folder: it fails when a
+<code>&#91;&#91;reference&#93;&#93;</code> in a learning page names something that no longer exists or a page links to a
+missing page, and checks that the search index covers pages and code.</p>
 
 <h2 id="writing">Writing a new test: a checklist</h2>
 <ul>

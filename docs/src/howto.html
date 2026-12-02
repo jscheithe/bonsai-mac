@@ -1,10 +1,10 @@
 <!-- title: Contributor recipes | nav: Guides | order: 10 -->
 <h1>Contributor recipes</h1>
-<p class="lede">Step-by-step changes that come up often, with the files each one touches. Run the tests and
-regenerate these docs at the end of every recipe.</p>
+<p class="lede">Step-by-step changes that come up often, with the files each one touches. Run the tests at the end
+of every recipe; they also build these docs and fail on a broken reference.</p>
 
 <pre><code>python3 -m unittest discover -s tests      # must stay green
-python3 tools/gendocs.py                   # refresh docs/html/</code></pre>
+python3 tools/gendocs.py                   # build docs/html/ to read the result</code></pre>
 
 <h2 id="profile">Add or retune a profile</h2>
 <p><strong>For yourself:</strong> no code change needed. Add it under <code>profiles</code> in
@@ -100,8 +100,9 @@ and download again.</p>
     <code>&#91;&#91;module.CONSTANT&#93;&#93;</code> or <code>&#91;&#91;module.py&#93;&#93;</code>; add <code>|text</code> for custom link text.</li>
   <li>Reference pages: change the docstrings or the code; the generator does the rest, including the search index
     (<code>search-index.js</code>: every page section, function, class and constant).</li>
-  <li>Then <code>python3 tools/gendocs.py</code> and commit <code>docs/html/</code> with the change.
-    <code>tests/test_docs.py</code> fails if you forget.</li>
+  <li><code>python3 tools/gendocs.py</code> builds <code>docs/html/</code> for a look; it is not kept in git. Pushing
+    to <code>main</code> publishes the docs with GitHub Pages (<code>.github/workflows/docs.yml</code>).
+    <code>tests/test_docs.py</code> fails on a reference or link that doesn't resolve.</li>
 </ul>
 
 <h2 id="screenshots">Refresh the README pictures</h2>

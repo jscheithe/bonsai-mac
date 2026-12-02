@@ -6,16 +6,6 @@ own timings. "Wired" is system-wide wired memory from `vm_stat` (16 KiB pages), 
 it includes ~2 GB that macOS wires anyway. Numbers vary from run to run. Run
 `bonsai bench` to measure your own Mac.
 
-Profile names changed in 0.2.0. The names in earlier versions map like this:
-
-| 0.2.0 | earlier | context | KV |
-|---|---|---:|---|
-| `fast` | `bonsai` (default) | 48K | f16 |
-| `lite` | `bonsai-browser` | 48K | q4_0 |
-| `long` | `bonsai-96k` | 96K | q4_0 |
-| `max` | `bonsai-long` | 128K | q4_0 |
-| (removed) | `bonsai-64k` | 64K | q4_0 |
-
 ## Speed and memory
 
 | profile | ctx | KV | prompt tokens | prefill tok/s | decode tok/s | wired | free | kept |

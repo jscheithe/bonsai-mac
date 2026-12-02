@@ -91,7 +91,7 @@ must treat its content as possibly hostile.</p>
 <ul>
   <li><strong>Reading.</strong> Kilo's sandbox restricts writes and network, not reads. The agent can read
     <code>~/.ssh</code>, tokens and browser data and copy them into project files, logs or commits. Review diffs before
-    you push. For untrusted repositories, use a separate macOS user account (see the README).</li>
+    you push. For untrusted repositories, use a <a href="#isolation">separate macOS user account</a>.</li>
   <li><strong>Everything inside the project</strong> can be changed or deleted. Use git.</li>
   <li><strong>Your own git, later.</strong> bonsai-mac's git calls are guarded; your own <code>git status</code> in that
     folder is not. If a run stopped because of planted git settings, clean <code>.git/config</code> first.</li>
@@ -106,6 +106,38 @@ must treat its content as possibly hostile.</p>
   <li>The secret scanner knows common formats only.</li>
 </ul>
 </div>
+
+<h2 id="remote">Kilo's remote mode</h2>
+<p>Remote mode (<code>kilo remote</code>, <code>/remote</code>, <code>KILO_REMOTE=1</code> or
+<code>"remote_control": true</code>) relays sessions to the Kilo app and app.kilo.ai, so you can follow a long run from
+your phone. bonsai-mac notes at the start of a run when it is on ([[kilo.remote_enabled]]). Know what you switch on:</p>
+<ul>
+  <li><strong>Your Kilo account becomes a remote control for this Mac.</strong> Anyone signed in to it can instruct an
+    agent that bonsai-mac lets act without asking. Use a strong password, two-factor sign-in and the app lock.</li>
+  <li><strong>Session content leaves your Mac</strong>: prompts, code the agent reads and writes, command output.</li>
+  <li><strong>The app can start new sessions</strong> in the folder remote mode was started from and below it. Start it
+    in the project, not in your home folder.</li>
+  <li>Sessions still run under your Kilo config, so the sandbox should still apply; bonsai-mac's tests don't cover
+    remote mode. After a config change run <code>kilo daemon restart</code>, but not while a task runs.</li>
+</ul>
+
+<h2 id="isolation">Stronger isolation: a separate user account</h2>
+<p>The model needs the Mac's GPU, so it can't run in a container or VM, and a VM for just the agent would compete for
+the same 16 GB. What closes the read gap at no memory cost is a <strong>separate standard macOS account</strong> for
+agents. It only helps if you also close your home folder: by default other accounts can enter its top level and the
+folders you made there.</p>
+<ol>
+  <li>Create a standard user in System Settings → Users &amp; Groups, e.g. <code>agent</code>.</li>
+  <li>Close your home folder: <code>chmod 700 ~</code> (this also closes <code>~/Public</code>).</li>
+  <li>Keep the model server in your own account (<code>bonsai start</code> or <code>bonsai autostart on</code>).</li>
+  <li>As <code>agent</code>, install Kilo and bonsai-mac and run <code>bonsai setup --skip-model</code>. It reports the
+    model and runtime as missing, which is expected; it still connects Kilo and turns on the sandbox.</li>
+  <li>Give the agent account the server's key, from your account:
+    <code>sudo install -o agent -m 600 ~/.local/state/bonsai/server-key /Users/agent/.local/state/bonsai/</code>,
+    then run <code>bonsai setup --skip-model</code> as <code>agent</code> once more so Kilo uses it.</li>
+  <li>Keep the agent's projects in its home folder and move results with git.</li>
+</ol>
+<p>Worth it for untrusted repositories or with remote mode on; for your own code Kilo's sandbox is usually enough.</p>
 
 <h2 id="rules">Rules for contributors</h2>
 <ol>
