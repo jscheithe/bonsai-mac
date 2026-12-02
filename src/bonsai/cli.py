@@ -34,6 +34,7 @@ COMMANDS = [
         ("eval list|new|check|run|…", "repeatable agent runs (see evals/)"),
     ]),
     ("Maintenance", [
+        ("completion zsh|bash", "tab completion for your shell (setup offers it)"),
         ("uninstall", "remove what setup installed (asks first)"),
     ]),
 ]
@@ -357,6 +358,12 @@ def cmd_eval(a, s: Settings) -> int:
         ui.fail(str(exc))
         return 1
     return 2
+
+
+def cmd_completion(a, s: Settings) -> int:
+    from .completion import SCRIPTS
+    print(SCRIPTS[a.shell], end="")
+    return 0
 
 
 def cmd_version(a, s: Settings) -> int:
@@ -726,6 +733,12 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("-m", "--model", help="Kilo model for the analysis, e.g. anthropic/claude-sonnet-4-5")
     e.add_argument("--force", action="store_true", help="send it even if it may contain secrets")
 
+    sp = add("completion", cmd_completion, "Print the tab-completion script for zsh or bash.",
+             epilog="examples:\n  bonsai setup                         # offers to install it\n"
+                    "  bonsai completion zsh > ~/.bonsai.zsh  # or by hand; then source it from ~/.zshrc",
+             formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.add_argument("shell", choices=("zsh", "bash"), help="your shell (macOS: zsh)")
+
     add("version", cmd_version, "Print the version.")
     _fill_descriptions(p)
     return p
@@ -791,6 +804,9 @@ def install_signal_handlers() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["__complete"]:          # what the shell's tab completion asks
+        from .completion import complete
+        return complete(argv[1:])
     parser = build_parser()
     if argv[:1] == ["help"] and argv[1:]:      # `bonsai help eval report` = `bonsai eval report --help`
         argv = [*argv[1:], "--help"]
@@ -799,7 +815,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if argv[0] in ("-V", "--version"):
         argv = ["version"]
-    known = {name.split()[0] for _, rows in COMMANDS for name, _ in rows} | {"checkpoint", "version", "eval"}
+    known = {name.split()[0] for _, rows in COMMANDS for name, _ in rows} | {"checkpoint", "version", "eval", "completion"}
     if not argv[0].startswith("-") and argv[0] not in known:
         ui.fail(f"unknown command '{argv[0]}'")
         ui.hint("see: bonsai --help")

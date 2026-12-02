@@ -5,6 +5,7 @@ Idempotent: re-running it only fixes what is missing or outdated.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -359,6 +360,17 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     except kilo.KiloError as exc:
         ui.fail(str(exc))
         problems += 1
+    shell = os.path.basename(os.environ.get("SHELL", ""))
+    from . import completion
+    if shell in completion.SCRIPTS:
+        try:
+            done = completion.install(shell, assume_yes)
+            if done:
+                ui.ok(done)
+            else:
+                ui.info(f"no tab completion; later: bonsai completion {shell} (see its --help)")
+        except OSError as exc:
+            ui.warn(f"tab completion not set up: {exc}")
 
     # -- done ----------------------------------------------------------------
     ui.say("")
@@ -427,8 +439,10 @@ def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
     own_model = models_dir.exists() and safe_to_delete(models_dir) and any(models_dir.rglob("*"))
     running = server.is_up(settings)
     autostart = server.autostart_enabled()
+    from . import completion
+    shell_files = completion.installed_in()
 
-    if not (folders or kilo_files or own_model or running or autostart):
+    if not (folders or kilo_files or own_model or running or autostart or shell_files):
         ui.ok("nothing of bonsai is left on this Mac")
         _final_hints()
         return 0
@@ -441,6 +455,8 @@ def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
     for p in kilo_files:
         what = "the `bonsai` provider in" if p.name == "config.json" else "Kilo file"
         ui.info(f"{what} {ui.home_path(p)}")
+    for p in shell_files:
+        ui.info(f"the tab-completion line in {ui.home_path(p)}")
     for p in folders:
         ui.info(f"{ui.home_path(p)} {ui.muted('(' + ui.size(_size(p)) + ')')}")
     ui.say("")
@@ -462,6 +478,8 @@ def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
     if k and kilo_files:
         from .task import restart_daemon_when_free
         restart_daemon_when_free(k, "so it forgets the provider")
+    for p in completion.uninstall():
+        ui.ok(f"removed the tab-completion line from {ui.home_path(p)}")
     for p in folders:
         shutil.rmtree(p, ignore_errors=True)
         ui.ok(f"deleted {ui.home_path(p)}")

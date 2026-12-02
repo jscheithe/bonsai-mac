@@ -51,6 +51,8 @@ bonsai setup
 `bonsai setup` installs llama.cpp and llama-swap with Homebrew if they are missing.
 It also downloads the 7.1 GB model (and checks its SHA-256), registers the model
 and agent with Kilo, and turns on Kilo's sandbox (see [Security](#security)).
+It also offers tab completion for zsh or bash (one line in `~/.zshrc`), which
+knows commands, options, profiles and, in an evals folder, problems, suites and runs.
 It asks before installing or changing anything and is safe to rerun.
 
 If you already have LM Studio, setup reuses its bundled `llama-server` and any
@@ -139,6 +141,7 @@ Know what you're switching on:
 | `bonsai bench [profile…]` | measure speed and memory on your Mac |
 | `bonsai autostart on\|off` | start the server at login |
 | `bonsai clean [--all]` | delete the Kilo sessions a task run created; `--all`: every idle one bonsai left, in any project or eval run |
+| `bonsai completion zsh\|bash` | print the tab-completion script (setup installs it) |
 | `bonsai uninstall` | remove what setup installed (asks first) |
 | `bonsai eval …` | repeatable agent runs: `list`, `new`, `check`, `run`, `suite`, `report`, `analyze`, `clean`; `--model` compares with any Kilo model. `bonsai eval` alone shows what is there and how to start; see [evals/](evals/README.md) |
 
