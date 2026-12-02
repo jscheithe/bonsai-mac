@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evaluations · bonsai docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+<nav class="side">
+<a class="brand" href="index.html"><span>bonsai</span> docs</a>
+<div class="version">bonsai 2.0.0</div>
+<h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html">Background concepts</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="tour-task.html">Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html">The model server</a></li><li><a href="tour-kilo.html">Kilo integration</a></li><li><a href="evals.html" class=current>Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html">How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html">Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html">gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
+</nav>
+<main>
+<h1>Evaluations</h1>
+<p class="lede">How <code>bonsai eval</code> turns an agent run into a repeatable, comparable measurement: tasks,
+runs, hidden checks, reports and suites. Code: <a class="ref" href="api-evals.html"><code>evals.py</code></a> and <a class="ref" href="api-suites.html"><code>suites.py</code></a>. The user guide is
+<code>evals/README.md</code>; this page is about how it works.</p>
+
+<h2 id="layout">The collection</h2>
+<pre><code>evals/
+  tasks/&lt;task&gt;/task.json      what to do: repo + commit, checks, limits
+  tasks/&lt;task&gt;/PROMPT.md      the prompt (the goal, in multi-session mode)
+  tasks/&lt;task&gt;/check/        hidden checks and reference.patch; never shown to the agent
+  suites/&lt;name&gt;.txt          queues of runs
+  runs/&lt;run-id&gt;/             one run: run.json, report.md, changes.patch, logs/, plan/, checks/
+  runs/&lt;run-id&gt;/repo/        the working copy (git-ignored)</code></pre>
+<p><a class="ref" href="api-evals.html#find_root"><code>evals.find_root()</code></a> finds <code>evals/</code> from the current folder upwards (or <code>--evals DIR</code>).</p>
+
+<h3 id="task-json">task.json</h3>
+<p>The real <code>evals/tasks/parson-json-pointer/task.json</code>, with the optional keys added as comments:</p>
+<pre><code>{
+  "description": "medium: RFC 6901 JSON Pointer get/set for parson (the original benchmark)",
+  "repo": "https://github.com/kgabis/parson.git",   // or a path relative to the task folder
+  "commit": "ec53fb6",
+  "prompt": "PROMPT.md",
+  "profile": "long",                 // default local profile
+  "allowed_files": ["parson.c", "parson.h", "tests.c"],
+  "max_iter": 40,                    // sessions, multi mode (default 30)
+  // "max_minutes": 1440,            // whole run (default EVAL_MAX_MINUTES)
+  // "agent": "code",                // Kilo agent for single mode
+  "checks": [
+    {"name": "make test", "run": "make test >/dev/null &amp;&amp; ./test", "timeout": 300},
+    {"name": "hidden pointer tests", "run": "sh \"$TASK_DIR/check/run.sh\"", "timeout": 120}
+  ]
+}</code></pre>
+<p><code>bonsai eval new</code> (<a class="ref" href="api-evals.html#new_task"><code>evals.new_task()</code></a>) scaffolds this and pins the repository's current commit;
+<code>bonsai eval check</code> (<a class="ref" href="api-evals.html#check_task"><code>evals.check_task()</code></a>) proves the checks are meaningful: on the untouched baseline the
+feature checks must fail, and with <code>check/reference.patch</code> applied everything must pass.</p>
+
+<h2 id="run">A run, step by step</h2>
+<ol class="steps">
+  <li><strong>Name and folder.</strong> <a class="ref" href="api-evals.html#run"><code>evals.run()</code></a> picks the target like <code>bonsai task</code> does and names the
+    run <code>&lt;date-time&gt;-&lt;task&gt;-&lt;mode&gt;-&lt;model&gt;</code>.</li>
+  <li><strong>Sandbox required.</strong> Kilo's sandbox must be on (<a class="ref" href="api-task.html#require_sandbox"><code>task.require_sandbox()</code></a>).</li>
+  <li><strong>Clone.</strong> <a class="ref" href="api-evals.html#clone_task"><code>evals.clone_task()</code></a> clones the repository, checks out the pinned commit on a branch
+    <code>eval</code>, removes the remote (nothing can be pushed), sets a local git identity and excludes build noise
+    (<code>*.dSYM/</code>, <code>.DS_Store</code>).</li>
+  <li><strong>Record.</strong> <code>prompt.md</code> and <code>run.json</code> (settings, versions of bonsai and Kilo,
+    the machine) are written before anything runs.</li>
+  <li><strong>Work.</strong> Multi mode calls <a class="ref" href="api-task.html#run_task"><code>task.run_task()</code></a> on the working copy with <code>--commit</code>, so the
+    working copy gets one commit per session. Single mode runs one <code>kilo run</code> with the task's agent until
+    it ends or hits the time limit, compactions and all. That is the comparison: task setup vs one long session.</li>
+  <li><strong>Collect.</strong> <a class="ref" href="api-evals.html#finalize"><code>evals.finalize()</code></a> first refuses a working copy whose git config now runs programs
+    (<a class="ref" href="api-evals.html#require_clean_git"><code>evals.require_clean_git()</code></a>), commits leftovers, exports <code>changes.patch</code> and <code>commits.txt</code>
+    without build noise (<a class="ref" href="api-evals.html#export_changes"><code>evals.export_changes()</code></a>), copies logs and plan files out of <code>repo/.bonsai/</code>,
+    replacing machine paths with <code>&lt;repo&gt;</code> and <code>~</code> (<a class="ref" href="api-evals.html#scrub"><code>evals.scrub()</code></a>), and computes
+    <a class="ref" href="api-evals.html#metrics"><code>evals.metrics()</code></a>.</li>
+  <li><strong>Check and report.</strong> <a class="ref" href="api-evals.html#report"><code>evals.report()</code></a> runs the checks, compares changed files with
+    <code>allowed_files</code>, scans for secrets and for peeking at hidden checks, and writes <code>report.md</code>
+    and the final <code>run.json</code>.</li>
+</ol>
+<p><code>bonsai eval report &lt;run&gt;</code> (<a class="ref" href="api-evals.html#report_cmd"><code>evals.report_cmd()</code></a>) reruns steps 6–7 on an existing run.</p>
+
+<h2 id="checks">Running checks safely</h2>
+<p>Checks build and run code the agent wrote, so <a class="ref" href="api-evals.html#run_checks"><code>evals.run_checks()</code></a> runs them in a separate OS sandbox
+(<a class="ref" href="api-sandbox.html#Sandbox"><code>sandbox.Sandbox</code></a>), stricter than Kilo's: no network, no reading of your home folder (except the working copy and
+the task folder), writes only to the working copy and a private temp folder, a short list of environment variables
+(<a class="ref" href="api-sandbox.html#check_env"><code>sandbox.check_env()</code></a>), and no terminal. Before the first check, <a class="ref" href="api-sandbox.html#Sandbox-verify"><code>sandbox.Sandbox.verify()</code></a> tries to break out
+(write outside, read a planted secret in your home folder, reach the network, open an app on macOS) and refuses to
+run checks if any attempt succeeds. Check output is truncated to <a class="ref" href="api-evals.html#CHECK_OUTPUT_LIMIT"><code>evals.CHECK_OUTPUT_LIMIT</code></a> characters, and a
+summary line such as <code>12 passed, 0 failed</code> is picked out for the report (<a class="ref" href="api-evals.html#_check_summary"><code>evals._check_summary()</code></a>).</p>
+
+<h2 id="integrity">Integrity: did the agent peek?</h2>
+<p>The hidden checks and the reference solution sit next to the working copy, and Kilo's sandbox doesn't prevent
+reading. So <a class="ref" href="api-evals.html#hidden_access"><code>evals.hidden_access()</code></a> scans every tool call's input and output for <a class="ref" href="api-evals.html#integrity_markers"><code>evals.integrity_markers()</code></a>: the task
+folder's path, <code>reference.patch</code>, <code>evals/tasks</code>, the runs folder. Hits go into
+<code>report.md</code> under "Possible access to hidden checks": the result may not be a fair measurement.</p>
+
+<h2 id="secrets">Secrets in artifacts</h2>
+<p>Everything in a run folder except <code>repo/</code> is meant to be committable. Because the agent can read files
+anywhere, keys can end up in logs or patches. <a class="ref" href="api-secrets.html#scan_tree"><code>secrets.scan_tree()</code></a> checks the artifacts for common key and token
+formats (<a class="ref" href="api-secrets.html#PATTERNS"><code>secrets.PATTERNS</code></a>); hits are listed in the report, and <a class="ref" href="api-evals.html#analyze"><code>evals.analyze()</code></a> refuses to send such a run to a
+model unless you pass <code>--force</code>. The scanner reports line numbers, never the secret.</p>
+
+<h2 id="metrics">The numbers</h2>
+<p><a class="ref" href="api-evals.html#metrics"><code>evals.metrics()</code></a> sums the per-session records (or, for old runs, re-reads the event logs): sessions and failed
+sessions, wall time, tool calls and errors, tokens processed, peak context, compactions and when the first one
+happened, sessions ended at full context, and start-up time (time to the first finished step, mostly the prefill of
+Kilo's prompt). These are what make "window vs speed" comparisons possible: a fast small-window profile ends more
+sessions at full context and pays more start-ups.</p>
+
+<h2 id="analyze">AI analysis</h2>
+<p><a class="ref" href="api-evals.html#analyze"><code>evals.analyze()</code></a> writes <code>analysis-prompt.md</code>: fixed review instructions (<a class="ref" href="api-evals.html#ANALYSIS_INSTRUCTIONS"><code>evals.ANALYSIS_INSTRUCTIONS</code></a>),
+the prompt, <code>run.json</code>, check outputs, integrity findings, the patch, commits, plan, journal and a condensed
+transcript (<a class="ref" href="api-evals.html#condensed_transcript"><code>evals.condensed_transcript()</code></a>). Paste it into any model, or pass <code>--model</code> to run it through
+Kilo's read-only <code>ask</code> agent; the answer becomes <code>analysis.md</code>.</p>
+
+<h2 id="suites">Suites</h2>
+<p>A suite file has one <code>bonsai eval run</code> argument line per run. <a class="ref" href="api-suites.html#load"><code>suites.load()</code></a> parses each line with a
+small argument parser; an unknown task or profile marks the line invalid instead of failing the suite. Each line gets
+a canonical key (<a class="ref" href="api-suites.html#Entry-key"><code>suites.Entry.key</code></a>), and runs remember the suite and key in <code>run.json</code>. That is how a
+suite resumes: <a class="ref" href="api-suites.html#run"><code>suites.run()</code></a> runs only lines without a finished run (<code>complete</code>, <code>timeout</code> or
+<code>stopped</code>; <a class="ref" href="api-suites.html#DONE"><code>suites.DONE</code></a>), and a line listed twice needs two finished runs.</p>
+
+<div class="pager"><a href="tour-kilo.html">← Kilo integration</a><a href="security.html">Security model →</a></div>
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
+changing either.</footer>
+</main>
+</div>
+</body>
+</html>

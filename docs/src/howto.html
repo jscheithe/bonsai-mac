@@ -1,0 +1,97 @@
+<!-- title: Contributor recipes | nav: Guides | order: 10 -->
+<h1>Contributor recipes</h1>
+<p class="lede">Step-by-step changes that come up often, with the files each one touches. Run the tests and
+regenerate these docs at the end of every recipe.</p>
+
+<pre><code>python3 -m unittest discover -s tests      # must stay green
+python3 tools/gendocs.py                   # refresh docs/html/</code></pre>
+
+<h2 id="profile">Add or retune a profile</h2>
+<p><strong>For yourself:</strong> no code change needed. Add it under <code>profiles</code> in
+<code>~/.config/bonsai/config.json</code>; it starts from <code>lite</code> and overrides what you give
+(<a href="configuration.html#settings">Configuration</a>). <code>bonsai start --restart</code> and the next task run
+pick it up.</p>
+<p><strong>For everyone:</strong></p>
+<ol class="steps">
+  <li>Measure it: <code>bonsai bench &lt;profile&gt;</code> with other apps closed. Stay at or below ~13.3 GB wired.</li>
+  <li>Add a [[config.Profile]] to [[config.PROFILES]] with the measured <code>wired_gb</code> and <code>decode</code>.</li>
+  <li>Add the numbers to <code>docs/measurements.md</code> and the README's profile table.</li>
+  <li>Nothing else: llama-swap's config ([[server.swap_config]]) and Kilo's provider ([[kilo.provider_block]]) are
+    generated from the table. The tests in <code>tests/test_server.py</code> check that every profile appears.</li>
+</ol>
+
+<h2 id="command">Add a command</h2>
+<ol class="steps">
+  <li>Write <code>cmd_name(a, s)</code> in [[cli.py]]: <code>a</code> is the parsed arguments, <code>s</code> the
+    [[config.Settings]]. Return an exit code. Import heavy modules inside the function, as the others do, so
+    <code>bonsai --help</code> stays fast.</li>
+  <li>Register it in [[cli.build_parser]] with <code>add("name", cmd_name, "One-sentence description.")</code> and its
+    arguments.</li>
+  <li>Add it to [[cli.COMMANDS]] so it appears in <code>bonsai --help</code>. [[cli.main]] also uses that list to reject
+    unknown commands, so a command missing from it is unreachable (except the few listed by hand there).</li>
+  <li>Print through [[ui.py]] (<code>ui.ok</code>, <code>ui.warn</code>, <code>ui.fail</code>, <code>ui.hint</code>,
+    <code>ui.Spinner</code>), never with bare <code>print</code>, except for machine-readable output.</li>
+  <li>Add a test in <code>tests/test_cli.py</code>; the CLI reference page updates itself.</li>
+</ol>
+
+<h2 id="agent-prompt">Change how task sessions behave</h2>
+<p>Most behaviour comes from the agent prompt, <code>src/bonsai/data/kilo-agent.md</code>, and the per-session
+message, [[task.session_message]]. Edit them, then run <code>bonsai setup</code> to install the agent file. Measure the
+effect with an eval suite before and after: prompt changes that look obviously better often aren't.</p>
+<p>Runner-side behaviour (when a session ends) lives in the guards: [[task.OneTaskGuard]], [[task.ContextGuard]] and
+the stop conditions in [[task._loop]]. Each has tests in <code>tests/test_task.py</code>.</p>
+
+<h2 id="eval-task">Add an eval task</h2>
+<ol class="steps">
+  <li><code>bonsai eval new my-task --repo https://github.com/org/project.git</code> pins the current commit and writes
+    a skeleton ([[evals.new_task]]).</li>
+  <li>Write <code>PROMPT.md</code>: everything a hidden check tests must be stated there.</li>
+  <li>Write the hidden checks in <code>check/run.sh</code> (it runs in the working copy, with <code>$TASK_DIR</code> set,
+    inside the check sandbox: no network) and put a known-good solution in <code>check/reference.patch</code>.</li>
+  <li><code>bonsai eval check my-task</code>: feature checks must fail on the baseline, and everything must pass with
+    the reference ([[evals.check_task]]). Break the reference on purpose once to see that a test notices.</li>
+  <li><code>bonsai eval run my-task --dry-run</code>, then for real.</li>
+</ol>
+
+<h2 id="secret-pattern">Teach the scanner a new secret format</h2>
+<p>Add a <code>(name, regex)</code> pair to [[secrets.PATTERNS]]. Make the regex specific (a prefix plus a length) so
+ordinary code doesn't match, and add a positive and a negative sample to <code>test_more_formats</code> in
+<code>tests/test_server.py</code>. In tests, build sample tokens from pieces (<code>"glpat-" + "x" * 20</code>) so the
+repository itself doesn't contain anything that looks like a real key.</p>
+
+<h2 id="sandbox-rule">Tighten the check sandbox</h2>
+<ol class="steps">
+  <li>Add the rule to [[sandbox.seatbelt_profile]] (macOS) and/or [[sandbox.bwrap_args]] (Linux).</li>
+  <li>Add a probe to [[sandbox.Sandbox.verify]] that tries the forbidden thing and must fail, so a machine where the
+    rule doesn't hold refuses to run checks.</li>
+  <li>Run <code>tests/test_sandbox.py</code> on both systems (CI runs Linux with bubblewrap and macOS). A rule that
+    breaks the compiler shows up as "cannot run the C compiler" in the self-test.</li>
+</ol>
+
+<h2 id="model-pin">Move to a newer model upload</h2>
+<ol class="steps">
+  <li>Read the new commit, and the file's SHA-256 and size from
+    <code>https://huggingface.co/api/models/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/revision/main?blobs=true</code>
+    (<code>sha</code>, and <code>lfs.sha256</code>/<code>lfs.size</code> of the GGUF).</li>
+  <li>Update [[config.MODEL_REVISION]], [[config.MODEL_SHA256]] and [[config.MODEL_SIZE]] together.</li>
+  <li>Check whether the model repository's chat template changed; if so, refresh
+    <code>src/bonsai/data/chat_template.jinja</code> and keep the <code>high</code> → <code>xhigh</code> mapping.</li>
+  <li>Re-measure the profiles (<code>bonsai bench</code>) and update <code>docs/measurements.md</code>.</li>
+</ol>
+<p>Users with the old file get a warning from <code>bonsai setup</code> ([[install.verify_model]]) until they delete it
+and download again.</p>
+
+<h2 id="docs">Update these docs</h2>
+<ul>
+  <li>Learning pages: edit <code>docs/src/&lt;page&gt;.html</code>. The first line sets title, sidebar section and
+    order. Link to code with <code>&#91;&#91;module.function&#93;&#93;</code>, <code>&#91;&#91;module.Class.method&#93;&#93;</code>,
+    <code>&#91;&#91;module.CONSTANT&#93;&#93;</code> or <code>&#91;&#91;module.py&#93;&#93;</code>; add <code>|text</code> for custom link text.</li>
+  <li>Reference pages: change the docstrings or the code; the generator does the rest.</li>
+  <li>Then <code>python3 tools/gendocs.py</code> and commit <code>docs/html/</code> with the change.
+    <code>tests/test_docs.py</code> fails if you forget.</li>
+</ul>
+
+<h2 id="screenshots">Refresh the README pictures</h2>
+<p><code>sh tools/screenshots.sh</code> renders <code>docs/images/*.svg</code> from bonsai's real output with
+<code>tools/termshot.py</code>; the <code>bonsai task</code> animation is a made-up session
+(<code>tools/example_task.py</code>) drawn with the real renderer.</p>

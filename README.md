@@ -183,6 +183,9 @@ The measurements behind the profiles, and why other settings lost, are in
 
 ## How it works
 
+For the full story, with diagrams and links into the code, see the
+[HTML docs](docs/html/index.html) (start with *Architecture* and *Life of a task run*).
+
 ```
  Kilo (TUI or `kilo run`) ──► 127.0.0.1:1235  llama-swap ──► llama-server  (one profile at a time)
         ▲                                                       model: ~/.local/share/bonsai/models
@@ -292,6 +295,12 @@ python3 -m unittest discover -s tests      # stdlib only, no network or model ne
 
 The tests drive the task loop with a fake `kilo` (`tests/fake_kilo.py`) and use
 real event streams captured from Kilo (`tests/fixtures/`).
+
+The HTML docs in `docs/html/` (open `docs/html/index.html`) explain the codebase:
+background concepts, architecture, a guided walk through a task run, the security
+model, how the tests work, recipes, exercises, and a reference generated from the
+code. Learning pages are written in `docs/src/`; run `python3 tools/gendocs.py`
+after changing them or the code (a test fails if `docs/html/` is out of date).
 
 The pictures in `docs/images/` are SVGs rendered from bonsai's own output by
 `tools/screenshots.sh`. The `bonsai task` example (`tools/example_task.py`) is a

@@ -1,0 +1,81 @@
+<!-- title: The model server | nav: Learn | order: 50 -->
+<h1>The model server</h1>
+<p class="lede">How a profile becomes a running llama-server, how bonsai starts, stops and measures it, and how it
+survives logouts and crashes. The code is in [[server.py]], with the profile table in [[config.py]].</p>
+
+<h2 id="profile-to-command">From a profile to a command line</h2>
+<p>A [[config.Profile]] is a frozen dataclass: context size, KV cache type, Kilo's output reserve, a reasoning
+budget, sampling values, and the measured memory and speed shown by <code>bonsai profiles</code>.
+[[server.server_command]] turns one into llama-server arguments:</p>
+<pre><code>llama-server -m &lt;model.gguf&gt; --host 127.0.0.1 --port ${PORT} --alias bonsai-long \
+  -c 98304 -ctk q4_0 -ctv q4_0 \
+  -ngl 99 -fa on -np 1 --jinja --reasoning-effort medium --reasoning-format auto \
+  --no-reasoning-preserve --no-mmproj \
+  --temp 1 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 --repeat-penalty 1 \
+  --chat-template-file …/data/chat_template.jinja \
+  --reasoning-budget 2048 --reasoning-budget-message "Enough planning. Produce the final answer now."</code></pre>
+<table><thead><tr><th>part</th><th>why</th></tr></thead><tbody>
+<tr><td><code>--host 127.0.0.1</code></td><td>only local programs can connect</td></tr>
+<tr><td><code>-ngl 99 -fa on</code></td><td>all layers on the GPU, flash attention</td></tr>
+<tr><td><code>-np 1</code></td><td>one request slot: the whole window for one conversation</td></tr>
+<tr><td><code>-ctk/-ctv</code></td><td>the KV cache format, the profile's main memory lever</td></tr>
+<tr><td>sampling flags</td><td>Kilo sends none, so the server's values are what the model uses ([[config.Profile.sampling_args]])</td></tr>
+<tr><td><code>--chat-template-file</code></td><td>the model's own template with one change: Kilo's <code>high</code> effort maps to the model's <code>xhigh</code> (the stock template rejects <code>high</code>)</td></tr>
+<tr><td><code>--reasoning-budget</code></td><td>caps thinking so it can't eat the whole output limit</td></tr>
+</tbody></table>
+<p>[[server.swap_config]] wraps one such command per profile into llama-swap's YAML. <code>${PORT}</code> is left
+for llama-swap to fill in (children get ports from [[server.CHILD_PORT_START]]); <code>ttl</code> unloads a model
+after <code>idle_unload_minutes</code> without requests; <code>--only</code> writes a config with just one profile,
+so nothing can swap it out during a long run.</p>
+
+<h2 id="start-stop">Start, load, stop</h2>
+<ul>
+  <li>[[server.prepare]] finds the binaries and the model ([[config.find_llama_server]], [[config.find_llama_swap]],
+    [[config.find_model]]) and writes the YAML to the state folder.</li>
+  <li>[[server.start_detached]] starts llama-swap in its own session (it survives Ctrl-C and closing the terminal),
+    appends its output to <code>server.log</code>, records pid, port and mode in <code>server.json</code>, and waits
+    up to 30 s for <code>/v1/models</code> to answer.</li>
+  <li>[[server.load_model]] sends a one-token chat request for the profile: llama-swap starts that llama-server and
+    the GPU buffers get wired. A cold load takes ~40 s, a swap between profiles ~6 s.</li>
+  <li>[[server.stop]] asks llama-swap to unload, then sends SIGTERM (SIGKILL after 15 s) to llama-swap and any
+    orphaned llama-server on the child ports. It only signals processes named <code>llama-swap</code> or
+    <code>llama-server</code> ([[server.is_own_process]]): a port or an old pid file can belong to something
+    else.</li>
+  <li>A plain <code>bonsai start</code> never restarts a running server (that could cut off a running task);
+    <code>--restart</code> or a different <code>--only</code> does ([[cli.cmd_start]]).</li>
+</ul>
+
+<h2 id="autostart">Login item</h2>
+<p><code>bonsai autostart on</code> writes a launchd agent ([[server.launch_agent_plist]]) that runs
+<code>bonsai start --foreground</code> at login. That command execs llama-swap in place
+([[server.run_foreground]]), so launchd supervises llama-swap directly: <code>KeepAlive</code> with
+<code>SuccessfulExit = false</code> restarts it after a crash but not after <code>bonsai stop</code>.</p>
+
+<h2 id="memory">Reading memory</h2>
+<p>[[server.memory]] runs <code>vm_stat</code> and <code>sysctl</code>, and [[server.parse_memory]] turns the output
+into a [[server.Memory]]: wired bytes, "available" (free + inactive + speculative + purgeable, since macOS keeps
+truly free pages near zero), compressed, swap used and the kernel's pressure level. It's macOS-only and returns
+<code>None</code> elsewhere.</p>
+
+<h2 id="bench">bonsai bench</h2>
+<p>[[bench.run]] loads each profile fresh, sends prompts of the requested sizes ([[bench.make_prompt]] prefixes a
+random nonce so the prompt cache can't make it look fast), and reads prefill and decode speed from llama-server's own
+<code>timings</code>. A [[bench.MemorySampler]] thread samples memory every second meanwhile, to report peak wired,
+lowest available and swap growth. Results are printed and saved as JSON in the state folder.</p>
+
+<h2 id="setup">How the pieces get installed</h2>
+<p>[[install.setup]] checks, in order: the machine, llama-server (Homebrew, or LM Studio's bundled build; older than
+[[install.MIN_LLAMA_BUILD]] gets a warning), llama-swap, Kilo, and the model. It asks before each install.</p>
+<p>The model is downloaded from a pinned Hugging Face commit ([[config.MODEL_URL]]) by [[install.download]]: resumable
+<code>curl</code>, a progress line, then a SHA-256 check against [[config.MODEL_SHA256]]. A file that doesn't match is
+deleted; a server that announces a different hash isn't downloaded from at all. A model found elsewhere (LM Studio,
+the Hugging Face cache, a path in your settings) is hashed once by [[install.verify_model]] and the result
+remembered. Setup then saves settings, writes Kilo's provider and agent files, and makes sure Kilo's sandbox is on
+([[install.ensure_sandbox]]).</p>
+<p><code>bonsai uninstall</code> ([[install.uninstall]]) is careful about what it deletes: only folders that are
+clearly bonsai's ([[install.safe_to_delete]]: named <code>bonsai</code> or directly inside one, never your home folder
+or a parent of it), and the model only after a separate question. A model that came from LM Studio is never touched.</p>
+
+<div class="warn"><p><strong>No password on the server.</strong> llama-swap listens only on <code>127.0.0.1</code>, but
+any program on your Mac can use it and read its request log while it runs. <code>bonsai stop</code> when you don't
+need it. See <a href="security.html">Security model</a>.</p></div>

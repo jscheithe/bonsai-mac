@@ -1,0 +1,56 @@
+<!-- title: Start here | nav: Start | order: 0 -->
+<h1>bonsai, from the inside</h1>
+<p class="lede">How bonsai runs a 27B coding agent on a 16 GB Mac, and how the code that does it fits together.
+These pages are for reading the codebase: what each part is for, how a request travels through it, and why it is
+built the way it is.</p>
+
+<p>bonsai is a small Python package (standard library only, about 6,000 lines in <code>src/bonsai/</code>) that glues
+three outside programs together:</p>
+<ul>
+  <li><strong>llama-server</strong> from llama.cpp runs the model, Ternary Bonsai 2.5 27B, on the Mac's GPU;</li>
+  <li><strong>llama-swap</strong>, a small proxy in front of it, starts whichever <em>profile</em> (context size and
+    cache format) a request asks for;</li>
+  <li><strong>Kilo</strong>, a coding agent CLI, talks to the model, reads and edits files and runs commands.</li>
+</ul>
+<p>bonsai's own job is everything around them: choosing settings that fit in memory, installing and wiring the
+pieces, and, its main feature, <code>bonsai task</code>, which splits a big job into many small Kilo sessions so a
+model with a small context window can still finish it.</p>
+
+<h2>Pick a path</h2>
+<div class="cards">
+  <div class="card"><h3><a href="concepts.html">New to local LLMs?</a></h3>
+    <p>Tokens, context windows, KV cache, prefill vs decode, wired memory, and what Kilo is. Ten minutes.</p></div>
+  <div class="card"><h3><a href="architecture.html">Want the big picture?</a></h3>
+    <p>The processes, the module layers, and where each responsibility lives.</p></div>
+  <div class="card"><h3><a href="tour-task.html">Want to follow the code?</a></h3>
+    <p>A guided walk through one <code>bonsai task</code> run, function by function.</p></div>
+  <div class="card"><h3><a href="security.html">Reviewing safety?</a></h3>
+    <p>Trust boundaries, every guard and where it lives, and what is not covered.</p></div>
+  <div class="card"><h3><a href="howto.html">Changing something?</a></h3>
+    <p>Recipes: a new profile, a new command, an eval task, the model pin, these docs.</p></div>
+  <div class="card"><h3><a href="exercises.html">Testing yourself?</a></h3>
+    <p>Questions with answers, and small hands-on exercises against the real code.</p></div>
+</div>
+
+<h2>Suggested reading order</h2>
+<ol class="steps">
+  <li><a href="concepts.html">Background concepts</a>: the vocabulary the code assumes.</li>
+  <li><a href="architecture.html">Architecture</a>: the map.</li>
+  <li><a href="tour-task.html">Life of a task run</a> and <a href="plan-files.html">The plan in .bonsai/</a>:
+    the heart of the project.</li>
+  <li><a href="tour-server.html">The model server</a> and <a href="tour-kilo.html">Kilo integration</a>: the two
+    outside systems.</li>
+  <li><a href="evals.html">Evaluations</a>: how runs are measured and compared.</li>
+  <li><a href="security.html">Security model</a> and <a href="testing.html">How the tests work</a>.</li>
+  <li>Then dip into the reference: <a href="cli.html">Command line</a>, <a href="configuration.html">Configuration</a>,
+    <a href="api.html">API</a>.</li>
+</ol>
+
+<h2>How these docs are made</h2>
+<p>The learning pages are written by hand in <code>docs/src/</code>. The reference pages are generated from the code
+by <code>tools/gendocs.py</code>: the command list from the argument parser, the settings and profile tables from
+[[config.py]], and the API pages from each module's syntax tree. Code references in the learning pages, such as
+[[task.run_task]], are checked when the docs are built, and a test fails if <code>docs/html/</code> is out of date. So
+when these pages and the code disagree, it is a bug.</p>
+<div class="tip"><p>Open the API pages next to your editor. Every function lists the functions it uses and is used by,
+and links to its line on GitHub.</p></div>

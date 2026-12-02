@@ -1,0 +1,104 @@
+<!-- title: The plan in .bonsai/ | nav: Learn | order: 40 -->
+<h1>The plan in <code>.bonsai/</code></h1>
+<p class="lede">Every project that <code>bonsai task</code> works on gets a <code>.bonsai/</code> folder. It is the
+memory that sessions share: the agent writes it, the runner reads it. This page describes every file in it.</p>
+
+<pre><code>&lt;project&gt;/.bonsai/
+  state.json        the plan: goal, policy, tasks           (agent + runner; source of truth)
+  PLAN.md           the same plan for humans, plus handoff   (agent; runner updates checkboxes)
+  JOURNAL.jsonl     one line per checkpoint, append-only     (bonsai checkpoint)
+  .gitignore        logs/, lock, archive/
+  lock              pid of the runner working here           (runner)
+  logs/
+    iter-01.jsonl         raw Kilo events of session 1      (runner)
+    iter-01.stderr.log    Kilo's stderr, if any
+    iterations.jsonl      one summary record per session    (runner)
+  archive/&lt;stamp&gt;/  older plans moved aside by --restart</code></pre>
+<p><code>state.json</code>, <code>PLAN.md</code> and <code>JOURNAL.jsonl</code> are meant to be committed with your
+code: they explain how the change was made. Logs and the lock are not.</p>
+
+<h2 id="state">state.json</h2>
+<p>Created by [[plan.Plan.create]], read by [[plan.Plan.load]], which only insists on a JSON object whose
+<code>tasks</code> is a list. Everything else is read defensively ([[plan.Plan.tasks]] skips entries that aren't
+objects and fills in defaults).</p>
+<pre><code>{
+  "goal": "Add JSON Pointer (RFC 6901) get/set to parson.c with tests; make test must pass",
+  "status": "in_progress",          // derived by the runner: pending | in_progress | done | blocked
+  "next_task_id": "T3",             // derived by the runner; informational for the agent
+  "created": "2026-12-01T23:05:05Z",
+  "policy": {"target_pct": 10, "max_pct": 20, "checkpoint_tool_calls": 25},
+  "tasks": [ … ],
+  "last_result": "make: ok"         // the latest --result of any checkpoint
+}</code></pre>
+<h3>A task</h3>
+<table><thead><tr><th>field</th><th>meaning</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td><code>T0</code>, <code>T1</code>, … (a split task becomes e.g. <code>T4</code> and <code>T4b</code>)</td></tr>
+<tr><td><code>title</code></td><td>one line; shown in the session title and the live view</td></tr>
+<tr><td><code>status</code></td><td><code>pending</code>, <code>in_progress</code>, <code>done</code> or <code>blocked</code> ([[plan.STATUSES]])</td></tr>
+<tr><td><code>effort</code></td><td><code>small</code> (anything else makes the runner warn: "the agent will split it")</td></tr>
+<tr><td><code>estimate_pct</code></td><td>share of the conversation budget the task should need; target [[plan.TARGET_PCT]]%, warning above [[plan.MAX_PCT]]%</td></tr>
+<tr><td><code>files</code>, <code>read_files</code>, <code>read_ranges</code></td><td>what it edits, what it reads, and the line ranges used (<code>parson.c:1715-1790</code>). [[task.preflight_notes]] estimates <code>read_files</code> at ~3 bytes per token.</td></tr>
+<tr><td><code>verify</code></td><td>the command that proves the task is done (<code>make</code>, <code>make test</code>)</td></tr>
+<tr><td><code>progress</code></td><td>the latest checkpoint while in progress (<code>null</code> otherwise)</td></tr>
+<tr><td><code>next_action</code></td><td>the exact next step, for the next session</td></tr>
+<tr><td><code>evidence</code></td><td>on done: the verify command, its result and the time</td></tr>
+</tbody></table>
+<div class="note"><p><strong>Who may change what.</strong> The agent writes tasks (in T0, and when it splits one) and
+records progress through <code>bonsai checkpoint</code>. The runner rewrites only <code>status</code> and
+<code>next_task_id</code>, in [[plan.Plan.normalize]], so a session can't stall the loop or mislabel the next
+session by forgetting them.</p></div>
+
+<h2 id="checkpoint">bonsai checkpoint</h2>
+<p>The agent's one bonsai command, handled by [[cli.cmd_checkpoint]] → [[plan.Plan.checkpoint]]:</p>
+<pre><code>bonsai checkpoint --task T3 --next "add the ~1 escape case" --done "~0 decoding" \
+  --remaining "~1;invalid escapes" --files parson.c --command make --result ok</code></pre>
+<ul>
+  <li>Without <code>--task</code> it applies to the current task (the next one by [[plan.Plan.next_task]]).</li>
+  <li><code>--status in_progress</code> (the default) needs a <code>--next</code> action, or one recorded before.</li>
+  <li><code>--status done</code> clears <code>progress</code> and <code>next_action</code> and stores
+    <code>evidence</code>; the reply tells the agent to stop now.</li>
+  <li><code>--status blocked</code> blocks the whole plan; the runner stops with exit 2 and you read
+    <code>--result</code> to see the question.</li>
+  <li>Lists (<code>--done</code>, <code>--remaining</code>, <code>--files</code>, <code>--read-ranges</code>) are
+    separated by <code>;</code> or <code>,</code> ([[plan._split]]).</li>
+</ul>
+<p>Each call appends one line to <code>JOURNAL.jsonl</code>, updates the task and the plan status, and refreshes the
+<code>Status:</code>, <code>Next:</code> and checkbox lines in <code>PLAN.md</code> ([[plan.Plan._update_plan_md]]).</p>
+
+<h2 id="journal">JOURNAL.jsonl</h2>
+<pre><code>{"event":"progress","task_id":"T3","status":"in_progress","time":"2026-12-01T23:41:10Z",
+ "next_action":"add the ~1 escape case","done":["~0 decoding"],"remaining":["~1","invalid escapes"],
+ "files_changed":["parson.c"],"last_command":"make","result":"ok","read_ranges":[]}</code></pre>
+<p><code>event</code> is <code>progress</code>, <code>task_done</code> or <code>task_blocked</code>. Sessions read
+the last 20 lines; nothing ever rewrites earlier ones.</p>
+
+<h2 id="plan-md">PLAN.md</h2>
+<p>Starts from [[plan.PLAN_TEMPLATE]]: goal, <code>Status:</code> and <code>Next:</code> lines, acceptance criteria,
+a checkbox list of tasks (<code>[ ]</code>, <code>[x]</code> done, <code>[!]</code> blocked), the sizing policy and a
+handoff section. It is for people and for the agent's orientation; <code>state.json</code> wins when they
+disagree.</p>
+
+<h2 id="logs">logs/</h2>
+<p><code>iter-NN.jsonl</code> is exactly what <code>kilo run --format json</code> printed: the input for
+<code>bonsai watch</code>, for eval metrics and for <code>bonsai eval analyze</code>. <code>NN</code> continues across
+resumes ([[task.next_iteration_number]]).</p>
+<p><code>iterations.jsonl</code> holds one record per session, written by [[task.record_iteration]]:</p>
+<table><thead><tr><th>field</th><th>meaning</th></tr></thead><tbody>
+<tr><td><code>n</code>, <code>task</code>, <code>title</code>, <code>profile</code>, <code>started</code>, <code>seconds</code></td><td>which session, for what, on which model, when, how long</td></tr>
+<tr><td><code>rc</code>, <code>interrupted</code>, <code>ended_early</code>, <code>timed_out</code>, <code>context_full</code></td><td>how it ended; <code>ended_early</code> holds the guard's reason</td></tr>
+<tr><td><code>task_status</code>, <code>plan_status</code>, <code>next</code></td><td>the plan after the session</td></tr>
+<tr><td><code>session_id</code>, <code>steps</code>, <code>tools</code>, <code>tool_errors</code>, <code>context</code>, <code>peak_context</code>, <code>input_tokens</code>, <code>output_tokens</code>, <code>tok_per_s</code>, <code>compactions</code>, <code>first_compaction</code>, <code>first_step_s</code>, <code>errors</code>, <code>files_edited</code></td><td>[[events.Stats.as_dict]]</td></tr>
+<tr><td><code>session_deleted</code></td><td>set by <code>bonsai clean</code> once the Kilo session is deleted</td></tr>
+</tbody></table>
+
+<h2 id="lock">lock</h2>
+<p>A file with the runner's pid, created with <code>O_EXCL</code> by [[plan.Plan.acquire_lock]]. A lock whose process
+is gone is stale and ignored ([[plan.Plan.lock_owner]]). bonsai 1.x used a lock <em>directory</em>; both are still
+understood.</p>
+
+<h2 id="writes">How the runner writes here</h2>
+<p>The agent can write anything in the project, including symbolic links inside <code>.bonsai/</code>. The runner
+works outside the sandbox, so it never follows them: all its writes go through [[plan.open_for_write]] and
+[[plan.write_json_atomic]], which refuse links below the project folder, files with more than one hard link, and
+truncate only after those checks. <code>state.json</code> is replaced atomically (write a temp file, then
+<code>os.replace</code>), so a crash can't leave half a plan.</p>

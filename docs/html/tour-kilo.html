@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kilo integration · bonsai docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+<nav class="side">
+<a class="brand" href="index.html"><span>bonsai</span> docs</a>
+<div class="version">bonsai 2.0.0</div>
+<h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html">Background concepts</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="tour-task.html">Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html">The model server</a></li><li><a href="tour-kilo.html" class=current>Kilo integration</a></li><li><a href="evals.html">Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html">How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html">Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html">gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
+</nav>
+<main>
+<h1>Kilo integration</h1>
+<p class="lede">bonsai doesn't drive the model itself; Kilo does. This page shows what bonsai writes into Kilo's
+configuration, how it reads Kilo's effective settings, and how it uses Kilo's daemon. Code: <a class="ref" href="api-kilo.html"><code>kilo.py</code></a>.</p>
+
+<h2 id="config">What bonsai adds to Kilo's config</h2>
+<p>Kilo merges <code>~/.config/kilo/config.json</code> with your own <code>kilo.json</code>/<code>kilo.jsonc</code>
+(and a project's). bonsai only ever edits <code>config.json</code>, and only two keys in it, so your own files and
+their comments are never touched:</p>
+<pre><code>{
+  "provider": {
+    "bonsai": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Bonsai (local)",
+      "options": { "baseURL": "http://127.0.0.1:1235/v1", "timeout": 5400000 },
+      "models": {
+        "bonsai-long": { "name": "Bonsai 27B · long (96K, q4_0 KV)", "tool_call": true, "reasoning": true,
+                         "limit": { "context": 98304, "output": 8192 } },
+        …
+      }
+    }
+  },
+  "sandbox": { "enabled": true, "network": "deny" }
+}</code></pre>
+<ul>
+  <li><a class="ref" href="api-kilo.html#provider_block"><code>kilo.provider_block()</code></a> builds the provider from the profile table; <a class="ref" href="api-kilo.html#write_provider"><code>kilo.write_provider()</code></a> writes it only if it
+    changed, atomically (temp file + rename). <code>limit.context</code> and <code>limit.output</code> are what Kilo
+    uses to decide when to compact, which is why <a class="ref" href="api-task.html#ContextGuard"><code>task.ContextGuard</code></a> can end a session just before that point.</li>
+  <li><a class="ref" href="api-kilo.html#enable_sandbox"><code>kilo.enable_sandbox()</code></a> sets the sandbox keys, but only when you agree during setup.</li>
+  <li><a class="ref" href="api-kilo.html#remove_integration"><code>kilo.remove_integration()</code></a> undoes both on uninstall, except the sandbox setting, which protects all Kilo
+    sessions and stays.</li>
+</ul>
+
+<h2 id="agent">The agent and the slash command</h2>
+<p><a class="ref" href="api-kilo.html#install_agent_files"><code>kilo.install_agent_files()</code></a> copies two markdown files from <code>src/bonsai/data/</code> into Kilo's config
+folder (<a class="ref" href="api-kilo.html#MANAGED_FILES"><code>kilo.MANAGED_FILES</code></a>), filling in the task profile's model and the task-size target:</p>
+<ul>
+  <li><code>agent/bonsai-task.md</code>: the instructions every task session follows. One task per session, read
+    line ranges rather than whole files, checkpoint after each unit of work, how T0 plans (8–20 small tasks), stop
+    rules, and what never to do (manage the server, start other bonsai commands, spawn subagents).</li>
+  <li><code>command/bonsai-next.md</code>: a <code>/bonsai-next</code> command for interactive Kilo, which does the next
+    task of the plan by hand.</li>
+</ul>
+<p>Changing the agent prompt is the most direct way to change how sessions behave. Rerun <code>bonsai setup</code>
+after editing it.</p>
+
+<h2 id="resolved">Reading Kilo's effective settings</h2>
+<p>Which settings apply depends on the folder, because a project can have its own <code>kilo.json</code>. So bonsai
+doesn't parse config files itself; it asks Kilo: <a class="ref" href="api-kilo.html#resolved_config"><code>kilo.resolved_config()</code></a> runs <code>kilo debug config</code> in the
+project folder and parses the JSON. On top of that:</p>
+<ul>
+  <li><a class="ref" href="api-kilo.html#sandbox_config"><code>kilo.sandbox_config()</code></a> → the <code>sandbox</code> block, checked by <a class="ref" href="api-task.html#require_sandbox"><code>task.require_sandbox()</code></a> before every
+    auto-approved run;</li>
+  <li><a class="ref" href="api-kilo.html#safety_snapshot"><code>kilo.safety_snapshot()</code></a> → sandbox plus remote mode, compared before every session of a task run;</li>
+  <li><a class="ref" href="api-kilo.html#remote_enabled"><code>kilo.remote_enabled()</code></a> → whether Kilo relays sessions to its app (bonsai only announces it).</li>
+</ul>
+
+<h2 id="daemon">The daemon</h2>
+<p>Task sessions run through Kilo's built-in daemon when possible, so <code>bonsai watch --tui</code> can show them
+live in Kilo's interface. <a class="ref" href="api-kilo.html#ensure_daemon"><code>kilo.ensure_daemon()</code></a> runs <code>kilo daemon start --json</code>, then reads URL, user
+name, password and start time from the daemon's state file (the password isn't printed). The runner then:</p>
+<ul>
+  <li>passes <code>--attach &lt;url&gt;</code> to <code>kilo run</code> and the credentials as
+    <code>KILO_SERVER_USERNAME</code>/<code>KILO_SERVER_PASSWORD</code> (<a class="ref" href="api-kilo.html#Daemon-env"><code>kilo.Daemon.env()</code></a>);</li>
+  <li>aborts a session over HTTP (<code>POST /session/&lt;id&gt;/abort</code>, basic auth) before killing the local
+    <code>kilo run</code> process (<a class="ref" href="api-kilo.html#abort_session"><code>kilo.abort_session()</code></a>); otherwise the agent would keep working inside the
+    daemon;</li>
+  <li>avoids a <strong>stale</strong> daemon (<a class="ref" href="api-kilo.html#Daemon-stale"><code>kilo.Daemon.stale</code></a>): one started before your Kilo config last changed
+    may still run with old settings, perhaps without the sandbox, so sessions run standalone instead.</li>
+</ul>
+<p>The daemon reads configuration only when it starts, which is why setup restarts it after changing the config
+(<a class="ref" href="api-kilo.html#restart_daemon_if_running"><code>kilo.restart_daemon_if_running()</code></a>).</p>
+
+<h2 id="sessions">Sessions</h2>
+<p>Every task session is a Kilo session with a readable title (<code>proj #04 T3: …</code>). Failed ones are deleted
+right away (<a class="ref" href="api-kilo.html#delete_session"><code>kilo.delete_session()</code></a>) unless <code>--keep-failed</code>; <code>bonsai clean</code> (<a class="ref" href="api-task.html#clean"><code>task.clean()</code></a>)
+deletes the rest, keeping the newest, and marks them in <code>iterations.jsonl</code>.</p>
+
+<h2 id="events">The event stream</h2>
+<p><code>kilo run --format json</code> prints one JSON object per line. The types bonsai uses, all handled in
+<a class="ref" href="api-events.html"><code>events.py</code></a>:</p>
+<table><thead><tr><th>type</th><th>carries</th><th>used for</th></tr></thead><tbody>
+<tr><td><code>step_start</code></td><td>a model request begins</td><td>analysis: the last step's text is the answer</td></tr>
+<tr><td><code>step_finish</code></td><td><code>part.tokens.total/input/output/reasoning</code>, <code>metrics.generation</code> (tok/s)</td><td>context size, peak, speed; <a class="ref" href="api-task.html#ContextGuard"><code>task.ContextGuard</code></a></td></tr>
+<tr><td><code>tool_use</code></td><td><code>part.tool</code>, <code>part.state.input/output/metadata.exit/status</code></td><td>the <code>$ bash …</code> lines, error counts, <a class="ref" href="api-task.html#OneTaskGuard"><code>task.OneTaskGuard</code></a>, integrity checks in evals</td></tr>
+<tr><td><code>text</code></td><td>assistant text; synthetic text marks a compaction</td><td>the <code>│</code> lines, compaction count (<a class="ref" href="api-events.html#is_compaction"><code>events.is_compaction()</code></a>)</td></tr>
+<tr><td><code>reasoning</code></td><td>thinking text</td><td>the <code>∴</code> lines (first and last two)</td></tr>
+<tr><td><code>error</code></td><td>an error message</td><td>failure reasons</td></tr>
+</tbody></table>
+<p>Real captured streams live in <code>tests/fixtures/</code>; they are the best way to see the format.</p>
+
+<div class="pager"><a href="tour-server.html">← The model server</a><a href="evals.html">Evaluations →</a></div>
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
+changing either.</footer>
+</main>
+</div>
+</body>
+</html>

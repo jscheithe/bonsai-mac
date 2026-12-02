@@ -1,0 +1,99 @@
+<!-- title: Background concepts | nav: Learn | order: 10 -->
+<h1>Background concepts</h1>
+<p class="lede">The ideas the code takes for granted. If you know how local LLM inference and coding agents work,
+skim the headings and move on to <a href="architecture.html">Architecture</a>.</p>
+
+<h2 id="tokens">Tokens and the context window</h2>
+<p>A language model reads and writes <strong>tokens</strong>, pieces of words (roughly 3–4 characters of code
+each). Everything the model can "see" at once (the system prompt, the conversation, every file it has read and
+every command output) has to fit in its <strong>context window</strong>, measured in tokens. bonsai's profiles
+use windows of 48K, 96K and 128K tokens (K = 1,024).</p>
+<p>A coding agent fills the window quickly: Kilo's own instructions and tool definitions take about 15,000 tokens
+([[config.KILO_PROMPT_TOKENS]]) before you have said anything, and reading one 4,000-line C file can take
+40,000 more. When the window is full, something has to give. That one fact drives most of bonsai's design.</p>
+
+<h2 id="prefill-decode">Prefill and decode</h2>
+<p>Generating an answer has two phases with very different speeds on this hardware:</p>
+<table><thead><tr><th>phase</th><th>what happens</th><th>speed on a 16 GB M1 Pro</th></tr></thead><tbody>
+<tr><td><strong>prefill</strong></td><td>the model reads the whole prompt</td><td>~55–65 tokens/s</td></tr>
+<tr><td><strong>decode</strong></td><td>it writes the answer, one token at a time</td><td>~6–9 tokens/s</td></tr>
+</tbody></table>
+<p>So a fresh session, which must prefill Kilo's 15K-token prompt, waits about four minutes for its first token.
+Later turns reuse the server's <em>prompt cache</em> (the already-processed prefix) and answer in seconds. This is
+why bonsai measures "session start-up" separately (<code>first_step_s</code> in [[events.Stats]]) and why its
+provider timeout in Kilo is 90 minutes ([[kilo.provider_block]]).</p>
+
+<h2 id="kv">The KV cache, and why context costs memory</h2>
+<p>To avoid re-reading the prompt for every new token, the server keeps a <strong>KV cache</strong>: per token, the
+attention keys and values. Its size grows with the context window, and the cache's number format sets the cost per
+token. For this model (only 16 of its 64 layers use full attention):</p>
+<table><thead><tr><th>KV format</th><th>per token</th><th>48K window</th><th>96K window</th><th>128K window</th></tr></thead><tbody>
+<tr><td><code>f16</code></td><td>64 KiB</td><td>3.0 GiB</td><td>6.0 GiB</td><td>8.0 GiB</td></tr>
+<tr><td><code>q4_0</code></td><td>16 KiB</td><td>0.75 GiB</td><td>1.5 GiB</td><td>2.0 GiB</td></tr>
+</tbody></table>
+<p>Add the 7.1 GiB of weights, compute buffers and what macOS itself pins, and you get the "wired" column of
+<code>bonsai profiles</code>. <code>f16</code> decodes faster, <code>q4_0</code> fits bigger windows: that trade-off is
+the whole profile table ([[config.PROFILES]]). The measurements behind it are in <code>docs/measurements.md</code>.</p>
+
+<h2 id="wired">Wired memory on Apple Silicon</h2>
+<p>The Mac's CPU and GPU share one pool of memory. Model weights and the KV cache are <strong>wired</strong>: macOS
+can't compress or swap them. On a 16 GB machine, going past ~13.3 GB wired doesn't slow down gracefully; it stalls
+the machine. So every profile is chosen to stay under that line, <code>bonsai status</code> shows wired memory and
+the kernel's memory pressure ([[server.memory]]), and <code>bonsai bench</code> samples them while it measures
+([[bench.MemorySampler]]).</p>
+
+<h2 id="quant">GGUF and a 2-bit model</h2>
+<p>The model file is a <strong>GGUF</strong>, llama.cpp's format. "Ternary" means the weights are stored with about
+two bits each instead of sixteen, which is how a 27-billion-parameter model fits in 7.1 GiB. It needs a recent
+llama.cpp build ([[install.MIN_LLAMA_BUILD]]). bonsai pins the exact file by commit and SHA-256
+([[config.MODEL_REVISION]], [[config.MODEL_SHA256]]) because the profiles, measurements and chat template were all
+made with that file.</p>
+
+<h2 id="servers">llama-server and llama-swap</h2>
+<p><strong>llama-server</strong> loads one model with one fixed context size and cache format, and serves an
+OpenAI-compatible HTTP API (<code>/v1/chat/completions</code>). Changing the context size means restarting it.
+<strong>llama-swap</strong> sits in front: it listens on <code>127.0.0.1:1235</code>, looks at the <code>model</code>
+field of each request (<code>bonsai-lite</code>, <code>bonsai-long</code>, …), starts the matching llama-server
+command if it isn't the one running, and unloads it after a period of idle time. bonsai writes llama-swap's config
+from the profile table on every start ([[server.swap_config]]).</p>
+
+<h2 id="agent">Coding agents and Kilo</h2>
+<p>A coding agent is a loop around a model: the model answers with either text or a <strong>tool call</strong>
+(read a file, search, edit, run a shell command); the agent runs the tool and feeds the result back; repeat. One
+round trip is a <strong>step</strong>; a conversation is a <strong>session</strong>. Kilo is such an agent, with a
+terminal UI (<code>kilo</code>) and a scriptable mode (<code>kilo run</code>) that prints one JSON event per line.
+bonsai reads those events ([[events.py]]).</p>
+<p>Words you will meet in the code:</p>
+<ul>
+  <li><strong>provider / model</strong>: where Kilo sends requests. bonsai registers a provider <code>bonsai</code>
+    with one model per profile, so Kilo names them <code>bonsai/bonsai-long</code> and so on.</li>
+  <li><strong>agent</strong>: a named set of instructions and permissions, written as a markdown file. bonsai installs
+    <code>bonsai-task</code> (<code>src/bonsai/data/kilo-agent.md</code>).</li>
+  <li><strong><code>--auto</code></strong>: approve every tool call without asking. Convenient, and the reason the
+    sandbox matters.</li>
+  <li><strong>sandbox</strong>: Kilo's own OS-level fence for tools: writes only inside the project, no network. bonsai
+    refuses to auto-approve without it ([[task.require_sandbox]]).</li>
+  <li><strong>variant</strong>: reasoning effort (<code>low</code>/<code>medium</code>/<code>high</code>). The bundled
+    chat template maps Kilo's <code>high</code> to the model's <code>xhigh</code>.</li>
+  <li><strong>daemon</strong>: a background Kilo server. Task sessions run inside it, so a Kilo TUI attached to it
+    (<code>bonsai watch --tui</code>) shows them live.</li>
+  <li><strong>compaction</strong>: when a session's context is nearly full, Kilo asks the model to summarise the
+    conversation and continues from the summary. With a small local model the summary is slow and lossy.</li>
+</ul>
+
+<h2 id="reasoning">Thinking tokens and the reasoning budget</h2>
+<p>The model "thinks" before it answers, and those reasoning tokens count against the output limit Kilo sets. A
+4,096-token limit can be spent entirely on thinking, leaving no answer. llama-server's
+<code>--reasoning-budget</code> caps thinking on the server side and then injects a short message telling the model
+to answer ([[config.REASONING_BUDGET_MESSAGE]]). Each profile sets its own cap.</p>
+
+<h2 id="why-task">Why <code>bonsai task</code> exists</h2>
+<p>Put the pieces together: a big job needs more context than any profile has; compaction is slow and loses
+detail; every fresh session costs minutes of prefill. bonsai's answer:</p>
+<ol>
+  <li>Write the plan down in files (<code>.bonsai/</code>), so no session has to remember anything.</li>
+  <li>Split the job into many small tasks, each sized to a fraction of the window.</li>
+  <li>Give each task a fresh session, and end the session as soon as its task is done.</li>
+  <li>Never compact: if a session fills up anyway, end it and let the next one resume from the newest checkpoint.</li>
+</ol>
+<p>The rest of these pages show how the code does that. Next: <a href="architecture.html">Architecture</a>.</p>

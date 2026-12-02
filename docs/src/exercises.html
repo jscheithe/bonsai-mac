@@ -1,0 +1,80 @@
+<!-- title: Check your understanding | nav: Guides | order: 20 -->
+<h1>Check your understanding</h1>
+<p class="lede">Questions first, answers folded away, then exercises against the real code. If an answer surprises
+you, follow its links.</p>
+
+<h2>Questions</h2>
+
+<details><summary>1. Why does bonsai give each task a fresh Kilo session instead of one long session?</summary>
+<p>The window is small compared with a real job, and when it fills, Kilo compacts: a slow, lossy summary produced at
+~6–9 tokens/s. Fresh sessions start empty and read what they need from <code>.bonsai/</code>; the price is the start-up
+prefill of Kilo's ~15K-token prompt. See <a href="concepts.html#why-task">Why bonsai task exists</a>.</p></details>
+
+<details><summary>2. The agent forgets to update <code>next_task_id</code>. What happens?</summary>
+<p>Nothing bad: [[plan.Plan.normalize]] recomputes it (and the plan status) from the task list before every session,
+and [[plan.Plan.next_task]] picks the in-progress task or else the first pending one.</p></details>
+
+<details><summary>3. A session finishes its task, then starts on the next one. Who stops it, and when?</summary>
+<p>[[task.OneTaskGuard]]. After the task is marked done it allows two more steps for a summary; a checkpoint for a
+different task ends the session immediately.</p></details>
+
+<details><summary>4. Why is a session the runner ended not counted as a failure?</summary>
+<p>Ending sessions is the runner's normal mechanism (task done, context nearly full). [[task.RunResult]] separates
+<code>ended_early</code> from <code>failed</code>; only failures count towards the "two failed sessions in a row"
+stop.</p></details>
+
+<details><summary>5. How do <code>bonsai-long</code> in Kilo and the <code>long</code> profile stay in sync?</summary>
+<p>Both are generated from the same table: [[kilo.provider_block]] and [[server.swap_config]] read
+[[config.PROFILES]] plus your overrides; [[task.sync_kilo_profiles]] rewrites Kilo's entry before a run if it changed.</p></details>
+
+<details><summary>6. Kilo's sandbox stops the agent writing outside the project. So why does bonsai need gitsafe?</summary>
+<p>Because bonsai itself runs git in the project <em>outside</em> the sandbox, and git executes programs named in
+<code>.git/</code> (hooks, <code>core.fsmonitor</code>, filters), which the agent can write. Without [[gitsafe.run]] and
+the checks in [[task._loop]], the agent's sandboxed write becomes an unsandboxed command. See
+<a href="security.html#example">One attack, end to end</a>.</p></details>
+
+<details><summary>7. Why does the runner check Kilo's sandbox before <em>every</em> session?</summary>
+<p>A project <code>kilo.json</code> is inside the project, so one session can edit it and switch the sandbox off for
+the next session. [[kilo.safety_snapshot]] is compared each time; a change stops the run.</p></details>
+
+<details><summary>8. Why does <code>bonsai stop</code> look at process names?</summary>
+<p>It finds processes by port and by an old pid file; either can belong to an unrelated program (another dev server,
+a reused pid). [[server.is_own_process]] limits signals to llama-swap and llama-server.</p></details>
+
+<details><summary>9. The <code>fast</code> profile decodes faster but has half the window of <code>long</code>. What
+does that cost in a task run?</summary>
+<p>More sessions end at full context ([[task.ContextGuard]]), so tasks get split more and each extra session pays the
+~4-minute start-up. Whether speed wins depends on the task; that is what the eval suites measure.</p></details>
+
+<details><summary>10. An eval run shows a perfect score but "Possible access to hidden checks". What does that mean?</summary>
+<p>A tool call's input or output mentioned the task folder, <code>reference.patch</code> or another run
+([[evals.hidden_access]]). Kilo's sandbox doesn't block reading, so the agent may have looked at the answer; treat the
+score as suspect and read the transcript.</p></details>
+
+<details><summary>11. Where does a renamed function break these docs, and why is that good?</summary>
+<p>At build time: a <code>&#91;&#91;reference&#93;&#93;</code> in a learning page that no longer resolves stops
+<code>tools/gendocs.py</code>, and <code>tests/test_docs.py</code> fails. The docs can't silently drift from the
+code.</p></details>
+
+<details><summary>12. A model file found in LM Studio's folder has a different hash. What does setup do?</summary>
+<p>It warns that the file isn't the pinned build and suggests deleting it and downloading again, but leaves it alone:
+LM Studio owns that file ([[install.verify_model]], [[install.setup]]).</p></details>
+
+<h2>Hands-on</h2>
+<ol class="steps">
+  <li><strong>Read a session log.</strong> Open <code>tests/fixtures/kilo-compaction.jsonl</code>. Find the event that
+    marks the compaction, then check your answer against [[events.is_compaction]].</li>
+  <li><strong>Trace one decision.</strong> In [[task._loop]], find every place where the loop can end and write down
+    the exit code for each. Compare with <a href="tour-task.html#exit">Exit codes</a>.</li>
+  <li><strong>Break a guard.</strong> Change [[task.OneTaskGuard]]'s grace from 2 steps to 20, run
+    <code>python3 -m unittest discover -s tests -k grace</code>, and see which test explains why the grace is short.
+    Revert.</li>
+  <li><strong>Write an attack test.</strong> In <code>tests/test_task.py</code>, script a session that writes
+    <code>.git/info/attributes</code> with <code>* filter=x</code> and runs <code>git config filter.x.clean 'touch
+    ~/pwned'</code>. Predict the outcome before running it.</li>
+  <li><strong>Add a profile on paper.</strong> Work out the KV cache size of a 64K <code>f16</code> profile (64 KiB per
+    token) and whether it fits under 13.3 GB with 7.1 GiB of weights. Then compare with the <code>fast</code> and
+    <code>long</code> rows of <code>docs/measurements.md</code>.</li>
+  <li><strong>Follow the money.</strong> Starting at [[evals.metrics]], find where <code>first_step_s</code> is set
+    (hint: it is a field of [[events.Stats]], but [[task.run_kilo]] fills it in) and explain why it approximates the prefill time of Kilo's prompt.</li>
+</ol>

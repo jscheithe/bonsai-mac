@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitsafe.py · bonsai docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+<nav class="side">
+<a class="brand" href="index.html"><span>bonsai</span> docs</a>
+<div class="version">bonsai 2.0.0</div>
+<h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html">Background concepts</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="tour-task.html">Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html">The model server</a></li><li><a href="tour-kilo.html">Kilo integration</a></li><li><a href="evals.html">Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html">How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html">Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html" class=current>gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
+</nav>
+<main>
+<h1>gitsafe.py</h1>
+<p class="lede"><a href="https://github.com/jscheithe/bonsai-mac/blob/main/src/bonsai/gitsafe.py">src/bonsai/gitsafe.py</a> · 83 lines</p>
+<div class="doc">Run git in a working copy the agent can write to.
+
+The agent runs inside Kilo&#x27;s sandbox, but bonsai runs git on the same folder
+afterwards, outside it (stall detection, <code>--commit</code>, eval results). Everything
+under <code>.git/</code> is inside the project, so the agent can write it, and git runs
+programs named there: hooks, <code>core.fsmonitor</code>, filter and diff drivers,
+<code>gpg.program</code> and more. Without care, one prompt-injected session could plant
+a command that bonsai then runs with full access to your files and network.
+
+Two layers:
+
+* <code>run()</code> passes <code>-c</code> overrides that switch off what git would run on its
+  own (hooks, fsmonitor, pager, remote helpers). Command-line
+  settings beat the repository&#x27;s own and are inherited by git&#x27;s child
+  processes (submodules).
+* <code>risky_config()</code> lists settings from the repository&#x27;s own config that make
+  git run a program or look elsewhere. Drivers can have any name, so they
+  cannot all be overridden; the runner compares this list before and after
+  each session and stops if the agent added or changed one.</div>
+<p>imports no other bonsai module · imported by <a class="ref" href="api-evals.html"><code>evals.py</code></a>, <a class="ref" href="api-plan.html"><code>plan.py</code></a>, <a class="ref" href="api-task.html"><code>task.py</code></a></p>
+<p><strong>On this page:</strong> <a href="#constants">constants</a> · <a href="#run">run</a> · <a href="#risky_config">risky_config</a> · <a href="#new_risky">new_risky</a></p>
+<h2 id="constants">Constants</h2><table><thead><tr><th>name</th><th>value</th><th>note</th></tr></thead><tbody>
+<tr id="SAFE_CONFIG"><td><code>SAFE_CONFIG</code></td><td><code>(&#x27;core.hooksPath=/dev/null&#x27;, &#x27;core.fsmonitor=false&#x27;, &#x27;core.pager=cat&#x27;, &#x27;protocol.allow=never&#x27;)</code></td><td></td></tr>
+<tr id="SAFE_ARGS"><td><code>SAFE_ARGS</code></td><td><code>[arg for kv in SAFE_CONFIG for arg in (&#x27;-c&#x27;, kv)]</code></td><td></td></tr>
+<tr id="RISKY_KEYS"><td><code>RISKY_KEYS</code></td><td><code>re.compile(&#x27;^(?:filter\\..+\\.(?:clean|smudge|process)|diff\\..+\\.(?:command|textconv)|diff\\.external|merge\\..+\\.driver|core\\.(?:fsmonitor|hookspath|ssh…</code></td><td></td></tr>
+</tbody></table>
+<h2>Functions</h2>
+<div class="api-item" id="run"><h3>run<span class="sig">(repo: Path, *args: str, timeout: float | None=None) -&gt; subprocess.CompletedProcess</span></h3><div class="doc"><code>git -C repo &lt;args&gt;</code> with the overrides above; raises OSError/SubprocessError like subprocess.</div><div class="meta"><a href="https://github.com/jscheithe/bonsai-mac/blob/main/src/bonsai/gitsafe.py#L53">gitsafe.py:53</a> · used by <a class="ref" href="api-evals.html#git"><code>evals.git()</code></a>, <a class="ref" href="api-plan.html#Plan-fingerprint"><code>plan.Plan.fingerprint()</code></a>, <a class="ref" href="api-task.html#git_commit"><code>task.git_commit()</code></a></div></div>
+<div class="api-item" id="risky_config"><h3>risky_config<span class="sig">(repo: Path) -&gt; dict[str, str]</span></h3><div class="doc">{key: value} of settings from the repository&#x27;s own config (local or worktree scope,
+including files it includes) that make git run a program. Empty outside a repository.</div><div class="meta"><a href="https://github.com/jscheithe/bonsai-mac/blob/main/src/bonsai/gitsafe.py#L59">gitsafe.py:59</a> · used by <a class="ref" href="api-evals.html#require_clean_git"><code>evals.require_clean_git()</code></a>, <a class="ref" href="api-task.html#_loop"><code>task._loop()</code></a>, <a class="ref" href="api-task.html#check_git_config"><code>task.check_git_config()</code></a></div></div>
+<div class="api-item" id="new_risky"><h3>new_risky<span class="sig">(before: dict[str, str], after: dict[str, str]) -&gt; list[str]</span></h3><div class="doc">Keys that appeared or changed between two <code>risky_config()</code> snapshots.</div><div class="meta"><a href="https://github.com/jscheithe/bonsai-mac/blob/main/src/bonsai/gitsafe.py#L81">gitsafe.py:81</a> · used by <a class="ref" href="api-task.html#_loop"><code>task._loop()</code></a>, <a class="ref" href="api-task.html#check_git_config"><code>task.check_git_config()</code></a></div></div>
+<div class="pager"><a href="api-events.html">← events.py</a><a href="api-install.html">install.py →</a></div>
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
+changing either.</footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the tests work · bonsai docs</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+<nav class="side">
+<a class="brand" href="index.html"><span>bonsai</span> docs</a>
+<div class="version">bonsai 2.0.0</div>
+<h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html">Background concepts</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="tour-task.html">Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html">The model server</a></li><li><a href="tour-kilo.html">Kilo integration</a></li><li><a href="evals.html">Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html" class=current>How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html">Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html">gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
+</nav>
+<main>
+<h1>How the tests work</h1>
+<p class="lede">The tests run in seconds, need no model, no network and no Kilo account, and still exercise the
+whole task loop end to end. This page explains the tricks that make that possible, so you can write your own.</p>
+
+<pre><code>python3 -m unittest discover -s tests          # everything
+python3 -m unittest discover -s tests -k task  # only tests whose name contains "task"
+python3 -m unittest discover -s tests -p test_plan.py -v</code></pre>
+
+<h2 id="isolation">An isolated home folder for every test</h2>
+<p><code>tests/helpers.py</code> puts <code>src/</code> on the import path, turns colour and the live spinner off, and
+defines <code>IsolatedTest</code>. Each test gets a fresh temporary <code>HOME</code> (with <code>BONSAI_STATE_DIR</code>
+inside it) and the original environment back afterwards. So bonsai's config, Kilo's config, the state folder and the
+"home folder" secrets the sandbox tests plant all live in a throwaway directory.
+<code>self.capture(fn, …)</code> runs a function and returns its result together with everything it printed.</p>
+
+<h2 id="fake-kilo">A fake kilo</h2>
+<p><code>tests/fake_kilo.py</code> stands in for the <code>kilo</code> CLI. Tests put a symlink named
+<code>kilo</code> to it first on <code>PATH</code>. For <code>kilo run</code> it replays one scripted session per
+call from <code>$FAKE_KILO_SCRIPT</code>:</p>
+<pre><code>[
+  {"shell": ["echo hi &gt; a.txt",
+             "bonsai checkpoint --task T0 --status done"],   // run in --dir, like the agent's tool calls
+   "events": [ {"type": "step_finish", "part": {"tokens": {"total": 16000}}} ],
+   "exit": 0},
+  …
+]</code></pre>
+<ul>
+  <li>The <code>shell</code> commands run in the project folder, so a scripted "agent" really edits files, really runs
+    <code>bonsai checkpoint</code> (a wrapper script runs this checkout's code) and can really attempt an attack
+    (<code>ln -s ~/.zshrc .bonsai/logs/iterations.jsonl</code>).</li>
+  <li>The <code>events</code> are printed as Kilo would print them; a <code>sleep</code> key simulates a session that
+    runs too long.</li>
+  <li>Every invocation's arguments are appended to <code>$FAKE_KILO_LOG</code>, so tests can assert which sessions
+    started and with what titles and models.</li>
+  <li><code>kilo debug config</code> answers with the sandbox from <code>$FAKE_KILO_SANDBOX</code> (default on), merged
+    with a <code>kilo.json</code> in the working directory, like a project config. <code>kilo daemon</code> fails, so
+    the runner falls back to standalone sessions.</li>
+</ul>
+<p>The model server is patched out (<code>task.ensure_server</code>, <code>server.is_up</code>,
+<code>task.keep_awake</code>), so nothing tries to load a model.</p>
+
+<h2 id="example">Reading a task-loop test</h2>
+<pre><code>def test_happy_path(self):
+    add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+    self.script(
+        step(f"{add} T1 T2", "bonsai checkpoint --task T0 --status done --result '2 tasks'"),  # session 1 plans
+        step("bonsai checkpoint --task T1 --status done --command true --result ok"),         # session 2
+        step("bonsai checkpoint --task T2 --status done --command true --result ok"),         # session 3
+    )
+    rc, out = self.run_task("Build it")
+    self.assertEqual(rc, 0, out)
+    self.assertEqual(self.titles(), ["proj #01 T0: Break the goal into small tasks",
+                                     "proj #02 T1: task T1", "proj #03 T2: task T2"])</code></pre>
+<p><code>add_tasks.py</code> plays the part of T0 by appending tasks to <code>state.json</code>. <code>step()</code>
+builds one scripted session with a default event sequence. The assertions check the runner's decisions (which session
+got which task), not the agent's.</p>
+
+<h2 id="fixtures">Real event streams</h2>
+<p><code>tests/fixtures/kilo-*.jsonl</code> are event streams captured from real Kilo runs: a normal run, one with
+thinking, one that errors, one that compacts. <code>tests/test_events.py</code> checks that statistics and rendering
+match them, so a format change in Kilo shows up as a failing test rather than as wrong numbers.</p>
+
+<h2 id="real-sandbox">Real sandboxes</h2>
+<p><code>tests/test_sandbox.py</code> checks the profiles' shape everywhere and, where the tool exists
+(<code>sandbox-exec</code> on macOS, <code>bwrap</code> on Linux), runs real commands in the real sandbox: the
+self-test passes, a secret planted in the test's home folder can't be read, environment tokens stay outside, there is
+no terminal and <code>/tmp</code> is private. Without the tool these tests are skipped, so install bubblewrap on Linux
+to run them.</p>
+
+<h2 id="docs-test">The docs are tested too</h2>
+<p><code>tests/test_docs.py</code> runs <code>tools/gendocs.py --check</code>: it fails when a <code>&#91;&#91;reference&#93;&#93;</code>
+in a learning page names something that no longer exists, when a page links to a missing page, or when
+<code>docs/html/</code> wasn't regenerated after a code change.</p>
+
+<h2 id="writing">Writing a new test: a checklist</h2>
+<ul>
+  <li>Subclass <code>IsolatedTest</code>, or <code>TaskLoopTests</code> in <code>test_task.py</code> for anything
+    involving the loop.</li>
+  <li>Script the agent with <code>step(...)</code>; prefer real shell commands over mocking bonsai internals.</li>
+  <li>Assert on outcomes the user would see: the exit code, the printed reason, files in the project, the list of
+    sessions started.</li>
+  <li>For a safety fix, write the attack first and watch it fail on the old code (<code>git stash</code> the fix,
+    run the test, <code>git stash pop</code>).</li>
+  <li>Keep it fast: no real network, no sleeping longer than the code under test needs.</li>
+</ul>
+
+<div class="pager"><a href="security.html">← Security model</a><a href="howto.html">Contributor recipes →</a></div>
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
+changing either.</footer>
+</main>
+</div>
+</body>
+</html>

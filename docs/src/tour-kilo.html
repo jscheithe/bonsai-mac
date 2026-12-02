@@ -1,0 +1,90 @@
+<!-- title: Kilo integration | nav: Learn | order: 60 -->
+<h1>Kilo integration</h1>
+<p class="lede">bonsai doesn't drive the model itself; Kilo does. This page shows what bonsai writes into Kilo's
+configuration, how it reads Kilo's effective settings, and how it uses Kilo's daemon. Code: [[kilo.py]].</p>
+
+<h2 id="config">What bonsai adds to Kilo's config</h2>
+<p>Kilo merges <code>~/.config/kilo/config.json</code> with your own <code>kilo.json</code>/<code>kilo.jsonc</code>
+(and a project's). bonsai only ever edits <code>config.json</code>, and only two keys in it, so your own files and
+their comments are never touched:</p>
+<pre><code>{
+  "provider": {
+    "bonsai": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Bonsai (local)",
+      "options": { "baseURL": "http://127.0.0.1:1235/v1", "timeout": 5400000 },
+      "models": {
+        "bonsai-long": { "name": "Bonsai 27B · long (96K, q4_0 KV)", "tool_call": true, "reasoning": true,
+                         "limit": { "context": 98304, "output": 8192 } },
+        …
+      }
+    }
+  },
+  "sandbox": { "enabled": true, "network": "deny" }
+}</code></pre>
+<ul>
+  <li>[[kilo.provider_block]] builds the provider from the profile table; [[kilo.write_provider]] writes it only if it
+    changed, atomically (temp file + rename). <code>limit.context</code> and <code>limit.output</code> are what Kilo
+    uses to decide when to compact, which is why [[task.ContextGuard]] can end a session just before that point.</li>
+  <li>[[kilo.enable_sandbox]] sets the sandbox keys, but only when you agree during setup.</li>
+  <li>[[kilo.remove_integration]] undoes both on uninstall, except the sandbox setting, which protects all Kilo
+    sessions and stays.</li>
+</ul>
+
+<h2 id="agent">The agent and the slash command</h2>
+<p>[[kilo.install_agent_files]] copies two markdown files from <code>src/bonsai/data/</code> into Kilo's config
+folder ([[kilo.MANAGED_FILES]]), filling in the task profile's model and the task-size target:</p>
+<ul>
+  <li><code>agent/bonsai-task.md</code>: the instructions every task session follows. One task per session, read
+    line ranges rather than whole files, checkpoint after each unit of work, how T0 plans (8–20 small tasks), stop
+    rules, and what never to do (manage the server, start other bonsai commands, spawn subagents).</li>
+  <li><code>command/bonsai-next.md</code>: a <code>/bonsai-next</code> command for interactive Kilo, which does the next
+    task of the plan by hand.</li>
+</ul>
+<p>Changing the agent prompt is the most direct way to change how sessions behave. Rerun <code>bonsai setup</code>
+after editing it.</p>
+
+<h2 id="resolved">Reading Kilo's effective settings</h2>
+<p>Which settings apply depends on the folder, because a project can have its own <code>kilo.json</code>. So bonsai
+doesn't parse config files itself; it asks Kilo: [[kilo.resolved_config]] runs <code>kilo debug config</code> in the
+project folder and parses the JSON. On top of that:</p>
+<ul>
+  <li>[[kilo.sandbox_config]] → the <code>sandbox</code> block, checked by [[task.require_sandbox]] before every
+    auto-approved run;</li>
+  <li>[[kilo.safety_snapshot]] → sandbox plus remote mode, compared before every session of a task run;</li>
+  <li>[[kilo.remote_enabled]] → whether Kilo relays sessions to its app (bonsai only announces it).</li>
+</ul>
+
+<h2 id="daemon">The daemon</h2>
+<p>Task sessions run through Kilo's built-in daemon when possible, so <code>bonsai watch --tui</code> can show them
+live in Kilo's interface. [[kilo.ensure_daemon]] runs <code>kilo daemon start --json</code>, then reads URL, user
+name, password and start time from the daemon's state file (the password isn't printed). The runner then:</p>
+<ul>
+  <li>passes <code>--attach &lt;url&gt;</code> to <code>kilo run</code> and the credentials as
+    <code>KILO_SERVER_USERNAME</code>/<code>KILO_SERVER_PASSWORD</code> ([[kilo.Daemon.env]]);</li>
+  <li>aborts a session over HTTP (<code>POST /session/&lt;id&gt;/abort</code>, basic auth) before killing the local
+    <code>kilo run</code> process ([[kilo.abort_session]]); otherwise the agent would keep working inside the
+    daemon;</li>
+  <li>avoids a <strong>stale</strong> daemon ([[kilo.Daemon.stale]]): one started before your Kilo config last changed
+    may still run with old settings, perhaps without the sandbox, so sessions run standalone instead.</li>
+</ul>
+<p>The daemon reads configuration only when it starts, which is why setup restarts it after changing the config
+([[kilo.restart_daemon_if_running]]).</p>
+
+<h2 id="sessions">Sessions</h2>
+<p>Every task session is a Kilo session with a readable title (<code>proj #04 T3: …</code>). Failed ones are deleted
+right away ([[kilo.delete_session]]) unless <code>--keep-failed</code>; <code>bonsai clean</code> ([[task.clean]])
+deletes the rest, keeping the newest, and marks them in <code>iterations.jsonl</code>.</p>
+
+<h2 id="events">The event stream</h2>
+<p><code>kilo run --format json</code> prints one JSON object per line. The types bonsai uses, all handled in
+[[events.py]]:</p>
+<table><thead><tr><th>type</th><th>carries</th><th>used for</th></tr></thead><tbody>
+<tr><td><code>step_start</code></td><td>a model request begins</td><td>analysis: the last step's text is the answer</td></tr>
+<tr><td><code>step_finish</code></td><td><code>part.tokens.total/input/output/reasoning</code>, <code>metrics.generation</code> (tok/s)</td><td>context size, peak, speed; [[task.ContextGuard]]</td></tr>
+<tr><td><code>tool_use</code></td><td><code>part.tool</code>, <code>part.state.input/output/metadata.exit/status</code></td><td>the <code>$ bash …</code> lines, error counts, [[task.OneTaskGuard]], integrity checks in evals</td></tr>
+<tr><td><code>text</code></td><td>assistant text; synthetic text marks a compaction</td><td>the <code>│</code> lines, compaction count ([[events.is_compaction]])</td></tr>
+<tr><td><code>reasoning</code></td><td>thinking text</td><td>the <code>∴</code> lines (first and last two)</td></tr>
+<tr><td><code>error</code></td><td>an error message</td><td>failure reasons</td></tr>
+</tbody></table>
+<p>Real captured streams live in <code>tests/fixtures/</code>; they are the best way to see the format.</p>

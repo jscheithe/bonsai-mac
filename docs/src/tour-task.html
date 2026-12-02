@@ -1,0 +1,167 @@
+<!-- title: Life of a task run | nav: Learn | order: 30 -->
+<h1>Life of a task run</h1>
+<p class="lede">What happens, function by function, when you type
+<code>bonsai task "Add JSON Pointer support; make test must pass"</code>. Keep [[task.py]] open alongside.</p>
+
+<h2 id="entry">1. From the shell to run_task</h2>
+<p>The <code>bonsai</code> script calls [[cli.main]]. It rejects unknown commands early, refuses to run from a folder
+in the Trash, builds the parser ([[cli.build_parser]]), installs signal handlers so that both Ctrl-C and
+<code>kill</code> raise <code>KeyboardInterrupt</code> ([[cli.install_signal_handlers]]), loads the settings
+([[config.Settings.load]]) and calls the handler, here [[cli.cmd_task]].</p>
+<p><code>cmd_task</code> joins the goal words, reads the goal from a file for <code>@goal.md</code>, refuses
+command-like single words (<code>bonsai task list</code> is a mistake, not a goal) and builds a
+[[task.TaskOptions]] for [[task.run_task]].</p>
+
+<h2 id="preflight">2. Preflight: cheap checks first</h2>
+<p>[[task.run_task]] does everything that can fail quickly before it touches the model server:</p>
+<ol class="steps">
+  <li><strong>Plan bookkeeping.</strong> A goal in a folder that already has a plan is refused (resume with
+    <code>bonsai task</code>, or <code>--restart</code>); no goal and no plan is refused too.</li>
+  <li><strong>Lock.</strong> [[plan.Plan.lock_owner]] reads the pid in <code>.bonsai/lock</code> and checks the
+    process is alive. A live owner means another runner is working here.</li>
+  <li><strong>Kilo.</strong> [[task.require_kilo_setup]] needs the <code>kilo</code> binary and bonsai's provider and
+    agent in Kilo's config.</li>
+  <li><strong>Target.</strong> [[task.resolve_target]] turns <code>--profile</code> or <code>--model</code> into a
+    [[task.Target]]: a local profile, or any other model Kilo knows (validated against <code>kilo models</code>).</li>
+  <li><strong>One local run at a time.</strong> Runs on the local server share it, so a second one asks first
+    ([[task.active_project]] reads the registry in the state folder).</li>
+  <li><strong>Sandbox.</strong> [[task.require_sandbox]] asks Kilo for its resolved configuration in this folder
+    ([[kilo.sandbox_config]]) and refuses unless <code>sandbox.enabled</code> is true and the network is denied.</li>
+  <li><strong>git settings.</strong> [[task.check_git_config]] lists repository settings that make git run
+    programs and compares them with what bonsai accepted last time in this project (see
+    <a href="security.html#git">Security</a>).</li>
+</ol>
+
+<h2 id="server">3. Server, plan, lock</h2>
+<p>[[task.ensure_target]] syncs your profiles into Kilo's config ([[task.sync_kilo_profiles]]), starts llama-swap if
+needed and loads the profile ([[task.ensure_server]]), so the first session doesn't time out on a cold start.
+Then:</p>
+<ul>
+  <li>with a goal: [[plan.Plan.create]] writes <code>state.json</code> with one task, <strong>T0</strong> ("break the
+    goal into small tasks"), plus <code>PLAN.md</code> and an empty <code>JOURNAL.jsonl</code>; <code>--restart</code>
+    first moves the old plan to <code>.bonsai/archive/</code> ([[plan.Plan.archive]]);</li>
+  <li>[[plan.Plan.ensure_gitignore]] keeps logs, lock and archive out of your git history;</li>
+  <li>[[plan.Plan.acquire_lock]] writes this process's pid with <code>O_EXCL</code>;</li>
+  <li>[[task.register_active]] records the project in the state folder, so <code>bonsai watch</code> and
+    <code>bonsai status</code> can find the run from any directory;</li>
+  <li>[[task.keep_awake]] starts <code>caffeinate</code> (macOS) tied to this pid;</li>
+  <li>[[kilo.ensure_daemon]] starts or reuses Kilo's daemon. A daemon started before the Kilo config last changed is
+    <em>stale</em> (it may still run with old, perhaps unsandboxed settings), so bonsai runs sessions standalone
+    instead.</li>
+</ul>
+<p>Everything after this point runs inside <code>try … finally</code>: however the loop ends, the lock is released,
+the registry entry removed and <code>caffeinate</code> stopped.</p>
+
+<h2 id="loop">4. The loop</h2>
+<p>[[task._loop]] repeats until the plan is done or something stops it. One iteration:</p>
+<ol class="steps">
+  <li><strong>Is the folder still there?</strong> [[task.folder_moved]] compares the folder's device and inode with
+    the ones at the start: a moved or replaced folder ends the run instead of writing somewhere unexpected.</li>
+  <li><strong>Normalise the plan.</strong> [[plan.Plan.normalize]] recomputes <code>status</code> and
+    <code>next_task_id</code> from the task list. The agent edits <code>state.json</code>, and a forgetful agent might
+    leave <code>next_task_id</code> pointing at a finished task; the runner never trusts that field.</li>
+  <li><strong>Stop conditions.</strong> Plan <code>done</code> → exit 0. <code>blocked</code>, <code>--max-iter</code>
+    sessions or <code>--max-minutes</code> → exit 2.</li>
+  <li><strong>Pick the task.</strong> [[plan.Plan.next_task]]: the <code>in_progress</code> task, else the first
+    <code>pending</code> one. [[task.preflight_notes]] warns if it looks too big for the window.</li>
+  <li><strong>Re-check the sandbox.</strong> [[kilo.safety_snapshot]] must match the snapshot taken at the start; a
+    project <code>kilo.json</code> edited by the previous session could otherwise switch it off.</li>
+  <li><strong>Start a session.</strong> The command line is built here:
+<pre><code>kilo run --auto --format json --thinking --agent bonsai-task \
+  --model bonsai/bonsai-long --variant high --dir &lt;project&gt; \
+  --title "proj #04 T3: write the token decoder" [--attach &lt;daemon url&gt;] \
+  "Continue the plan in .bonsai/. This session's task: T3 — …"</code></pre>
+    The message comes from [[task.session_message]]; it names exactly one task. Before starting, the runner takes a
+    [[plan.Plan.fingerprint]] of the plan files and <code>git status</code>, for stall detection later.</li>
+  <li><strong>Watch it.</strong> [[task.run_kilo]] streams the events (next section) until the session ends by
+    itself or a guard ends it.</li>
+  <li><strong>After the session</strong>: check the folder again; check that the session didn't plant git settings
+    that run programs ([[gitsafe.new_risky]]); normalise the plan; append a record to
+    <code>logs/iterations.jsonl</code> ([[task.record_iteration]]).</li>
+  <li><strong>Judge the outcome.</strong> Time limit reached → exit 2. Ctrl-C → exit 130 (resume with
+    <code>bonsai task</code>). A failed session (non-zero exit, or an error before any step) is counted, its Kilo
+    session deleted unless <code>--keep-failed</code>; two in a row → exit 1. Otherwise print the outcome line
+    ([[task.outcome_line]]), and after T0 warn if the plan looks too coarse ([[task.plan_quality_notes]]).</li>
+  <li><strong>Commit</strong> (with <code>--commit</code>): [[task.git_commit]] adds and commits everything, through
+    [[gitsafe.run]] so no hook or fsmonitor runs.</li>
+  <li><strong>Context full again?</strong> If the context guard ended the session and the task isn't done, count it;
+    the same task filling the context three times in a row ([[task.CONTEXT_FULL_STOP]]) stops the run so you can split
+    it.</li>
+  <li><strong>Stall detection.</strong> Same fingerprint as before the session → a warning; twice in a row → exit 1.</li>
+</ol>
+<p>When the loop ends, [[task._final]] prints the reason and totals across all runs of this plan.</p>
+
+<h2 id="run-kilo">5. Inside run_kilo: events, guards, ending a session</h2>
+<p>[[task.run_kilo]] is the piece that runs and supervises one <code>kilo run</code>:</p>
+<ul>
+  <li>Kilo starts in its <strong>own process group</strong> (<code>start_new_session=True</code>), with stdin from
+    <code>/dev/null</code>. Its stdout (JSON events) is read by a thread that writes every line to
+    <code>logs/iter-NN.jsonl</code> and puts it on a queue; stderr goes to <code>iter-NN.stderr.log</code>.</li>
+  <li>The main thread takes lines from the queue, parses them ([[events.parse]]), updates the statistics
+    ([[events.Stats.add]]: steps, tool calls, context size, tokens per second, compactions) and prints the rendered
+    lines ([[events.render]]) above a live spinner.</li>
+  <li>After each event, <code>should_end</code> is asked whether to stop. For task runs that is
+    [[task.first_of]] combining two guards:
+    <ul>
+      <li>[[task.OneTaskGuard]]: once the session's task is <code>done</code> or <code>blocked</code> in
+        <code>state.json</code>, the agent gets two more steps for its summary; a checkpoint for a different task
+        means it started the next one, and the session ends at once.</li>
+      <li>[[task.ContextGuard]]: ends the session when a step's total tokens reach the profile's context minus the
+        output reserve minus [[task.CONTEXT_MARGIN]], a little before Kilo would compact. A compaction that happens
+        anyway ends the session too.</li>
+    </ul></li>
+  <li>The <code>deadline</code> (the <code>--max-minutes</code> limit) is checked on every pass, events or not.</li>
+  <li>Ending a session: if it runs in the daemon, [[kilo.abort_session]] asks the daemon to abort it first (otherwise
+    the agent would keep working inside the daemon); then [[task._terminate]] sends SIGTERM to the process group,
+    and SIGKILL if it hasn't gone after five seconds.</li>
+  <li>A Ctrl-C during cleanup is ignored on purpose: a half-done cleanup could leave the agent running
+    unattended.</li>
+</ul>
+<p>The result is a [[task.RunResult]]. Note the distinction it draws: a session the runner ended
+(<code>ended_early</code>) is not a failure; that is the normal way sessions end.</p>
+
+<h2 id="agent-side">6. Meanwhile, inside the session</h2>
+<p>The agent follows <code>src/bonsai/data/kilo-agent.md</code>: read <code>state.json</code>, <code>PLAN.md</code>
+and the end of the journal; mark the task in progress; work in small steps, reading line ranges rather than whole
+files; run the task's <code>verify</code> command; then
+<code>bonsai checkpoint --task T3 --status done --command … --result …</code>. That command runs
+[[plan.Plan.checkpoint]] <em>inside the sandbox</em>: it appends to the journal, updates the task, and replies "STOP
+NOW". The runner sees the status change through [[task.OneTaskGuard]] and ends the session two steps later.</p>
+<p>T0 is special: its session writes the task list (typically 8–20 small tasks, each with a <code>verify</code>
+command and an <code>estimate_pct</code>) into <code>state.json</code> and <code>PLAN.md</code> and edits no source
+files.</p>
+
+<h2 id="status">Task and plan states</h2>
+<svg class="diagram" viewBox="0 0 860 170" role="img" aria-label="Task status transitions">
+  <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+  <rect class="box" x="20" y="60" width="140" height="50" rx="25"/><text x="90" y="90" text-anchor="middle">pending</text>
+  <rect class="box accent" x="260" y="60" width="160" height="50" rx="25"/><text x="340" y="90" text-anchor="middle">in_progress</text>
+  <rect class="box accent" x="540" y="14" width="140" height="50" rx="25"/><text x="610" y="44" text-anchor="middle">done</text>
+  <rect class="box warn" x="540" y="108" width="140" height="50" rx="25"/><text x="610" y="138" text-anchor="middle">blocked</text>
+  <path class="arrow" d="M160 85 L258 85"/><text x="209" y="77" text-anchor="middle" class="small">checkpoint</text>
+  <path class="arrow" d="M420 78 L538 42"/><text x="470" y="50" class="small">--status done</text>
+  <path class="arrow" d="M420 94 L538 130"/><text x="455" y="130" class="small">--status blocked</text>
+  <path class="arrow" d="M160 70 C 300 0, 420 0, 538 32"/><text x="300" y="18" class="small">done directly</text>
+  <text x="700" y="44" class="small">all done → plan done (exit 0)</text>
+  <text x="700" y="138" class="small">any blocked → plan blocked (exit 2)</text>
+</svg>
+<p>The plan's own status is derived, never trusted: [[plan.Plan.overall_status]] says <code>blocked</code> if any task
+is blocked, <code>done</code> if all are, <code>in_progress</code> if any task is done or in progress, else
+<code>pending</code>. A task the agent split (T4 → T4 and T4b) simply appears as new entries.</p>
+
+<h2 id="exit">Exit codes</h2>
+<table><thead><tr><th>code</th><th>meaning</th></tr></thead><tbody>
+<tr><td>0</td><td>plan complete</td></tr>
+<tr><td>1</td><td>something went wrong: two failed sessions, no progress twice, a task that never fits, an invalid
+<code>state.json</code>, a safety check (sandbox changed, git settings planted, a link in <code>.bonsai/</code>)</td></tr>
+<tr><td>2</td><td>stopped on purpose: plan blocked, <code>--max-iter</code>, <code>--max-minutes</code></td></tr>
+<tr><td>130</td><td>interrupted (Ctrl-C or SIGTERM)</td></tr>
+</tbody></table>
+<p><a href="evals.html">Eval runs</a> map these to <code>complete</code>, <code>failed</code>, <code>stopped</code>/<code>timeout</code>
+and <code>interrupted</code>.</p>
+
+<h2 id="watch">Watching from elsewhere</h2>
+<p><code>bonsai watch</code> ([[task.watch]]) finds the project through the registry ([[task.resolve_task_dir]]),
+replays the last lines of the newest <code>iter-NN.jsonl</code>, then tails it, switching to the next file when a new
+session starts. It reads the same events through the same renderer, so it looks like the runner's own output.
+<code>--tui</code> ([[task.watch_tui]]) instead attaches Kilo's TUI to the shared daemon.</p>
