@@ -29,7 +29,12 @@ class IsolatedTest(unittest.TestCase):
     """Each test gets its own HOME with XDG dirs inside it."""
 
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="bonsai-test-"))
+        # On macOS the default temp folder is under /private/var/folders, which the check
+        # sandbox may write to (compilers need it). A test home there would make the
+        # "can't write outside" probes meaningless, so use /private/tmp, like a real home
+        # outside that folder. Resolved, because /tmp and /var are symlinks on macOS.
+        base = "/private/tmp" if sys.platform == "darwin" else None
+        self.tmp = Path(tempfile.mkdtemp(prefix="bonsai-test-", dir=base)).resolve()
         self.home = self.tmp / "home"
         self.home.mkdir()
         self._env = {k: os.environ.get(k) for k in ENV_KEYS}

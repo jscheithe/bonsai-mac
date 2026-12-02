@@ -224,8 +224,9 @@ class EvalTests(_EvalBase):
             evals.load_task(self.root, "nope")
 
     def test_find_root(self):
-        self.assertEqual(evals.find_root(self.tmp), self.root)
-        self.assertEqual(evals.find_root(self.root / "tasks" / "hello"), self.root)
+        # find_root resolves symlinks (/var -> /private/var on macOS)
+        self.assertEqual(evals.find_root(self.tmp), self.root.resolve())
+        self.assertEqual(evals.find_root(self.root / "tasks" / "hello"), self.root.resolve())
         with self.assertRaises(evals.EvalError):
             evals.find_root(Path("/"))
 

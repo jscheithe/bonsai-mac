@@ -50,6 +50,11 @@ class RealSandboxTests(IsolatedTest):
     def test_fence_holds(self):
         self.assertEqual(self.sb.verify(), [])
 
+    def test_home_is_outside_what_the_sandbox_may_write(self):
+        """The probes above only mean something if the test home isn't in an allowed folder."""
+        if self.sb.kind == "seatbelt":
+            self.assertFalse(str(self.home).startswith("/private/var/folders"), self.home)
+
     def test_secret_in_home_is_invisible(self):
         (self.home / ".ssh").mkdir()
         (self.home / ".ssh" / "id_x").write_text("secret\n")
