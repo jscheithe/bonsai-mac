@@ -503,7 +503,7 @@ class TaskLoopTests(IsolatedTest):
             rc, out = self.run_task("Build it")
         self.assertEqual(rc, 0, out)
         self.assertIn("⏱", out)                                       # periodic line, also without a TTY
-        self.assertIn("wired 12.6 GB, available 0.8 GB", out)
+        self.assertIn("12.6 GB wired, 0.8 GB available", out)
         self.assertIn("pressure warn", out)
         self.assertIn("avg 6.5 t/s", out)                              # after the session
         self.assertIn("wired peak 12.6 GB", out)

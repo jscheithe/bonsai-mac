@@ -12,9 +12,13 @@ from pathlib import Path
 os.environ.setdefault("FORCE_COLOR", "1")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from bonsai import events, ui  # noqa: E402
+from bonsai import events, server, ui  # noqa: E402
 from bonsai.plan import Task  # noqa: E402
-from bonsai.task import outcome_line, session_summary, task_header  # noqa: E402
+from bonsai.task import (outcome_line, session_stats_line, session_summary, status_line,  # noqa: E402
+                         task_header)
+
+GB = 2**30
+WINDOW = 98_304   # the `long` profile; memory and speed below are its measured values
 
 ROOT = "/project"
 
@@ -50,14 +54,27 @@ SESSION = [
 ]
 
 
+def stats(steps, tools, context, peak, speeds, tokens_in=0, tokens_out=0, startup=0.0) -> events.Stats:
+    st = events.Stats(steps=steps, tools=tools, context=context, peak_context=peak, tok_per_s=speeds[-1],
+                      input_tokens=tokens_in, output_tokens=tokens_out, first_step_s=startup)
+    st.speed_sum, st.speed_n = sum(speeds), len(speeds)
+    return st
+
+
 def main() -> None:
     task = Task("T2", "write the token decoder helper (~0, ~1, invalid escapes)", "in_progress", "small", 8, [], {})
     print(task_header(task, 3))
-    for ev in SESSION:
+    for i, ev in enumerate(SESSION):
+        if i == 3:   # the periodic status line (every 10 minutes by default)
+            mem = server.Memory(wired=int(11.6 * GB), free=int(2.4 * GB), swap_used=0, pressure="normal")
+            print(status_line(600, stats(4, 2, 29_800, 29_800, [6.1, 6.0, 5.9, 5.8]), WINDOW, mem))
         for line in events.render(ev, ROOT):
             print(line)
-    summary = session_summary(372, 5, 31_200, 98_304, 5.9, 0, False)
+    end = stats(6, 5, 31_200, 31_200, [6.1, 6.0, 5.9, 5.8, 5.9, 5.9], 172_400, 2_900, 238)
+    end.add_memory(int(11.7 * GB), int(2.2 * GB), 0, "normal", 0)
+    summary = session_summary(742, end.tools, end.peak_context, WINDOW, end.tok_per_s, 0, False)
     print(outcome_line("T2", "done", summary, "T3", 3, 11))
+    print(session_stats_line(end))
     print()
     print(task_header(Task("T3", "write the array index parser (digits, no leading zeros, \"-\")", "pending",
                            "small", 7, [], {}), 4))

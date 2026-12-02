@@ -619,16 +619,18 @@ def memory_bits(stats: events.Stats) -> list[str]:
 
 def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_swap: int = 0) -> str:
     """The periodic line during a session: time, progress, context, speed and memory now."""
-    bits = [f"step {stats.steps}", f"{stats.tools} tool" + ("" if stats.tools == 1 else "s")]
+    bits = [f"step {stats.steps}"]
     if stats.context:
         ctx = f"ctx {ui.tokens(stats.context)}"
         if window:
             ctx += f"/{ui.ctx(window)} ({stats.context * 100 // window}%)"
-        bits.append(ctx + f", peak {ui.tokens(stats.peak_context)}")
+        if stats.peak_context > stats.context + 1024:
+            ctx += f", peak {ui.tokens(stats.peak_context)}"
+        bits.append(ctx)
     if stats.tok_per_s:
         bits.append(f"{stats.tok_per_s:.1f} t/s (avg {stats.avg_tok_per_s:.1f})")
     if mem is not None:
-        bits.append(f"wired {_gb(mem.wired)}, available {_gb(mem.free)}")
+        bits.append(f"{_gb(mem.wired)} wired, {_gb(mem.free)} available")
         if mem.swap_used - baseline_swap > 64 * 2**20:
             bits.append(ui.warn_text(f"swap +{_gb(mem.swap_used - baseline_swap)}"))
         if mem.pressure and mem.pressure != "normal":
