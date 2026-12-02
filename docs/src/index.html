@@ -1,10 +1,15 @@
 <!-- title: Start here | nav: Start | order: 0 -->
-<h1>bonsai, from the inside</h1>
-<p class="lede">How bonsai runs a 27B coding agent on a 16 GB Mac, and how the code that does it fits together.
+<h1>bonsai-mac, from the inside</h1>
+<p class="lede">How bonsai-mac runs a 27B coding agent on a 16 GB Mac, and how the code that does it fits together.
 These pages are for reading the codebase: what each part is for, how a request travels through it, and why it is
 built the way it is.</p>
 
-<p>bonsai is a small Python package (standard library only, about 6,000 lines in <code>src/bonsai/</code>) that glues
+<div class="note"><p><strong>Names.</strong> <em>bonsai-mac</em> is this project, and <code>bonsai</code> is the
+command it installs. <em>Ternary Bonsai 2.5 27B</em> is the model, made by
+<a href="https://huggingface.co/prism-ml">Prism ML</a>; bonsai-mac is an independent project that downloads and runs
+it, and is not involved in developing it.</p></div>
+
+<p>bonsai-mac is a small Python package (standard library only, about 6,000 lines in <code>src/bonsai/</code>) that glues
 three outside programs together:</p>
 <ul>
   <li><strong>llama-server</strong> from llama.cpp runs the model, Ternary Bonsai 2.5 27B, on the Mac's GPU;</li>
@@ -12,7 +17,7 @@ three outside programs together:</p>
     cache format) a request asks for;</li>
   <li><strong>Kilo</strong>, a coding agent CLI, talks to the model, reads and edits files and runs commands.</li>
 </ul>
-<p>bonsai's own job is everything around them: choosing settings that fit in memory, installing and wiring the
+<p>bonsai-mac's own job is everything around them: choosing settings that fit in memory, installing and wiring the
 pieces, and, its main feature, <code>bonsai task</code>, which splits a big job into many small Kilo sessions so a
 model with a small context window can still finish it.</p>
 

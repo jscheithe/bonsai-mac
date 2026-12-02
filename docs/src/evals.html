@@ -12,7 +12,10 @@ runs, hidden checks, reports and suites. Code: [[evals.py]] and [[suites.py]]. T
   suites/&lt;name&gt;.txt          queues of runs
   runs/&lt;run-id&gt;/             one run: run.json, report.md, changes.patch, logs/, plan/, checks/
   runs/&lt;run-id&gt;/repo/        the working copy (git-ignored)</code></pre>
-<p>[[evals.find_root]] finds <code>evals/</code> from the current folder upwards (or <code>--evals DIR</code>).</p>
+<p>[[evals.find_root]] finds <code>evals/</code> from the current folder upwards (or <code>--evals DIR</code>). The
+collection lives in the repository, not in the installed tool: without one, [[evals.no_collection]] explains where to
+get it. <code>bonsai eval</code> on its own runs [[evals.overview]]: what the collection holds (tasks, suites with
+their progress, the newest run) and the first commands to try, starting with a <code>--dry-run</code>.</p>
 
 <h3 id="task-json">task.json</h3>
 <p>The real <code>evals/tasks/parson-json-pointer/task.json</code>, with the optional keys added as comments:</p>
@@ -43,7 +46,7 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
   <li><strong>Clone.</strong> [[evals.clone_task]] clones the repository, checks out the pinned commit on a branch
     <code>eval</code>, removes the remote (nothing can be pushed), sets a local git identity and excludes build noise
     (<code>*.dSYM/</code>, <code>.DS_Store</code>).</li>
-  <li><strong>Record.</strong> <code>prompt.md</code> and <code>run.json</code> (settings, versions of bonsai and Kilo,
+  <li><strong>Record.</strong> <code>prompt.md</code> and <code>run.json</code> (settings, versions of bonsai-mac and Kilo,
     the machine) are written before anything runs.</li>
   <li><strong>Work.</strong> Multi mode calls [[task.run_task]] on the working copy with <code>--commit</code>, so the
     working copy gets one commit per session. Single mode runs one <code>kilo run</code> with the task's agent until
@@ -94,8 +97,29 @@ transcript ([[evals.condensed_transcript]]). Paste it into any model, or pass <c
 Kilo's read-only <code>ask</code> agent; the answer becomes <code>analysis.md</code>.</p>
 
 <h2 id="suites">Suites</h2>
-<p>A suite file has one <code>bonsai eval run</code> argument line per run. [[suites.load]] parses each line with a
-small argument parser; an unknown task or profile marks the line invalid instead of failing the suite. Each line gets
-a canonical key ([[suites.Entry.key]]), and runs remember the suite and key in <code>run.json</code>. That is how a
-suite resumes: [[suites.run]] runs only lines without a finished run (<code>complete</code>, <code>timeout</code> or
-<code>stopped</code>; [[suites.DONE]]), and a line listed twice needs two finished runs.</p>
+<p>A suite file has one <code>bonsai eval run</code> argument line per run. [[suites.parse]] reads it into a
+[[suites.Suite]]:</p>
+<ul>
+  <li><strong>Description.</strong> The comment block at the top ([[suites._about]]) is shown with
+    <code>--list</code> and before the suite starts; it is where a suite says what it compares and how long it
+    takes.</li>
+  <li><strong>Profiles.</strong> A line <code>profile fast36 {"context": 36864, "kv": "f16", "wired_gb": 12.5}</code>
+    defines a profile for this suite's runs, with the same keys as in <code>config.json</code>
+    ([[config.profile_override]] with <code>strict</code>, so a typo is an error rather than a silently different
+    experiment). Built-in names can't be redefined. The suite's runs get a copy of the settings with these profiles
+    added; your config is never changed.</li>
+  <li><strong>Validation up front.</strong> Each run line is parsed with a small argument parser; an unknown task or
+    profile, or a model Kilo doesn't list ([[suites._kilo_models]], one <code>kilo models</code> call), marks the line
+    invalid instead of failing hours later.</li>
+  <li><strong>Matching runs.</strong> Each line gets a canonical key ([[suites.Entry.key]]), and runs remember the suite
+    and key in <code>run.json</code>. That is how a suite resumes: only lines without a finished run
+    (<code>complete</code>, <code>timeout</code> or <code>stopped</code>; [[suites.DONE]]) run again, and a line listed
+    twice needs two finished runs.</li>
+</ul>
+<p>[[suites.run]] then checks Kilo's setup and sandbox once, prints [[suites.plan_summary]] (runs left, time limits,
+local vs cloud) and asks once (<code>-y</code> skips it). It keeps the Mac awake, runs the lines one by one, and
+stops after two runs in a row that fail within [[suites.QUICK_FAIL_SECONDS]] seconds, because that pattern
+points at the setup rather than at a task.</p>
+<p>A suite profile the running model server doesn't know yet is handled in [[task.ensure_server]]:
+[[task._serve_new_profile]] restarts llama-swap with the new profile table, unless another task run is using the
+server, it is pinned with <code>--only</code>, or it wasn't started by <code>bonsai start</code>.</p>

@@ -3,6 +3,11 @@
     evals/suites/<name>.txt     one run per line, written like the arguments of
                                 `bonsai eval run`, e.g.  parson-json-pointer -p fast
 
+A line `profile <name> {json}` defines a profile for this suite's runs, with the
+same keys as "profiles" in config.json, so a suite that compares a custom window
+needs no setup. The comment lines at the top describe the suite; they are shown
+before it starts.
+
 A suite run skips entries that already have a finished run from this suite, so
 it can be stopped (Ctrl-C) and started again; it continues with the next entry.
 Listing a line twice asks for two runs of it.
@@ -10,16 +15,21 @@ Listing a line twice asks for two runs of it.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import shlex
+import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import evals, ui
+from . import config as cfg
+from . import evals, kilo, ui
 from .config import Settings
-from .task import keep_awake
+from .task import keep_awake, require_kilo_setup, require_sandbox
 
 DONE = ("complete", "timeout", "stopped")
+QUICK_FAIL_SECONDS = 120   # a run failing this fast points at the setup, not the task
 
 
 class _LineParser(argparse.ArgumentParser):
@@ -80,16 +90,60 @@ def names(root: Path) -> list[str]:
     return sorted(p.stem for p in d.glob("*.txt")) if d.is_dir() else []
 
 
-def load(root: Path, name: str, settings: Settings) -> list[Entry]:
+@dataclass
+class Suite:
+    name: str
+    entries: list
+    settings: Settings            # the caller's settings plus this suite's profiles
+    about: list                   # the comment lines at the top
+    profiles: dict = field(default_factory=dict)   # defined in the suite file
+    problems: list = field(default_factory=list)   # bad `profile` lines
+
+    @property
+    def todo(self) -> list:
+        return [e for e in self.entries if not e.runs and not e.problem]
+
+
+_KILO_MODELS: set | None = None
+
+
+def _kilo_models() -> set | None:
+    """Models Kilo knows (read once per process); None if Kilo can't be asked."""
+    global _KILO_MODELS
+    if _KILO_MODELS is None:
+        k = cfg.find_kilo()
+        _KILO_MODELS = kilo.list_models(k) if k else set()
+    return _KILO_MODELS or None
+
+
+def parse(root: Path, name: str, settings: Settings, check_models: bool = True) -> Suite:
     path = suites_dir(root) / f"{name}.txt"
     if not path.exists():
         have = ", ".join(names(root)) or "none"
         raise evals.EvalError(f"no suite `{name}` in {ui.home_path(suites_dir(root))} (have: {have})")
-    entries: list[Entry] = []
+    lines = path.read_text().splitlines()
+    suite = Suite(name, [], copy.copy(settings), _about(lines))
+    suite.settings.profiles = dict(settings.profiles)
     parser = _parser()
-    for n, raw in enumerate(path.read_text().splitlines(), 1):
+    # Profiles first, so a line may use a profile defined further down.
+    for n, raw in enumerate(lines, 1):
         text = raw.split("#", 1)[0].strip()
-        if not text:
+        if not text.startswith("profile "):
+            continue
+        pname, _, body = text[len("profile "):].strip().partition(" ")
+        try:
+            if pname in cfg.PROFILES:
+                raise ValueError(f"`{pname}` is a built-in profile; give the suite's variant its own name")
+            prof = cfg.profile_override({}, pname, json.loads(body or "null"), use=f"defined in suite {name}",
+                                        strict=True)
+        except ValueError as exc:
+            suite.problems.append(f"line {n}: {exc}")
+            continue
+        suite.profiles[pname] = prof
+        suite.settings.profiles[pname] = prof
+    for n, raw in enumerate(lines, 1):
+        text = raw.split("#", 1)[0].strip()
+        if not text or text.startswith("profile "):
             continue
         e = Entry(line=n, text=text)
         try:
@@ -99,14 +153,37 @@ def load(root: Path, name: str, settings: Settings) -> list[Entry]:
             if e.profile and e.model:
                 e.problem = "use either -p or -m"
             evals.load_task(root, e.task)
-            if e.profile and e.profile not in settings.profiles:
-                e.problem = (f"unknown profile `{e.profile}` (add it under \"profiles\" in "
-                             f"{ui.home_path(Settings.path())})")
+            if e.profile and e.profile not in suite.settings.profiles:
+                e.problem = (f"unknown profile `{e.profile}`: define it in the suite with "
+                             f"`profile {e.profile} {{...}}`, or under \"profiles\" in "
+                             f"{ui.home_path(Settings.path())}")
+            elif e.model and check_models and not settings.profile_for_model(e.model):
+                known = _kilo_models()
+                if known is None:
+                    e.problem = "needs Kilo's model list (is Kilo installed? `bonsai setup`)"
+                elif e.model not in known:
+                    e.problem = f"Kilo has no model `{e.model}` (sign in or add the provider; see `kilo models`)"
         except (evals.EvalError, ValueError) as exc:
             e.problem = str(exc)
-        entries.append(e)
-    _match_runs(root, name, entries)
-    return entries
+        suite.entries.append(e)
+    _match_runs(root, name, suite.entries)
+    return suite
+
+
+def load(root: Path, name: str, settings: Settings) -> list[Entry]:
+    return parse(root, name, settings).entries
+
+
+def _about(lines: list[str]) -> list[str]:
+    """The comment block at the top of a suite file, without the '#'."""
+    about = []
+    for line in lines:
+        if not line.startswith("#"):
+            break
+        about.append(line[1:][1:] if line[1:2] == " " else line[1:])
+    while about and not about[-1].strip():
+        about.pop()
+    return about
 
 
 def _match_runs(root: Path, name: str, entries: list[Entry]) -> None:
@@ -142,9 +219,14 @@ def _checks(info: dict) -> str:
     return ui.leaf(text) if passed == len(checks) else ui.error_text(text)
 
 
-def show(name: str, entries: list[Entry]) -> None:
+def show(suite: Suite, about: bool = False) -> None:
+    entries = suite.entries
     done = sum(1 for e in entries if e.runs)
-    ui.heading(f"suite {name}  {ui.muted(f'{done}/{len(entries)} done')}")
+    ui.heading(f"suite {suite.name}  {ui.muted(f'{done}/{len(entries)} done')}")
+    if about and suite.about:
+        for line in suite.about:
+            ui.say("    " + ui.muted(line))
+        ui.say("")
     rows = []
     for i, e in enumerate(entries, 1):
         if e.problem:
@@ -158,11 +240,15 @@ def show(name: str, entries: list[Entry]) -> None:
             tried = len(e.attempts)
             state = ui.muted("pending")
             detail = ui.muted(f"{tried} unfinished attempt" + ("s" if tried != 1 else "")) if tried else ""
+            if e.profile in suite.profiles:
+                detail = (detail + "  " if detail else "") + ui.muted(f"{e.profile}: defined in this suite")
         if e.problem and not e.task:
             rows.append([str(i), e.text, "", "", state, detail])
         else:
             rows.append([str(i), e.task, e.mode, e.who, state, detail])
     ui.table(["#", "task", "mode", "model", "state", ""], rows, align="rlllll", indent=4)
+    for problem in suite.problems:
+        ui.warn(problem)
     ui.say("")
 
 
@@ -175,30 +261,54 @@ def list_all(root: Path, settings: Settings) -> int:
     rows = []
     for name in found:
         try:
-            entries = load(root, name, settings)
+            suite = parse(root, name, settings)
         except evals.EvalError as exc:
-            rows.append([name, ui.error_text(str(exc)), ""])
+            rows.append([name, ui.error_text(str(exc)), "", ""])
             continue
-        done = sum(1 for e in entries if e.runs)
-        first = _first_comment(suites_dir(root) / f"{name}.txt")
-        rows.append([name, f"{done}/{len(entries)} done", ui.muted(first)])
-    ui.table(["suite", "progress", ""], rows, align="lll", indent=4)
-    ui.hint("details: bonsai eval suite <name> --list     start or continue: bonsai eval suite <name>")
+        done = sum(1 for e in suite.entries if e.runs)
+        bad = sum(1 for e in suite.entries if e.problem) + len(suite.problems)
+        rows.append([name, f"{done}/{len(suite.entries)} done",
+                     ui.error_text(f"{bad} invalid") if bad else "",
+                     ui.muted(ui.shorten(suite.about[0], 60) if suite.about else "")])
+    ui.table(["suite", "progress", "", ""], rows, align="llll", indent=4)
+    ui.hint("what a suite does and its runs:  bonsai eval suite <name> --list")
+    ui.hint("start, or continue where it stopped:  bonsai eval suite <name>")
     ui.say("")
     return 0
 
 
-def _first_comment(path: Path) -> str:
-    for line in path.read_text().splitlines():
-        if line.startswith("#"):
-            return ui.shorten(line.lstrip("# ").strip(), 60)
-    return ""
+def _limit_minutes(root: Path, e: Entry) -> float:
+    try:
+        spec = evals.load_task(root, e.task)[1]
+    except evals.EvalError:
+        spec = {}
+    return float(e.max_minutes or spec.get("max_minutes") or cfg.EVAL_MAX_MINUTES)
 
 
-def run(root: Path, name: str, settings: Settings, list_only: bool = False) -> int:
-    entries = load(root, name, settings)
-    show(name, entries)
-    todo = [e for e in entries if not e.runs and not e.problem]
+def plan_summary(root: Path, suite: Suite) -> list[str]:
+    """What starting the suite will do, in a few lines (shown before it starts)."""
+    todo = suite.todo
+    local = [e for e in todo if not e.model or suite.settings.profile_for_model(e.model)]
+    cloud = [e for e in todo if e not in local]
+    limits = sorted({_limit_minutes(root, e) for e in todo})
+    lines = [f"{len(todo)} run{'s' if len(todo) != 1 else ''} to go, one after another"
+             + (f" ({len(local)} on this Mac, {len(cloud)} on cloud models)" if local and cloud else "")]
+    if limits:
+        each = " or ".join(f"{m / 60:.3g} h" if m >= 60 else f"{m:g} min" for m in limits)
+        lines.append(f"each run stops when its task is done, or at its time limit ({each})")
+    if local:
+        lines.append("local runs use the model server; close big apps (profiles wire 10-13 GB)")
+    if cloud:
+        lines.append("cloud runs send prompts, code and command output to the provider, and cost money")
+    lines.append("Ctrl-C stops; the same command continues with the next unfinished run")
+    return lines
+
+
+def run(root: Path, name: str, settings: Settings, list_only: bool = False, assume_yes: bool = False) -> int:
+    suite = parse(root, name, settings)
+    entries = suite.entries
+    show(suite, about=True)
+    todo = suite.todo
     if list_only:
         if todo:
             ui.hint(f"start or continue: bonsai eval suite {name}")
@@ -206,16 +316,25 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False) -> i
     if not todo:
         ui.ok("nothing left to run" + (" (fix the invalid lines first)" if any(e.problem for e in entries) else ""))
         return 0
-    ui.hint(f"{len(todo)} run{'s' if len(todo) != 1 else ''} to go, one after another; "
-            "Ctrl-C stops, and the same command continues with the next one")
+    # Problems every run would hit: report them once instead of failing each run.
+    k = require_kilo_setup()
+    if not require_sandbox(k, root, evals.ALLOW_UNSANDBOXED):
+        return 1
+    for line in plan_summary(root, suite):
+        ui.info(line)
+    if any(e.problem for e in entries):
+        ui.warn("invalid lines are skipped (see above)")
+    if sys.stdin.isatty() and not ui.confirm(f"Start suite {name}?", default=True, assume_yes=assume_yes):
+        return 0
     caffeinate = keep_awake()
-    failed = 0
+    failed = quick_fails = 0
     try:
         for i, e in enumerate(todo, 1):
+            started = time.monotonic()
             ui.say("")
             ui.say(ui.rule(f"{ui.style(f'suite {name}', 'leaf', 'bold')}  {i}/{len(todo)}  {e.key}"))
             try:
-                rc = evals.run(root, e.task, settings, mode=e.mode, profile_name=e.profile, variant=e.variant,
+                rc = evals.run(root, e.task, suite.settings, mode=e.mode, profile_name=e.profile, variant=e.variant,
                                model=e.model, max_minutes=e.max_minutes, suite=name, suite_entry=e.key)
             except evals.EvalError as exc:
                 ui.fail(str(exc))
@@ -227,6 +346,14 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False) -> i
                 return 130
             if rc != 0:
                 failed += 1
+                quick_fails = quick_fails + 1 if time.monotonic() - started < QUICK_FAIL_SECONDS else 0
+                if quick_fails >= 2:
+                    ui.fail(f"two runs in a row failed within {QUICK_FAIL_SECONDS // 60} minutes; "
+                            f"suite {name} stopped")
+                    ui.hint("fix the problem above, then run the same command to continue")
+                    return 1
+            else:
+                quick_fails = 0
     except KeyboardInterrupt:
         ui.warn(f"suite {name} stopped; run `bonsai eval suite {name}` to continue")
         return 130
@@ -234,5 +361,5 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False) -> i
         if caffeinate:
             caffeinate.terminate()
     ui.say("")
-    show(name, load(root, name, settings))
+    show(parse(root, name, settings))
     return 1 if failed else 0

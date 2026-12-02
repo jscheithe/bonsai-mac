@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Background concepts · bonsai docs</title>
+<title>Background concepts · bonsai-mac docs</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="layout">
 <nav class="side">
-<a class="brand" href="index.html"><span>bonsai</span> docs</a>
-<div class="version">bonsai 2.0.0</div>
+<a class="brand" href="index.html"><span>bonsai-mac</span> docs</a>
+<div class="version">version 0.2.0 · command <code>bonsai</code></div>
 <h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html" class=current>Background concepts</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="tour-task.html">Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html">The model server</a></li><li><a href="tour-kilo.html">Kilo integration</a></li><li><a href="evals.html">Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html">How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html">Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html">gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
 </nav>
 <main>
@@ -21,11 +21,11 @@ skim the headings and move on to <a href="architecture.html">Architecture</a>.</
 <h2 id="tokens">Tokens and the context window</h2>
 <p>A language model reads and writes <strong>tokens</strong>, pieces of words (roughly 3–4 characters of code
 each). Everything the model can "see" at once (the system prompt, the conversation, every file it has read and
-every command output) has to fit in its <strong>context window</strong>, measured in tokens. bonsai's profiles
+every command output) has to fit in its <strong>context window</strong>, measured in tokens. bonsai-mac's profiles
 use windows of 48K, 96K and 128K tokens (K = 1,024).</p>
 <p>A coding agent fills the window quickly: Kilo's own instructions and tool definitions take about 15,000 tokens
 (<a class="ref" href="api-config.html#KILO_PROMPT_TOKENS"><code>config.KILO_PROMPT_TOKENS</code></a>) before you have said anything, and reading one 4,000-line C file can take
-40,000 more. When the window is full, something has to give. That one fact drives most of bonsai's design.</p>
+40,000 more. When the window is full, something has to give. That one fact drives most of bonsai-mac's design.</p>
 
 <h2 id="prefill-decode">Prefill and decode</h2>
 <p>Generating an answer has two phases with very different speeds on this hardware:</p>
@@ -35,7 +35,7 @@ use windows of 48K, 96K and 128K tokens (K = 1,024).</p>
 </tbody></table>
 <p>So a fresh session, which must prefill Kilo's 15K-token prompt, waits about four minutes for its first token.
 Later turns reuse the server's <em>prompt cache</em> (the already-processed prefix) and answer in seconds. This is
-why bonsai measures "session start-up" separately (<code>first_step_s</code> in <a class="ref" href="api-events.html#Stats"><code>events.Stats</code></a>) and why its
+why bonsai-mac measures "session start-up" separately (<code>first_step_s</code> in <a class="ref" href="api-events.html#Stats"><code>events.Stats</code></a>) and why its
 provider timeout in Kilo is 90 minutes (<a class="ref" href="api-kilo.html#provider_block"><code>kilo.provider_block()</code></a>).</p>
 
 <h2 id="kv">The KV cache, and why context costs memory</h2>
@@ -60,7 +60,7 @@ the kernel's memory pressure (<a class="ref" href="api-server.html#memory"><code
 <h2 id="quant">GGUF and a 2-bit model</h2>
 <p>The model file is a <strong>GGUF</strong>, llama.cpp's format. "Ternary" means the weights are stored with about
 two bits each instead of sixteen, which is how a 27-billion-parameter model fits in 7.1 GiB. It needs a recent
-llama.cpp build (<a class="ref" href="api-install.html#MIN_LLAMA_BUILD"><code>install.MIN_LLAMA_BUILD</code></a>). bonsai pins the exact file by commit and SHA-256
+llama.cpp build (<a class="ref" href="api-install.html#MIN_LLAMA_BUILD"><code>install.MIN_LLAMA_BUILD</code></a>). bonsai-mac pins the exact file by commit and SHA-256
 (<a class="ref" href="api-config.html#MODEL_REVISION"><code>config.MODEL_REVISION</code></a>, <a class="ref" href="api-config.html#MODEL_SHA256"><code>config.MODEL_SHA256</code></a>) because the profiles, measurements and chat template were all
 made with that file.</p>
 
@@ -69,7 +69,7 @@ made with that file.</p>
 OpenAI-compatible HTTP API (<code>/v1/chat/completions</code>). Changing the context size means restarting it.
 <strong>llama-swap</strong> sits in front: it listens on <code>127.0.0.1:1235</code>, looks at the <code>model</code>
 field of each request (<code>bonsai-lite</code>, <code>bonsai-long</code>, …), starts the matching llama-server
-command if it isn't the one running, and unloads it after a period of idle time. bonsai writes llama-swap's config
+command if it isn't the one running, and unloads it after a period of idle time. bonsai-mac writes llama-swap's config
 from the profile table on every start (<a class="ref" href="api-server.html#swap_config"><code>server.swap_config()</code></a>).</p>
 
 <h2 id="agent">Coding agents and Kilo</h2>
@@ -77,16 +77,16 @@ from the profile table on every start (<a class="ref" href="api-server.html#swap
 (read a file, search, edit, run a shell command); the agent runs the tool and feeds the result back; repeat. One
 round trip is a <strong>step</strong>; a conversation is a <strong>session</strong>. Kilo is such an agent, with a
 terminal UI (<code>kilo</code>) and a scriptable mode (<code>kilo run</code>) that prints one JSON event per line.
-bonsai reads those events (<a class="ref" href="api-events.html"><code>events.py</code></a>).</p>
+bonsai-mac reads those events (<a class="ref" href="api-events.html"><code>events.py</code></a>).</p>
 <p>Words you will meet in the code:</p>
 <ul>
-  <li><strong>provider / model</strong>: where Kilo sends requests. bonsai registers a provider <code>bonsai</code>
+  <li><strong>provider / model</strong>: where Kilo sends requests. bonsai-mac registers a provider <code>bonsai</code>
     with one model per profile, so Kilo names them <code>bonsai/bonsai-long</code> and so on.</li>
-  <li><strong>agent</strong>: a named set of instructions and permissions, written as a markdown file. bonsai installs
+  <li><strong>agent</strong>: a named set of instructions and permissions, written as a markdown file. bonsai-mac installs
     <code>bonsai-task</code> (<code>src/bonsai/data/kilo-agent.md</code>).</li>
   <li><strong><code>--auto</code></strong>: approve every tool call without asking. Convenient, and the reason the
     sandbox matters.</li>
-  <li><strong>sandbox</strong>: Kilo's own OS-level fence for tools: writes only inside the project, no network. bonsai
+  <li><strong>sandbox</strong>: Kilo's own OS-level fence for tools: writes only inside the project, no network. bonsai-mac
     refuses to auto-approve without it (<a class="ref" href="api-task.html#require_sandbox"><code>task.require_sandbox()</code></a>).</li>
   <li><strong>variant</strong>: reasoning effort (<code>low</code>/<code>medium</code>/<code>high</code>). The bundled
     chat template maps Kilo's <code>high</code> to the model's <code>xhigh</code>.</li>
@@ -104,7 +104,7 @@ to answer (<a class="ref" href="api-config.html#REASONING_BUDGET_MESSAGE"><code>
 
 <h2 id="why-task">Why <code>bonsai task</code> exists</h2>
 <p>Put the pieces together: a big job needs more context than any profile has; compaction is slow and loses
-detail; every fresh session costs minutes of prefill. bonsai's answer:</p>
+detail; every fresh session costs minutes of prefill. bonsai-mac's answer:</p>
 <ol>
   <li>Write the plan down in files (<code>.bonsai/</code>), so no session has to remember anything.</li>
   <li>Split the job into many small tasks, each sized to a fraction of the window.</li>
@@ -114,7 +114,7 @@ detail; every fresh session costs minutes of prefill. bonsai's answer:</p>
 <p>The rest of these pages show how the code does that. Next: <a href="architecture.html">Architecture</a>.</p>
 
 <div class="pager"><a href="index.html">← Start here</a><a href="architecture.html">Architecture →</a></div>
-<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai-mac 0.2.0 source. Learning pages live in
 <code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
 changing either.</footer>
 </main>

@@ -552,3 +552,43 @@ class CleanTests(IsolatedTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServeNewProfileTests(IsolatedTest):
+    """A profile added after llama-swap started (config.json or a suite) needs a restart."""
+
+    def setUp(self):
+        super().setUp()
+        from bonsai import task, server
+        from bonsai.config import Settings
+        self.task, self.server = task, server
+        self.settings = Settings.load()
+        self.profile = self.settings.profiles["lite"]
+
+    def run_ensure(self, served, mode, other=None):
+        with mock.patch.object(self.server, "is_up", return_value=True), \
+                mock.patch.object(self.server, "served_models", return_value=served), \
+                mock.patch.object(self.server, "current_mode", return_value=mode), \
+                mock.patch.object(self.task, "active_project", return_value=other), \
+                mock.patch.object(self.server, "stop") as stop, \
+                mock.patch.object(self.server, "start_detached") as start:
+            try:
+                rc, out = 0, self.capture(self.task.ensure_server, self.settings, self.profile, load=False)[1]
+            except SystemExit as exc:
+                rc, out = exc.code, ""
+        return rc, out, stop.called and start.called
+
+    def test_restarts_when_nothing_depends_on_it(self):
+        rc, out, restarted = self.run_ensure(["bonsai-long"], "all")
+        self.assertEqual(rc, 0)
+        self.assertTrue(restarted)
+
+    def test_already_served_needs_nothing(self):
+        rc, _, restarted = self.run_ensure(["bonsai-lite", "bonsai-long"], "all")
+        self.assertFalse(restarted)
+
+    def test_pinned_other_run_or_foreign_server_is_left_alone(self):
+        for mode, other in (("long", None), ("all", self.tmp), (None, None)):
+            rc, _, restarted = self.run_ensure(["bonsai-long"], mode, other)
+            self.assertEqual(rc, 1, (mode, other))
+            self.assertFalse(restarted)

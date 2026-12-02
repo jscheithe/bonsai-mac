@@ -156,6 +156,36 @@ REASONING_BUDGET_MESSAGE = "Enough planning. Produce the final answer now."
 # --------------------------------------------------------------------------
 # Settings
 
+PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def profile_override(profiles: dict, name: str, over, use: str = "custom profile",
+                     strict: bool = False) -> "Profile":
+    """`profiles[name]` changed by the keys in `over`, or a new profile based on `lite`.
+
+    The same rules apply in config.json and in suite files. Raises ValueError for a bad
+    name or a non-object. Unknown keys and values of the wrong type are skipped, or
+    raise ValueError with `strict` (suite files, where a typo would skew a measurement)."""
+    if not isinstance(over, dict) or not PROFILE_NAME.fullmatch(name or ""):
+        raise ValueError(f"profile `{name}`: needs a lower-case name and a JSON object")
+    base = profiles.get(name) or replace(PROFILES["lite"], name=name, use=use, decode="–")
+    allowed = {}
+    for key, value in over.items():
+        if key not in Profile.__dataclass_fields__ or key == "name":
+            if strict:
+                raise ValueError(f"profile `{name}`: unknown key `{key}`")
+            continue
+        want = type(getattr(base, key))
+        if want is float and isinstance(value, int) and not isinstance(value, bool):
+            value = float(value)
+        if not isinstance(value, want) or isinstance(value, bool) != (want is bool):
+            if strict:
+                raise ValueError(f"profile `{name}`: `{key}` must be {want.__name__}")
+            continue
+        allowed[key] = value
+    return replace(base, **allowed)
+
+
 @dataclass
 class Settings:
     port: int = DEFAULT_PORT
@@ -194,11 +224,10 @@ class Settings:
             s.profiles = {n: replace(p, **sampling) for n, p in s.profiles.items()}
         # Profiles can be tweaked or added: {"profiles": {"lite": {"context": 65536}}}
         for name, over in (raw.get("profiles") or {}).items():
-            if not isinstance(over, dict) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+            try:
+                s.profiles[name] = profile_override(s.profiles, name, over)
+            except ValueError:
                 continue
-            base = s.profiles.get(name) or replace(PROFILES["lite"], name=name, use="custom profile", decode="–")
-            allowed = {k: v for k, v in over.items() if k in Profile.__dataclass_fields__ and k != "name"}
-            s.profiles[name] = replace(base, **allowed)
         # Environment wins over the file, but is never written back by save().
         s._file_values = {k: getattr(s, k) for k in ("port", "llama_server", "llama_swap", "model")}
         env = os.environ

@@ -186,6 +186,9 @@ def ensure_server(settings: Settings, profile: Profile, load: bool = True) -> No
                 sp.failed(str(exc))
                 raise SystemExit(1)
             sp.update(text=f"model server on {settings.base_url}")
+    served = server.served_models(settings)
+    if served and profile.model_id not in served:
+        _serve_new_profile(settings, profile)
     if not load:
         return
     if any(r.get("model") == profile.model_id and r.get("state") == "ready"
@@ -201,6 +204,32 @@ def ensure_server(settings: Settings, profile: Profile, load: bool = True) -> No
             ui.hint("free memory (close browsers), or try a smaller profile: --profile lite")
             raise SystemExit(1)
         sp.update(text=f"{profile.model_id} loaded", detail="")
+
+
+def _serve_new_profile(settings: Settings, profile: Profile) -> None:
+    """The running llama-swap was started before `profile` existed (a new entry in
+    config.json, or a profile a suite defines). Restart it if nothing else depends on it."""
+    mode = server.current_mode()
+    other = active_project(local_only=True)
+    why = ""
+    if mode is None:
+        why = "it was not started by `bonsai start`"
+    elif mode != "all":
+        why = f"it is pinned to `{mode}` (bonsai start --only {mode})"
+    elif other:
+        why = f"another task run uses it ({ui.home_path(other)})"
+    if why:
+        ui.fail(f"the model server doesn't serve profile `{profile.name}` yet, and {why}")
+        ui.hint("restart it when that's done: bonsai start --restart")
+        raise SystemExit(1)
+    with ui.Spinner(f"restarting the model server to add profile {profile.name}") as sp:
+        try:
+            server.stop(settings)
+            server.start_detached(settings)
+        except server.ServerError as exc:
+            sp.failed(str(exc))
+            raise SystemExit(1)
+        sp.update(text=f"model server restarted with profile {profile.name}")
 
 
 @dataclass

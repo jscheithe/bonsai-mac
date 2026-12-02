@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Life of a task run · bonsai docs</title>
+<title>Life of a task run · bonsai-mac docs</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="layout">
 <nav class="side">
-<a class="brand" href="index.html"><span>bonsai</span> docs</a>
-<div class="version">bonsai 2.0.0</div>
+<a class="brand" href="index.html"><span>bonsai-mac</span> docs</a>
+<div class="version">version 0.2.0 · command <code>bonsai</code></div>
 <h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html">Background concepts</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="tour-task.html" class=current>Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html">The model server</a></li><li><a href="tour-kilo.html">Kilo integration</a></li><li><a href="evals.html">Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html">How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html">Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html">gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
 </nav>
 <main>
@@ -34,7 +34,7 @@ command-like single words (<code>bonsai task list</code> is a mistake, not a goa
     <code>bonsai task</code>, or <code>--restart</code>); no goal and no plan is refused too.</li>
   <li><strong>Lock.</strong> <a class="ref" href="api-plan.html#Plan-lock_owner"><code>plan.Plan.lock_owner()</code></a> reads the pid in <code>.bonsai/lock</code> and checks the
     process is alive. A live owner means another runner is working here.</li>
-  <li><strong>Kilo.</strong> <a class="ref" href="api-task.html#require_kilo_setup"><code>task.require_kilo_setup()</code></a> needs the <code>kilo</code> binary and bonsai's provider and
+  <li><strong>Kilo.</strong> <a class="ref" href="api-task.html#require_kilo_setup"><code>task.require_kilo_setup()</code></a> needs the <code>kilo</code> binary and bonsai-mac's provider and
     agent in Kilo's config.</li>
   <li><strong>Target.</strong> <a class="ref" href="api-task.html#resolve_target"><code>task.resolve_target()</code></a> turns <code>--profile</code> or <code>--model</code> into a
     <a class="ref" href="api-task.html#Target"><code>task.Target</code></a>: a local profile, or any other model Kilo knows (validated against <code>kilo models</code>).</li>
@@ -43,7 +43,7 @@ command-like single words (<code>bonsai task list</code> is a mistake, not a goa
   <li><strong>Sandbox.</strong> <a class="ref" href="api-task.html#require_sandbox"><code>task.require_sandbox()</code></a> asks Kilo for its resolved configuration in this folder
     (<a class="ref" href="api-kilo.html#sandbox_config"><code>kilo.sandbox_config()</code></a>) and refuses unless <code>sandbox.enabled</code> is true and the network is denied.</li>
   <li><strong>git settings.</strong> <a class="ref" href="api-task.html#check_git_config"><code>task.check_git_config()</code></a> lists repository settings that make git run
-    programs and compares them with what bonsai accepted last time in this project (see
+    programs and compares them with what bonsai-mac accepted last time in this project (see
     <a href="security.html#git">Security</a>).</li>
 </ol>
 
@@ -61,7 +61,7 @@ Then:</p>
     <code>bonsai status</code> can find the run from any directory;</li>
   <li><a class="ref" href="api-task.html#keep_awake"><code>task.keep_awake()</code></a> starts <code>caffeinate</code> (macOS) tied to this pid;</li>
   <li><a class="ref" href="api-kilo.html#ensure_daemon"><code>kilo.ensure_daemon()</code></a> starts or reuses Kilo's daemon. A daemon started before the Kilo config last changed is
-    <em>stale</em> (it may still run with old, perhaps unsandboxed settings), so bonsai runs sessions standalone
+    <em>stale</em> (it may still run with old, perhaps unsandboxed settings), so bonsai-mac runs sessions standalone
     instead.</li>
 </ul>
 <p>Everything after this point runs inside <code>try … finally</code>: however the loop ends, the lock is released,
@@ -182,7 +182,7 @@ session starts. It reads the same events through the same renderer, so it looks 
 <code>--tui</code> (<a class="ref" href="api-task.html#watch_tui"><code>task.watch_tui()</code></a>) instead attaches Kilo's TUI to the shared daemon.</p>
 
 <div class="pager"><a href="architecture.html">← Architecture</a><a href="plan-files.html">The plan in .bonsai/ →</a></div>
-<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai-mac 0.2.0 source. Learning pages live in
 <code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
 changing either.</footer>
 </main>

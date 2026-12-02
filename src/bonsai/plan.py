@@ -396,7 +396,7 @@ class Plan:
         """PID of a live runner holding the lock, else None (stale locks are ignored)."""
         p = self.lock_path
         try:
-            if p.is_dir():  # lock directory from bonsai 1.x
+            if p.is_dir():  # lock directory from versions before 0.2.0
                 pid = int((p / "pid").read_text().strip() or 0)
             else:
                 pid = int(p.read_text().strip() or 0)

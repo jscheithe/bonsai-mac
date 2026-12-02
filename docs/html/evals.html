@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Evaluations · bonsai docs</title>
+<title>Evaluations · bonsai-mac docs</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="layout">
 <nav class="side">
-<a class="brand" href="index.html"><span>bonsai</span> docs</a>
-<div class="version">bonsai 2.0.0</div>
+<a class="brand" href="index.html"><span>bonsai-mac</span> docs</a>
+<div class="version">version 0.2.0 · command <code>bonsai</code></div>
 <h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html">Background concepts</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="tour-task.html">Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html">The model server</a></li><li><a href="tour-kilo.html">Kilo integration</a></li><li><a href="evals.html" class=current>Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html">How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html">Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html">gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
 </nav>
 <main>
@@ -27,7 +27,10 @@ runs, hidden checks, reports and suites. Code: <a class="ref" href="api-evals.ht
   suites/&lt;name&gt;.txt          queues of runs
   runs/&lt;run-id&gt;/             one run: run.json, report.md, changes.patch, logs/, plan/, checks/
   runs/&lt;run-id&gt;/repo/        the working copy (git-ignored)</code></pre>
-<p><a class="ref" href="api-evals.html#find_root"><code>evals.find_root()</code></a> finds <code>evals/</code> from the current folder upwards (or <code>--evals DIR</code>).</p>
+<p><a class="ref" href="api-evals.html#find_root"><code>evals.find_root()</code></a> finds <code>evals/</code> from the current folder upwards (or <code>--evals DIR</code>). The
+collection lives in the repository, not in the installed tool: without one, <a class="ref" href="api-evals.html#no_collection"><code>evals.no_collection()</code></a> explains where to
+get it. <code>bonsai eval</code> on its own runs <a class="ref" href="api-evals.html#overview"><code>evals.overview()</code></a>: what the collection holds (tasks, suites with
+their progress, the newest run) and the first commands to try, starting with a <code>--dry-run</code>.</p>
 
 <h3 id="task-json">task.json</h3>
 <p>The real <code>evals/tasks/parson-json-pointer/task.json</code>, with the optional keys added as comments:</p>
@@ -58,7 +61,7 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
   <li><strong>Clone.</strong> <a class="ref" href="api-evals.html#clone_task"><code>evals.clone_task()</code></a> clones the repository, checks out the pinned commit on a branch
     <code>eval</code>, removes the remote (nothing can be pushed), sets a local git identity and excludes build noise
     (<code>*.dSYM/</code>, <code>.DS_Store</code>).</li>
-  <li><strong>Record.</strong> <code>prompt.md</code> and <code>run.json</code> (settings, versions of bonsai and Kilo,
+  <li><strong>Record.</strong> <code>prompt.md</code> and <code>run.json</code> (settings, versions of bonsai-mac and Kilo,
     the machine) are written before anything runs.</li>
   <li><strong>Work.</strong> Multi mode calls <a class="ref" href="api-task.html#run_task"><code>task.run_task()</code></a> on the working copy with <code>--commit</code>, so the
     working copy gets one commit per session. Single mode runs one <code>kilo run</code> with the task's agent until
@@ -109,14 +112,35 @@ transcript (<a class="ref" href="api-evals.html#condensed_transcript"><code>eval
 Kilo's read-only <code>ask</code> agent; the answer becomes <code>analysis.md</code>.</p>
 
 <h2 id="suites">Suites</h2>
-<p>A suite file has one <code>bonsai eval run</code> argument line per run. <a class="ref" href="api-suites.html#load"><code>suites.load()</code></a> parses each line with a
-small argument parser; an unknown task or profile marks the line invalid instead of failing the suite. Each line gets
-a canonical key (<a class="ref" href="api-suites.html#Entry-key"><code>suites.Entry.key</code></a>), and runs remember the suite and key in <code>run.json</code>. That is how a
-suite resumes: <a class="ref" href="api-suites.html#run"><code>suites.run()</code></a> runs only lines without a finished run (<code>complete</code>, <code>timeout</code> or
-<code>stopped</code>; <a class="ref" href="api-suites.html#DONE"><code>suites.DONE</code></a>), and a line listed twice needs two finished runs.</p>
+<p>A suite file has one <code>bonsai eval run</code> argument line per run. <a class="ref" href="api-suites.html#parse"><code>suites.parse()</code></a> reads it into a
+<a class="ref" href="api-suites.html#Suite"><code>suites.Suite</code></a>:</p>
+<ul>
+  <li><strong>Description.</strong> The comment block at the top (<a class="ref" href="api-suites.html#_about"><code>suites._about()</code></a>) is shown with
+    <code>--list</code> and before the suite starts; it is where a suite says what it compares and how long it
+    takes.</li>
+  <li><strong>Profiles.</strong> A line <code>profile fast36 {"context": 36864, "kv": "f16", "wired_gb": 12.5}</code>
+    defines a profile for this suite's runs, with the same keys as in <code>config.json</code>
+    (<a class="ref" href="api-config.html#profile_override"><code>config.profile_override()</code></a> with <code>strict</code>, so a typo is an error rather than a silently different
+    experiment). Built-in names can't be redefined. The suite's runs get a copy of the settings with these profiles
+    added; your config is never changed.</li>
+  <li><strong>Validation up front.</strong> Each run line is parsed with a small argument parser; an unknown task or
+    profile, or a model Kilo doesn't list (<a class="ref" href="api-suites.html#_kilo_models"><code>suites._kilo_models()</code></a>, one <code>kilo models</code> call), marks the line
+    invalid instead of failing hours later.</li>
+  <li><strong>Matching runs.</strong> Each line gets a canonical key (<a class="ref" href="api-suites.html#Entry-key"><code>suites.Entry.key</code></a>), and runs remember the suite
+    and key in <code>run.json</code>. That is how a suite resumes: only lines without a finished run
+    (<code>complete</code>, <code>timeout</code> or <code>stopped</code>; <a class="ref" href="api-suites.html#DONE"><code>suites.DONE</code></a>) run again, and a line listed
+    twice needs two finished runs.</li>
+</ul>
+<p><a class="ref" href="api-suites.html#run"><code>suites.run()</code></a> then checks Kilo's setup and sandbox once, prints <a class="ref" href="api-suites.html#plan_summary"><code>suites.plan_summary()</code></a> (runs left, time limits,
+local vs cloud) and asks once (<code>-y</code> skips it). It keeps the Mac awake, runs the lines one by one, and
+stops after two runs in a row that fail within <a class="ref" href="api-suites.html#QUICK_FAIL_SECONDS"><code>suites.QUICK_FAIL_SECONDS</code></a> seconds, because that pattern
+points at the setup rather than at a task.</p>
+<p>A suite profile the running model server doesn't know yet is handled in <a class="ref" href="api-task.html#ensure_server"><code>task.ensure_server()</code></a>:
+<a class="ref" href="api-task.html#_serve_new_profile"><code>task._serve_new_profile()</code></a> restarts llama-swap with the new profile table, unless another task run is using the
+server, it is pinned with <code>--only</code>, or it wasn't started by <code>bonsai start</code>.</p>
 
 <div class="pager"><a href="tour-kilo.html">← Kilo integration</a><a href="security.html">Security model →</a></div>
-<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai-mac 0.2.0 source. Learning pages live in
 <code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
 changing either.</footer>
 </main>

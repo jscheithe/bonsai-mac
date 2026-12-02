@@ -88,6 +88,77 @@ def scrub(text: str, repo: Path) -> str:
 # --------------------------------------------------------------------------
 # list
 
+REPO_URL = "https://github.com/jscheithe/bonsai-mac"
+
+
+def no_collection() -> None:
+    """What to do when there is no evals/ folder (e.g. after installing with uv)."""
+    ui.fail("no evals/ folder here or in a folder above")
+    ui.hint("evals live next to your projects, not in the installed tool. The example tasks and suites")
+    ui.hint("are in the bonsai-mac repository:")
+    ui.say(f"      git clone {REPO_URL} && cd bonsai-mac && bonsai eval")
+    ui.hint("or start your own collection in this folder:  bonsai eval new <name> --repo <git url>")
+    ui.hint("or point at one:  bonsai eval --evals DIR …")
+
+
+def overview(root: Path, settings: Settings) -> int:
+    """`bonsai eval` without a subcommand: what is here and how to start."""
+    from . import suites
+    tasks = sorted(p.name for p in (root / "tasks").iterdir() if (p / "task.json").exists())
+    runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) \
+        if (root / "runs").is_dir() else []
+    ui.heading(f"Evals  {ui.muted(ui.home_path(root))}")
+    ui.say("    An eval runs one task (a repository at a pinned commit, a prompt and hidden checks) on one")
+    ui.say("    model, then checks the result in a sandbox and writes a report, so setups can be compared.")
+    rows = [["tasks", str(len(tasks)), ", ".join(tasks) or ui.muted("none yet"), "bonsai eval list"]]
+    suite_bits = []
+    for name in suites.names(root):
+        try:
+            suite = suites.parse(root, name, settings, check_models=False)
+            done = sum(1 for e in suite.entries if e.runs)
+            suite_bits.append(f"{name} {done}/{len(suite.entries)}")
+        except EvalError:
+            suite_bits.append(name)
+    rows.append(["suites", str(len(suite_bits)), ", ".join(suite_bits) or ui.muted("none"), "bonsai eval suite"])
+    newest = ""
+    if runs:
+        try:
+            info = json.loads((runs[-1] / "run.json").read_text())
+            newest = f"newest {runs[-1].name} ({info.get('status', '?')})"
+        except (OSError, ValueError):
+            newest = f"newest {runs[-1].name}"
+    rows.append(["runs", str(len(runs)), newest or ui.muted("none yet"), "bonsai eval list"])
+    ui.say("")
+    w = [max(len(ui.strip_ansi(r[i])) for r in rows) for i in range(3)]
+    for label, count, what, cmd in rows:
+        pad = " " * (w[2] - len(ui.strip_ansi(what)))
+        ui.say(f"    {label.ljust(w[0])}  {count.rjust(w[1])}  {what}{pad}  {ui.muted(cmd)}")
+    ui.heading("Getting started")
+    first = tasks[0] if tasks else ""
+    if "parson-array-find" in tasks:
+        first = "parson-array-find"
+    steps = []
+    if first:
+        steps += [(f"bonsai eval run {first} --dry-run", "what a run would do; nothing is started"),
+                  (f"bonsai eval run {first}", f"one run on the `{settings.task_profile}` profile (hours, unattended)"),
+                  ("bonsai eval list", "runs and their results; report.md in each run folder")]
+    if suite_bits:
+        name = suites.names(root)[0] if "local" not in suites.names(root) else "local"
+        steps += [(f"bonsai eval suite {name} --list", "a planned series of runs, and what it compares"),
+                  (f"bonsai eval suite {name}", "work through it; Ctrl-C stops, rerun to continue")]
+    if not tasks:
+        steps += [("bonsai eval new <name> --repo <git url>", "create the first task")]
+    pad = max(len(c) for c, _ in steps)
+    for cmd, what in steps:
+        ui.say(f"    {ui.accent(cmd.ljust(pad))}  {ui.muted(what)}")
+    guide = root / "README.md"
+    ui.say("")
+    ui.hint(f"guide: {ui.home_path(guide)}" if guide.exists() else "guide: evals/README.md in the bonsai-mac repository")
+    ui.hint("all commands: bonsai eval --help")
+    ui.say("")
+    return 0
+
+
 def list_runs(root: Path) -> int:
     tasks = sorted(p.name for p in (root / "tasks").iterdir() if (p / "task.json").exists())
     ui.heading("Tasks")

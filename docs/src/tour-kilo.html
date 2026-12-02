@@ -1,11 +1,11 @@
 <!-- title: Kilo integration | nav: Learn | order: 60 -->
 <h1>Kilo integration</h1>
-<p class="lede">bonsai doesn't drive the model itself; Kilo does. This page shows what bonsai writes into Kilo's
+<p class="lede">bonsai-mac doesn't drive the model itself; Kilo does. This page shows what bonsai-mac writes into Kilo's
 configuration, how it reads Kilo's effective settings, and how it uses Kilo's daemon. Code: [[kilo.py]].</p>
 
-<h2 id="config">What bonsai adds to Kilo's config</h2>
+<h2 id="config">What bonsai-mac adds to Kilo's config</h2>
 <p>Kilo merges <code>~/.config/kilo/config.json</code> with your own <code>kilo.json</code>/<code>kilo.jsonc</code>
-(and a project's). bonsai only ever edits <code>config.json</code>, and only two keys in it, so your own files and
+(and a project's). bonsai-mac only ever edits <code>config.json</code>, and only two keys in it, so your own files and
 their comments are never touched:</p>
 <pre><code>{
   "provider": {
@@ -37,7 +37,7 @@ folder ([[kilo.MANAGED_FILES]]), filling in the task profile's model and the tas
 <ul>
   <li><code>agent/bonsai-task.md</code>: the instructions every task session follows. One task per session, read
     line ranges rather than whole files, checkpoint after each unit of work, how T0 plans (8–20 small tasks), stop
-    rules, and what never to do (manage the server, start other bonsai commands, spawn subagents).</li>
+    rules, and what never to do (manage the server, start other <code>bonsai</code> commands, spawn subagents).</li>
   <li><code>command/bonsai-next.md</code>: a <code>/bonsai-next</code> command for interactive Kilo, which does the next
     task of the plan by hand.</li>
 </ul>
@@ -45,14 +45,14 @@ folder ([[kilo.MANAGED_FILES]]), filling in the task profile's model and the tas
 after editing it.</p>
 
 <h2 id="resolved">Reading Kilo's effective settings</h2>
-<p>Which settings apply depends on the folder, because a project can have its own <code>kilo.json</code>. So bonsai
+<p>Which settings apply depends on the folder, because a project can have its own <code>kilo.json</code>. So bonsai-mac
 doesn't parse config files itself; it asks Kilo: [[kilo.resolved_config]] runs <code>kilo debug config</code> in the
 project folder and parses the JSON. On top of that:</p>
 <ul>
   <li>[[kilo.sandbox_config]] → the <code>sandbox</code> block, checked by [[task.require_sandbox]] before every
     auto-approved run;</li>
   <li>[[kilo.safety_snapshot]] → sandbox plus remote mode, compared before every session of a task run;</li>
-  <li>[[kilo.remote_enabled]] → whether Kilo relays sessions to its app (bonsai only announces it).</li>
+  <li>[[kilo.remote_enabled]] → whether Kilo relays sessions to its app (bonsai-mac only announces it).</li>
 </ul>
 
 <h2 id="daemon">The daemon</h2>
@@ -77,7 +77,7 @@ right away ([[kilo.delete_session]]) unless <code>--keep-failed</code>; <code>bo
 deletes the rest, keeping the newest, and marks them in <code>iterations.jsonl</code>.</p>
 
 <h2 id="events">The event stream</h2>
-<p><code>kilo run --format json</code> prints one JSON object per line. The types bonsai uses, all handled in
+<p><code>kilo run --format json</code> prints one JSON object per line. The types bonsai-mac uses, all handled in
 [[events.py]]:</p>
 <table><thead><tr><th>type</th><th>carries</th><th>used for</th></tr></thead><tbody>
 <tr><td><code>step_start</code></td><td>a model request begins</td><td>analysis: the last step's text is the answer</td></tr>

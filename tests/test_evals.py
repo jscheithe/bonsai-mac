@@ -1,6 +1,8 @@
 import json
 import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -367,3 +369,94 @@ class SuiteTests(_EvalBase):
     def test_unknown_suite(self):
         with self.assertRaises(evals.EvalError):
             self.suites.load(self.root, "nope", Settings.load())
+
+    def test_profiles_defined_in_the_suite(self):
+        (self.root / "suites" / "window.txt").write_text(
+            "# Window sizes\n"
+            "hello --mode single -p wide        # may come before its definition\n"
+            'profile wide {"context": 65536, "kv": "f16", "wired_gb": 12.0}\n'
+            'profile long {"context": 1}\n'
+            'profile bad {"context": "big"}\n'
+            'profile typo {"contxt": 1}\n'
+            "hello --mode single -p typo\n")
+        with mock.patch.object(evals, "run", return_value=0) as fake:
+            rc, out = self.capture(self.suites.run, self.root, "window", Settings.load())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(fake.call_count, 1)
+        used = fake.call_args[0][2]
+        self.assertEqual((used.profiles["wide"].context, used.profiles["wide"].kv), (65536, "f16"))
+        self.assertNotIn("wide", Settings.load().profiles)          # only for this suite's runs
+        self.assertEqual(used.profiles["long"].context, Settings.load().profiles["long"].context)
+        self.assertIn("wide: defined in this suite", out)
+        self.assertIn("`long` is a built-in profile", out)
+        self.assertIn("`context` must be int", out)
+        self.assertIn("unknown key `contxt`", out)
+        self.assertIn("unknown profile `typo`: define it in the suite", out)
+        self.assertIn("Window sizes", out)                           # the suite's description
+
+    def test_unknown_cloud_models_are_invalid_before_anything_runs(self):
+        (self.root / "suites" / "cloud.txt").write_text("hello -m prov/known\nhello -m prov/gone\n")
+        with mock.patch.object(self.suites, "_kilo_models", return_value={"prov/known"}):
+            suite = self.suites.parse(self.root, "cloud", Settings.load())
+        self.assertEqual(suite.entries[0].problem, "")
+        self.assertIn("Kilo has no model `prov/gone`", suite.entries[1].problem)
+        with mock.patch.object(self.suites, "_kilo_models", return_value=None):
+            suite = self.suites.parse(self.root, "cloud", Settings.load())
+        self.assertIn("needs Kilo's model list", suite.entries[0].problem)
+
+    def test_summary_before_start(self):
+        (self.root / "suites" / "mix.txt").write_text("hello -p long --max-minutes 90\nhello -m prov/x\n")
+        with mock.patch.object(self.suites, "_kilo_models", return_value={"prov/x"}):
+            suite = self.suites.parse(self.root, "mix", Settings.load())
+        text = "\n".join(self.suites.plan_summary(self.root, suite))
+        self.assertIn("2 runs to go, one after another (1 on this Mac, 1 on cloud models)", text)
+        self.assertIn("1.5 h or 24 h", text)
+        self.assertIn("cost money", text)
+
+    def test_quick_failures_stop_the_suite(self):
+        (self.root / "suites" / "three.txt").write_text("hello -p long\nhello -p lite\nhello -p fast\n")
+        with mock.patch.object(evals, "run", return_value=1) as fake:
+            rc, out = self.capture(self.suites.run, self.root, "three", Settings.load())
+        self.assertEqual(rc, 1)
+        self.assertEqual(fake.call_count, 2)
+        self.assertIn("two runs in a row failed", out)
+
+    def test_setup_problems_stop_before_the_first_run(self):
+        with mock.patch.object(self.suites, "require_kilo_setup", side_effect=SystemExit(1)), \
+                mock.patch.object(evals, "run") as fake:
+            with self.assertRaises(SystemExit):
+                self.capture(self.suites.run, self.root, "nightly", Settings.load())
+        fake.assert_not_called()
+
+    def test_shipped_suites_are_valid(self):
+        """The suites in this repository's evals/ must run without extra setup."""
+        repo_evals = Path(__file__).resolve().parents[1] / "evals"
+        for name in self.suites.names(repo_evals):
+            suite = self.suites.parse(repo_evals, name, Settings.load(), check_models=False)
+            self.assertEqual(suite.problems, [], name)
+            self.assertEqual([e.text for e in suite.entries if e.problem], [], name)
+
+
+class EvalOverviewTests(_EvalBase):
+    def test_bare_eval_shows_overview(self):
+        from bonsai import cli
+        rc, out = self.capture(cli.main, ["eval", "--evals", str(self.root)])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("tasks", out)
+        self.assertIn("Getting started", out)
+        self.assertIn("bonsai eval run hello --dry-run", out)
+
+    def test_no_collection_explains_where_to_get_one(self):
+        from bonsai import cli
+        empty = Path(tempfile.mkdtemp())        # outside self.tmp, which holds evals/
+        self.addCleanup(shutil.rmtree, empty, True)
+        old = os.getcwd()
+        os.chdir(empty)
+        try:
+            rc, out = self.capture(cli.main, ["eval"])
+            self.assertEqual(rc, 0, out)
+            self.assertIn("git clone https://github.com/jscheithe/bonsai-mac", out)
+            rc, out = self.capture(cli.main, ["eval", "list"])
+            self.assertEqual(rc, 1)
+        finally:
+            os.chdir(old)

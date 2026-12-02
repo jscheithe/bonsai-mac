@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The model server · bonsai docs</title>
+<title>The model server · bonsai-mac docs</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="layout">
 <nav class="side">
-<a class="brand" href="index.html"><span>bonsai</span> docs</a>
-<div class="version">bonsai 2.0.0</div>
+<a class="brand" href="index.html"><span>bonsai-mac</span> docs</a>
+<div class="version">version 0.2.0 · command <code>bonsai</code></div>
 <h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html">Background concepts</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="tour-task.html">Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html" class=current>The model server</a></li><li><a href="tour-kilo.html">Kilo integration</a></li><li><a href="evals.html">Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html">How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html">Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html">gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
 </nav>
 <main>
 <h1>The model server</h1>
-<p class="lede">How a profile becomes a running llama-server, how bonsai starts, stops and measures it, and how it
+<p class="lede">How a profile becomes a running llama-server, how bonsai-mac starts, stops and measures it, and how it
 survives logouts and crashes. The code is in <a class="ref" href="api-server.html"><code>server.py</code></a>, with the profile table in <a class="ref" href="api-config.html"><code>config.py</code></a>.</p>
 
 <h2 id="profile-to-command">From a profile to a command line</h2>
@@ -56,6 +56,9 @@ so nothing can swap it out during a long run.</p>
     orphaned llama-server on the child ports. It only signals processes named <code>llama-swap</code> or
     <code>llama-server</code> (<a class="ref" href="api-server.html#is_own_process"><code>server.is_own_process()</code></a>): a port or an old pid file can belong to something
     else.</li>
+  <li>A profile added after the server started (in <code>config.json</code>, or defined by an eval suite) isn't
+    served yet. <a class="ref" href="api-task.html#ensure_server"><code>task.ensure_server()</code></a> notices it in <code>/v1/models</code> and restarts llama-swap
+    (<a class="ref" href="api-task.html#_serve_new_profile"><code>task._serve_new_profile()</code></a>), but only if no other task run uses the server and it isn't pinned.</li>
   <li>A plain <code>bonsai start</code> never restarts a running server (that could cut off a running task);
     <code>--restart</code> or a different <code>--only</code> does (<a class="ref" href="api-cli.html#cmd_start"><code>cli.cmd_start()</code></a>).</li>
 </ul>
@@ -72,7 +75,7 @@ into a <a class="ref" href="api-server.html#Memory"><code>server.Memory</code></
 truly free pages near zero), compressed, swap used and the kernel's pressure level. It's macOS-only and returns
 <code>None</code> elsewhere.</p>
 
-<h2 id="bench">bonsai bench</h2>
+<h2 id="bench"><code>bonsai bench</code></h2>
 <p><a class="ref" href="api-bench.html#run"><code>bench.run()</code></a> loads each profile fresh, sends prompts of the requested sizes (<a class="ref" href="api-bench.html#make_prompt"><code>bench.make_prompt()</code></a> prefixes a
 random nonce so the prompt cache can't make it look fast), and reads prefill and decode speed from llama-server's own
 <code>timings</code>. A <a class="ref" href="api-bench.html#MemorySampler"><code>bench.MemorySampler</code></a> thread samples memory every second meanwhile, to report peak wired,
@@ -88,7 +91,7 @@ the Hugging Face cache, a path in your settings) is hashed once by <a class="ref
 remembered. Setup then saves settings, writes Kilo's provider and agent files, and makes sure Kilo's sandbox is on
 (<a class="ref" href="api-install.html#ensure_sandbox"><code>install.ensure_sandbox()</code></a>).</p>
 <p><code>bonsai uninstall</code> (<a class="ref" href="api-install.html#uninstall"><code>install.uninstall()</code></a>) is careful about what it deletes: only folders that are
-clearly bonsai's (<a class="ref" href="api-install.html#safe_to_delete"><code>install.safe_to_delete()</code></a>: named <code>bonsai</code> or directly inside one, never your home folder
+clearly bonsai-mac's (<a class="ref" href="api-install.html#safe_to_delete"><code>install.safe_to_delete()</code></a>: named <code>bonsai</code> or directly inside one, never your home folder
 or a parent of it), and the model only after a separate question. A model that came from LM Studio is never touched.</p>
 
 <div class="warn"><p><strong>No password on the server.</strong> llama-swap listens only on <code>127.0.0.1</code>, but
@@ -96,7 +99,7 @@ any program on your Mac can use it and read its request log while it runs. <code
 need it. See <a href="security.html">Security model</a>.</p></div>
 
 <div class="pager"><a href="plan-files.html">← The plan in .bonsai/</a><a href="tour-kilo.html">Kilo integration →</a></div>
-<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai-mac 0.2.0 source. Learning pages live in
 <code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
 changing either.</footer>
 </main>

@@ -4,7 +4,7 @@
 the code.</p>
 
 <h2 id="processes">The running system</h2>
-<p>During <code>bonsai task</code>, four kinds of process are involved. bonsai itself never talks to the model: it
+<p>During <code>bonsai task</code>, four kinds of process are involved. bonsai-mac itself never talks to the model: it
 starts Kilo sessions and watches what they report.</p>
 
 <svg class="diagram" viewBox="0 0 900 330" role="img" aria-label="Processes during a bonsai task run">
@@ -49,15 +49,15 @@ starts Kilo sessions and watches what they report.</p>
 </svg>
 
 <ul>
-  <li><strong>bonsai</strong> (Python, this repository) is a supervisor. It starts and stops the other processes,
+  <li><strong>bonsai-mac</strong> (Python, this repository) is a supervisor. It starts and stops the other processes,
     generates their configuration, and in <code>bonsai task</code> runs the loop that starts one Kilo session per
     task.</li>
   <li><strong>kilo run</strong> is the agent. It runs inside Kilo's sandbox and is started with <code>--auto</code>,
-    so it edits files and runs commands without asking. Its JSON events on stdout are bonsai's only view of what it
+    so it edits files and runs commands without asking. Its JSON events on stdout are bonsai-mac's only view of what it
     does.</li>
   <li><strong>llama-swap</strong> and <strong>llama-server</strong> serve the model on localhost. They don't know about
-    bonsai or Kilo; they answer HTTP requests.</li>
-  <li>The <strong>project folder</strong> is shared: the agent writes it, bonsai reads it between sessions. Treating
+    bonsai-mac or Kilo; they answer HTTP requests.</li>
+  <li>The <strong>project folder</strong> is shared: the agent writes it, bonsai-mac reads it between sessions. Treating
     its content as untrusted is the core of the <a href="security.html">security model</a>.</li>
 </ul>
 
@@ -106,7 +106,7 @@ every import edge.</p>
 <tr><td>[[gitsafe.py]]</td><td>running git in a folder the agent could tamper with</td><td>[[gitsafe.run]]</td></tr>
 <tr><td>[[secrets.py]]</td><td>a scanner for keys and tokens in run artifacts</td><td>[[secrets.scan_tree]]</td></tr>
 <tr><td>[[bench.py]]</td><td><code>bonsai bench</code>: speed and memory per profile</td><td>[[bench.run]]</td></tr>
-<tr><td>[[ui.py]]</td><td>colours, symbols, spinner, tables, the bonsai logo, safe printing</td><td>[[ui.Spinner]], [[ui.safe]]</td></tr>
+<tr><td>[[ui.py]]</td><td>colours, symbols, spinner, tables, the bonsai-mac logo, safe printing</td><td>[[ui.Spinner]], [[ui.safe]]</td></tr>
 </tbody></table>
 
 <h2 id="principles">Design decisions worth knowing</h2>
@@ -124,13 +124,13 @@ session is also the runner's decision: guards watch the event stream and stop a 
 task, fills its context, or runs past the time limit.</p>
 
 <h3>Fail closed</h3>
-<p>Where safety is concerned, bonsai refuses rather than guesses: no auto-approved session without Kilo's sandbox
+<p>Where safety is concerned, bonsai-mac refuses rather than guesses: no auto-approved session without Kilo's sandbox
 ([[task.require_sandbox]]), no eval checks unless the check sandbox proves it holds ([[sandbox.Sandbox.verify]]), no
 model file that doesn't match the pinned hash ([[install.download]]), no git run after a session planted settings
 that execute programs ([[gitsafe.risky_config]]).</p>
 
 <h3>Standard library only</h3>
-<p>bonsai is installed with <code>uv tool install</code> and must work on a stock macOS Python. HTTP uses
+<p>bonsai-mac is installed with <code>uv tool install</code> and must work on a stock macOS Python. HTTP uses
 <code>urllib</code>, YAML is written by hand (JSON strings are valid YAML, see [[server._yaml_str]]), the tests use
 <code>unittest</code>.</p>
 

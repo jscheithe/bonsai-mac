@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Check your understanding · bonsai docs</title>
+<title>Check your understanding · bonsai-mac docs</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="layout">
 <nav class="side">
-<a class="brand" href="index.html"><span>bonsai</span> docs</a>
-<div class="version">bonsai 2.0.0</div>
+<a class="brand" href="index.html"><span>bonsai-mac</span> docs</a>
+<div class="version">version 0.2.0 · command <code>bonsai</code></div>
 <h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html">Background concepts</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="tour-task.html">Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html">The model server</a></li><li><a href="tour-kilo.html">Kilo integration</a></li><li><a href="evals.html">Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html">How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html" class=current>Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html">gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
 </nav>
 <main>
@@ -20,10 +20,10 @@ you, follow its links.</p>
 
 <h2>Questions</h2>
 
-<details><summary>1. Why does bonsai give each task a fresh Kilo session instead of one long session?</summary>
+<details><summary>1. Why does bonsai-mac give each task a fresh Kilo session instead of one long session?</summary>
 <p>The window is small compared with a real job, and when it fills, Kilo compacts: a slow, lossy summary produced at
 ~6–9 tokens/s. Fresh sessions start empty and read what they need from <code>.bonsai/</code>; the price is the start-up
-prefill of Kilo's ~15K-token prompt. See <a href="concepts.html#why-task">Why bonsai task exists</a>.</p></details>
+prefill of Kilo's ~15K-token prompt. See <a href="concepts.html#why-task">Why <code>bonsai task</code> exists</a>.</p></details>
 
 <details><summary>2. The agent forgets to update <code>next_task_id</code>. What happens?</summary>
 <p>Nothing bad: <a class="ref" href="api-plan.html#Plan-normalize"><code>plan.Plan.normalize()</code></a> recomputes it (and the plan status) from the task list before every session,
@@ -42,8 +42,8 @@ stop.</p></details>
 <p>Both are generated from the same table: <a class="ref" href="api-kilo.html#provider_block"><code>kilo.provider_block()</code></a> and <a class="ref" href="api-server.html#swap_config"><code>server.swap_config()</code></a> read
 <a class="ref" href="api-config.html#PROFILES"><code>config.PROFILES</code></a> plus your overrides; <a class="ref" href="api-task.html#sync_kilo_profiles"><code>task.sync_kilo_profiles()</code></a> rewrites Kilo's entry before a run if it changed.</p></details>
 
-<details><summary>6. Kilo's sandbox stops the agent writing outside the project. So why does bonsai need gitsafe?</summary>
-<p>Because bonsai itself runs git in the project <em>outside</em> the sandbox, and git executes programs named in
+<details><summary>6. Kilo's sandbox stops the agent writing outside the project. So why does bonsai-mac need gitsafe?</summary>
+<p>Because bonsai-mac itself runs git in the project <em>outside</em> the sandbox, and git executes programs named in
 <code>.git/</code> (hooks, <code>core.fsmonitor</code>, filters), which the agent can write. Without <a class="ref" href="api-gitsafe.html#run"><code>gitsafe.run()</code></a> and
 the checks in <a class="ref" href="api-task.html#_loop"><code>task._loop()</code></a>, the agent's sandboxed write becomes an unsandboxed command. See
 <a href="security.html#example">One attack, end to end</a>.</p></details>
@@ -95,7 +95,7 @@ LM Studio owns that file (<a class="ref" href="api-install.html#verify_model"><c
 </ol>
 
 <div class="pager"><a href="howto.html">← Contributor recipes</a><a href="glossary.html">Glossary →</a></div>
-<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai-mac 0.2.0 source. Learning pages live in
 <code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
 changing either.</footer>
 </main>

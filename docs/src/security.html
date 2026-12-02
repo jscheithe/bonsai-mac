@@ -1,6 +1,6 @@
 <!-- title: Security model | nav: Learn | order: 80 -->
 <h1>Security model</h1>
-<p class="lede">bonsai lets a model act on your computer without asking. This page explains what that model can
+<p class="lede">bonsai-mac lets a model act on your computer without asking. This page explains what that model can
 reach, which part of the code stops it from reaching further, and what is not covered. If you change code near any of
 these boundaries, read the <a href="#rules">rules for contributors</a> at the end.</p>
 
@@ -8,7 +8,7 @@ these boundaries, read the <a href="#rules">rules for contributors</a> at the en
 <p>In <code>bonsai task</code> and <code>bonsai eval run</code>, every file edit and shell command the agent chooses
 runs automatically (<code>kilo run --auto</code>). The model can be steered by anything it reads: a comment in the
 code, a README, test output, a web page a test downloads. This is <em>prompt injection</em>, and no prompt wording
-reliably prevents it. So bonsai treats the agent's actions, and anything the agent could have written, as untrusted,
+reliably prevents it. So bonsai-mac treats the agent's actions, and anything the agent could have written, as untrusted,
 and puts the protection in the operating system and in the runner, not in the prompt.</p>
 
 <h2 id="zones">Trust zones</h2>
@@ -17,7 +17,7 @@ and puts the protection in the operating system and in the runner, not in the pr
   <rect class="zone out" x="10" y="10" width="880" height="340" rx="14"/>
   <text x="26" y="34" class="small">your account: full access to your files, keys and the network</text>
   <rect class="box accent" x="34" y="56" width="230" height="110" rx="10"/>
-  <text x="149" y="84" text-anchor="middle" class="title">bonsai runner</text>
+  <text x="149" y="84" text-anchor="middle" class="title">bonsai-mac runner</text>
   <text x="149" y="104" text-anchor="middle" class="small">trusted code, unsandboxed</text>
   <text x="149" y="122" text-anchor="middle" class="small">must never execute or write</text>
   <text x="149" y="138" text-anchor="middle" class="small">what the agent controls</text>
@@ -32,7 +32,7 @@ and puts the protection in the operating system and in the runner, not in the pr
   <text x="450" y="274" text-anchor="middle" class="small">code, .git/, .bonsai/, kilo.json</text>
   <text x="450" y="292" text-anchor="middle" class="small">untrusted data after any session</text>
   <rect class="zone" x="636" y="50" width="236" height="140" rx="12"/>
-  <text x="648" y="70" class="small">check sandbox (bonsai's code)</text>
+  <text x="648" y="70" class="small">check sandbox (bonsai-mac's code)</text>
   <rect class="box" x="656" y="82" width="196" height="90" rx="10"/>
   <text x="754" y="110" text-anchor="middle" class="title">eval checks</text>
   <text x="754" y="130" text-anchor="middle" class="small">no network, no home folder,</text>
@@ -66,7 +66,7 @@ must treat its content as possibly hostile.</p>
 <tr><td>secrets published with eval artifacts or sent for analysis</td><td>scanner over the artifacts; analysis refuses without <code>--force</code></td><td>[[secrets.scan_tree]], [[evals.analyze]]</td></tr>
 <tr><td>a tampered or different model file</td><td>pinned commit and SHA-256; mismatch deleted; found files hashed once</td><td>[[install.download]], [[install.verify_model]]</td></tr>
 <tr><td><code>bonsai stop</code> killing unrelated programs</td><td>only processes named llama-swap / llama-server</td><td>[[server.is_own_process]]</td></tr>
-<tr><td>uninstall deleting too much</td><td>only folders that are clearly bonsai's</td><td>[[install.safe_to_delete]]</td></tr>
+<tr><td>uninstall deleting too much</td><td>only folders that are clearly bonsai-mac's</td><td>[[install.safe_to_delete]]</td></tr>
 </tbody></table>
 
 <h2 id="example">One attack, end to end</h2>
@@ -92,7 +92,7 @@ must treat its content as possibly hostile.</p>
     <code>~/.ssh</code>, tokens and browser data and copy them into project files, logs or commits. Review diffs before
     you push. For untrusted repositories, use a separate macOS user account (see the README).</li>
   <li><strong>Everything inside the project</strong> can be changed or deleted. Use git.</li>
-  <li><strong>Your own git, later.</strong> bonsai's git calls are guarded; your own <code>git status</code> in that
+  <li><strong>Your own git, later.</strong> bonsai-mac's git calls are guarded; your own <code>git status</code> in that
     folder is not. If a run stopped because of planted git settings, clean <code>.git/config</code> first.</li>
   <li><strong>The model server</strong> has no password. Any local program, and in theory a web page through DNS
     rebinding, can use it and read its request log while it runs.</li>

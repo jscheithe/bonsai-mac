@@ -6,11 +6,11 @@ skim the headings and move on to <a href="architecture.html">Architecture</a>.</
 <h2 id="tokens">Tokens and the context window</h2>
 <p>A language model reads and writes <strong>tokens</strong>, pieces of words (roughly 3–4 characters of code
 each). Everything the model can "see" at once (the system prompt, the conversation, every file it has read and
-every command output) has to fit in its <strong>context window</strong>, measured in tokens. bonsai's profiles
+every command output) has to fit in its <strong>context window</strong>, measured in tokens. bonsai-mac's profiles
 use windows of 48K, 96K and 128K tokens (K = 1,024).</p>
 <p>A coding agent fills the window quickly: Kilo's own instructions and tool definitions take about 15,000 tokens
 ([[config.KILO_PROMPT_TOKENS]]) before you have said anything, and reading one 4,000-line C file can take
-40,000 more. When the window is full, something has to give. That one fact drives most of bonsai's design.</p>
+40,000 more. When the window is full, something has to give. That one fact drives most of bonsai-mac's design.</p>
 
 <h2 id="prefill-decode">Prefill and decode</h2>
 <p>Generating an answer has two phases with very different speeds on this hardware:</p>
@@ -20,7 +20,7 @@ use windows of 48K, 96K and 128K tokens (K = 1,024).</p>
 </tbody></table>
 <p>So a fresh session, which must prefill Kilo's 15K-token prompt, waits about four minutes for its first token.
 Later turns reuse the server's <em>prompt cache</em> (the already-processed prefix) and answer in seconds. This is
-why bonsai measures "session start-up" separately (<code>first_step_s</code> in [[events.Stats]]) and why its
+why bonsai-mac measures "session start-up" separately (<code>first_step_s</code> in [[events.Stats]]) and why its
 provider timeout in Kilo is 90 minutes ([[kilo.provider_block]]).</p>
 
 <h2 id="kv">The KV cache, and why context costs memory</h2>
@@ -45,7 +45,7 @@ the kernel's memory pressure ([[server.memory]]), and <code>bonsai bench</code> 
 <h2 id="quant">GGUF and a 2-bit model</h2>
 <p>The model file is a <strong>GGUF</strong>, llama.cpp's format. "Ternary" means the weights are stored with about
 two bits each instead of sixteen, which is how a 27-billion-parameter model fits in 7.1 GiB. It needs a recent
-llama.cpp build ([[install.MIN_LLAMA_BUILD]]). bonsai pins the exact file by commit and SHA-256
+llama.cpp build ([[install.MIN_LLAMA_BUILD]]). bonsai-mac pins the exact file by commit and SHA-256
 ([[config.MODEL_REVISION]], [[config.MODEL_SHA256]]) because the profiles, measurements and chat template were all
 made with that file.</p>
 
@@ -54,7 +54,7 @@ made with that file.</p>
 OpenAI-compatible HTTP API (<code>/v1/chat/completions</code>). Changing the context size means restarting it.
 <strong>llama-swap</strong> sits in front: it listens on <code>127.0.0.1:1235</code>, looks at the <code>model</code>
 field of each request (<code>bonsai-lite</code>, <code>bonsai-long</code>, …), starts the matching llama-server
-command if it isn't the one running, and unloads it after a period of idle time. bonsai writes llama-swap's config
+command if it isn't the one running, and unloads it after a period of idle time. bonsai-mac writes llama-swap's config
 from the profile table on every start ([[server.swap_config]]).</p>
 
 <h2 id="agent">Coding agents and Kilo</h2>
@@ -62,16 +62,16 @@ from the profile table on every start ([[server.swap_config]]).</p>
 (read a file, search, edit, run a shell command); the agent runs the tool and feeds the result back; repeat. One
 round trip is a <strong>step</strong>; a conversation is a <strong>session</strong>. Kilo is such an agent, with a
 terminal UI (<code>kilo</code>) and a scriptable mode (<code>kilo run</code>) that prints one JSON event per line.
-bonsai reads those events ([[events.py]]).</p>
+bonsai-mac reads those events ([[events.py]]).</p>
 <p>Words you will meet in the code:</p>
 <ul>
-  <li><strong>provider / model</strong>: where Kilo sends requests. bonsai registers a provider <code>bonsai</code>
+  <li><strong>provider / model</strong>: where Kilo sends requests. bonsai-mac registers a provider <code>bonsai</code>
     with one model per profile, so Kilo names them <code>bonsai/bonsai-long</code> and so on.</li>
-  <li><strong>agent</strong>: a named set of instructions and permissions, written as a markdown file. bonsai installs
+  <li><strong>agent</strong>: a named set of instructions and permissions, written as a markdown file. bonsai-mac installs
     <code>bonsai-task</code> (<code>src/bonsai/data/kilo-agent.md</code>).</li>
   <li><strong><code>--auto</code></strong>: approve every tool call without asking. Convenient, and the reason the
     sandbox matters.</li>
-  <li><strong>sandbox</strong>: Kilo's own OS-level fence for tools: writes only inside the project, no network. bonsai
+  <li><strong>sandbox</strong>: Kilo's own OS-level fence for tools: writes only inside the project, no network. bonsai-mac
     refuses to auto-approve without it ([[task.require_sandbox]]).</li>
   <li><strong>variant</strong>: reasoning effort (<code>low</code>/<code>medium</code>/<code>high</code>). The bundled
     chat template maps Kilo's <code>high</code> to the model's <code>xhigh</code>.</li>
@@ -89,7 +89,7 @@ to answer ([[config.REASONING_BUDGET_MESSAGE]]). Each profile sets its own cap.<
 
 <h2 id="why-task">Why <code>bonsai task</code> exists</h2>
 <p>Put the pieces together: a big job needs more context than any profile has; compaction is slow and loses
-detail; every fresh session costs minutes of prefill. bonsai's answer:</p>
+detail; every fresh session costs minutes of prefill. bonsai-mac's answer:</p>
 <ol>
   <li>Write the plan down in files (<code>.bonsai/</code>), so no session has to remember anything.</li>
   <li>Split the job into many small tasks, each sized to a fraction of the window.</li>

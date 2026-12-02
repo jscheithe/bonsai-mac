@@ -296,7 +296,13 @@ def cmd_eval(a, s: Settings) -> int:
             except evals.EvalError:
                 root = Path.cwd() / "evals"  # first task: start a collection here
         else:
-            root = evals.find_root()
+            try:
+                root = evals.find_root()
+            except evals.EvalError:
+                evals.no_collection()
+                return 1 if a.eval_cmd else 0
+        if not a.eval_cmd:
+            return evals.overview(root, s)
         if a.eval_cmd == "list":
             return evals.list_runs(root)
         if a.eval_cmd == "new":
@@ -310,7 +316,7 @@ def cmd_eval(a, s: Settings) -> int:
             from . import suites
             if not a.name:
                 return suites.list_all(root, s)
-            return suites.run(root, a.name, s, list_only=a.list)
+            return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes)
         if a.eval_cmd == "report":
             return evals.report_cmd(root, a.run)
         if a.eval_cmd == "analyze":
@@ -428,7 +434,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = add("eval", cmd_eval, "Repeatable agent runs collected in evals/runs/ for later analysis.")
     sp.add_argument("--evals", help="evals directory (default: ./evals or the nearest parent)")
-    esub = sp.add_subparsers(dest="eval_cmd", parser_class=_Parser, required=True)
+    esub = sp.add_subparsers(dest="eval_cmd", parser_class=_Parser)
     esub.add_parser("list", help="tasks and runs")
     e = esub.add_parser("new", help="scaffold a new task in evals/tasks/")
     e.add_argument("name", help="task name, e.g. parson-json-pointer")
@@ -457,6 +463,7 @@ def build_parser() -> argparse.ArgumentParser:
                                     "one after another. Ctrl-C stops; the same command continues.")
     e.add_argument("name", nargs="?", help="suite name (omit to list the suites)")
     e.add_argument("--list", action="store_true", help="show the entries and their runs; start nothing")
+    e.add_argument("-y", "--yes", action="store_true", help="start without asking")
     e.add_argument("--unsafe-no-sandbox", action="store_true",
                    help="run without Kilo's sandbox and without the check sandbox (VM only)")
     e = esub.add_parser("report", help="rerun the checks and rewrite report.md")

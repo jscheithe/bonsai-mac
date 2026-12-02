@@ -16,8 +16,9 @@ parson-json-pointer -p long
 parson-json-pointer --mode single -p max
 
 # 3. Window or speed: f16 KV decodes ~35% faster; sessions that fill the window
-#    end and resume from the checkpoint. fast36 is a custom profile: add it to
-#    ~/.config/bonsai/config.json first (see the README), or this line is skipped.
+#    end and resume from the checkpoint. fast36 trades 12K of fast's window for
+#    ~0.8 GB less memory; it is defined here, for this suite's runs only.
+profile fast36 {"context": 36864, "kv": "f16", "wired_gb": 12.5}
 parson-json-pointer -p fast
 parson-json-pointer -p fast36
 

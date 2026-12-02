@@ -14,10 +14,16 @@ llama.cpp and Kilo, with memory-safe profiles and a runner for long tasks.</p>
 > automatic control over files on your computer. Read [Security](#security) before
 > you run long tasks, and use it at your own risk.
 
-**bonsai** runs [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF),
+**bonsai-mac** runs [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF),
 a 2-bit 27B model, entirely on an Apple Silicon Mac with 16 GB of memory. It uses
 the model with the [Kilo](https://kilo.ai) coding agent. Nothing leaves your machine.
 It is an independent project, not affiliated with Prism ML, Kilo or Apple.
+
+> [!NOTE]
+> **About the name.** *bonsai-mac* is this project; the command it installs is
+> `bonsai`. The Bonsai model is made by [Prism ML](https://huggingface.co/prism-ml).
+> bonsai-mac only downloads and runs it; the author of bonsai-mac is not involved
+> in developing the model.
 
 It takes care of the fiddly parts:
 
@@ -82,7 +88,7 @@ continues the task from its newest checkpoint. A task that fills the context
 three sessions in a row stops the run, so you can split it or pick a larger profile.
 Stop with Ctrl-C at any time and resume with `bonsai task`. Every project folder
 keeps its own plan, so several jobs can be paused at once; only one should run
-at a time, because they share the model server (bonsai asks before starting a
+at a time, because they share the model server (bonsai-mac asks before starting a
 second one; runs on other Kilo models don't count). Each call has a time limit of 12 hours by default, enough for an
 overnight run; the start banner shows when it ends, and `--max-minutes` changes
 it. Resuming starts a new limit, and the summary shows the total across calls. The
@@ -98,12 +104,12 @@ send a follow-up while you're away. Turn it on with `kilo remote`, `/remote`
 in a Kilo session, `KILO_REMOTE=1`, or `"remote_control": true` in your Kilo
 config ([Kilo blog](https://blog.kilo.ai/p/use-custom-models-on-remote-sessions)).
 After a config change, run `kilo daemon restart` so task sessions pick it up.
-bonsai notes at the start of a run when remote mode is on.
+bonsai-mac notes at the start of a run when remote mode is on.
 
 Know what you're switching on:
 
 - **Your Kilo account becomes a remote control for this Mac.** Anyone signed in
-  to it can send instructions to an agent that bonsai lets act without asking.
+  to it can send instructions to an agent that bonsai-mac lets act without asking.
   Use a strong, unique password (and two-factor sign-in if your account offers
   it), and enable the app lock on your phone.
 - **Session content leaves your Mac.** Prompts, the code the agent reads and
@@ -113,7 +119,7 @@ Know what you're switching on:
   from, or in its subfolders. Start `kilo remote` in your project folder, not in
   your home folder.
 - Remote sessions still run on your Mac under your Kilo config, so the sandbox
-  should still apply. bonsai's tests cover the sandbox locally, but not with
+  should still apply. bonsai-mac's tests cover the sandbox locally, but not with
   remote mode. Turn remote mode off when you don't need it.
 
 ## Commands
@@ -133,7 +139,7 @@ Know what you're switching on:
 | `bonsai autostart on\|off` | start the server at login |
 | `bonsai clean` | delete the Kilo sessions a task run created |
 | `bonsai uninstall` | remove what setup installed (asks first) |
-| `bonsai eval …` | repeatable agent runs: `list`, `new`, `check`, `run`, `suite`, `report`, `analyze`; `--model` compares with any Kilo model, see [evals/](evals/README.md) |
+| `bonsai eval …` | repeatable agent runs: `list`, `new`, `check`, `run`, `suite`, `report`, `analyze`; `--model` compares with any Kilo model. `bonsai eval` alone shows what is there and how to start; see [evals/](evals/README.md) |
 
 Every command has `--help`.
 
@@ -176,7 +182,10 @@ uses. Changes apply at the next `bonsai start --restart`.
 A new name under `profiles` adds a profile, based on `lite`. For example,
 `"fast36": { "context": 36864, "kv": "f16", "wired_gb": 12.5 }` trades window
 for memory: f16 KV takes 64 KiB per token, so 12K fewer tokens free ~0.8 GB.
-bonsai registers new profiles with Kilo the next time you use them.
+bonsai-mac registers new profiles with Kilo the next time you use them, and
+restarts a running model server that doesn't serve them yet (unless a task run
+is using it). An eval suite can also define profiles for its own runs (see
+[evals/](evals/README.md)).
 
 The measurements behind the profiles, and why other settings lost, are in
 [docs/measurements.md](docs/measurements.md).
@@ -211,18 +220,18 @@ For the full story, with diagrams and links into the code, see the
 file edit and shell command it chooses runs automatically. The model can be
 steered by anything it reads, such as code comments, READMEs or test output
 ("prompt injection"). Treat it like running a stranger's script in your project.
-What bonsai does about that:
+What bonsai-mac does about that:
 
 | risk | protection | what remains |
 |---|---|---|
-| The agent changes or deletes files outside the project | bonsai refuses to auto-approve unless **Kilo's sandbox** is on. `bonsai setup` turns it on. Shell commands and file tools can then write only inside the project (plus Kilo's own state folder and any `sandbox.writable_paths` you add). | Everything inside the project can be changed. Use git and review the diff. |
-| The agent plants something that bonsai itself then runs or writes outside the sandbox | bonsai runs git with hooks and `core.fsmonitor` switched off, and stops the run if a session adds git settings that run programs (filters, diff drivers, `core.sshCommand`, includes, …). It refuses to write through symlinks or hard links in `.bonsai/`, and checks before every session that Kilo's sandbox settings for the project (a project `kilo.json` is inside the project) have not changed. | Commits made with `--commit` skip your git hooks. Before running git in the folder yourself, look at what changed in `.git/`. |
-| The agent sends data to the internet | Kilo's sandbox blocks network access from commands and tools (`sandbox.network: "deny"`; bonsai refuses `"allow"`). | The model itself runs on your Mac, so nothing leaves through it. |
+| The agent changes or deletes files outside the project | bonsai-mac refuses to auto-approve unless **Kilo's sandbox** is on. `bonsai setup` turns it on. Shell commands and file tools can then write only inside the project (plus Kilo's own state folder and any `sandbox.writable_paths` you add). | Everything inside the project can be changed. Use git and review the diff. |
+| The agent plants something that bonsai-mac itself then runs or writes outside the sandbox | bonsai-mac runs git with hooks and `core.fsmonitor` switched off, and stops the run if a session adds git settings that run programs (filters, diff drivers, `core.sshCommand`, includes, …). It refuses to write through symlinks or hard links in `.bonsai/`, and checks before every session that Kilo's sandbox settings for the project (a project `kilo.json` is inside the project) have not changed. | Commits made with `--commit` skip your git hooks. Before running git in the folder yourself, look at what changed in `.git/`. |
+| The agent sends data to the internet | Kilo's sandbox blocks network access from commands and tools (`sandbox.network: "deny"`; bonsai-mac refuses `"allow"`). | The model itself runs on your Mac, so nothing leaves through it. |
 | The agent reads your secrets (`~/.ssh`, tokens, browser data) | **Not prevented.** Kilo's sandbox restricts writes and network, not reads. | The agent can copy what it reads into project files, logs and commits. Review changes before you push them. For untrusted repositories, use a separate macOS user account (see below). |
-| Eval checks run code the agent wrote | Checks run in a separate sandbox (Seatbelt on macOS, bubblewrap on Linux): no network, no access to your home folder, writes only to the run and temp folders, only a short list of environment variables (no tokens from your shell), no terminal, and no way to start programs outside it (LaunchServices, Apple Events, launchd jobs, the Linux session bus). bonsai tests that sandbox before every use and refuses to run checks if it doesn't hold. | |
+| Eval checks run code the agent wrote | Checks run in a separate sandbox (Seatbelt on macOS, bubblewrap on Linux): no network, no access to your home folder, writes only to the run and temp folders, only a short list of environment variables (no tokens from your shell), no terminal, and no way to start programs outside it (LaunchServices, Apple Events, launchd jobs, the Linux session bus). bonsai-mac tests that sandbox before every use and refuses to run checks if it doesn't hold. | |
 | Eval results get published with secrets in them | Run artifacts are scanned for common key and token formats. Hits are flagged in `report.md`, and `eval analyze --model` refuses to send such a run anywhere. | The scanner only knows common formats. Read what you publish. |
 | Other programs use the model server | It only listens on `127.0.0.1`. | It has no password, so any program on your Mac (and, in theory, a malicious web page through DNS rebinding) can use the model and read its request log. Run `bonsai stop` when you don't need it. |
-| Tampered downloads | The model comes from a pinned commit of the Hugging Face repository and must match a SHA-256 built into bonsai (a file that doesn't match is deleted). `bonsai setup` also checks a model it finds elsewhere, e.g. from LM Studio, once. llama.cpp and llama-swap come from Homebrew, Kilo from npm. | llama-swap comes from its author's own Homebrew tap, not homebrew-core. |
+| Tampered downloads | The model comes from a pinned commit of the Hugging Face repository and must match a SHA-256 built into bonsai-mac (a file that doesn't match is deleted). `bonsai setup` also checks a model it finds elsewhere, e.g. from LM Studio, once. llama.cpp and llama-swap come from Homebrew, Kilo from npm. | llama-swap comes from its author's own Homebrew tap, not homebrew-core. |
 | Eval tasks from other people | — | A task's checks are shell commands. Only run tasks you trust. |
 
 `--unsafe-no-sandbox` turns these guards off. Only use it inside a virtual
@@ -241,7 +250,7 @@ Apple's own folders (Desktop, Documents, Library, …) are locked.
    your `~/Public` folder.
 3. Keep the model and its server in your own account (`bonsai start`, or
    `bonsai autostart on`). The agent account reaches it on `127.0.0.1`. As
-   `agent`, install Kilo and bonsai and run `bonsai setup --skip-model`. Setup
+   `agent`, install Kilo and bonsai-mac and run `bonsai setup --skip-model`. Setup
    reports the model and runtime as missing there, which is expected; it still
    connects Kilo and turns on the sandbox.
 4. Keep the projects the agent works on in its own home folder, and copy results
@@ -251,7 +260,7 @@ This is worth it for untrusted repositories, or when remote mode is on. For
 your own code it's usually more friction than benefit; Kilo's sandbox already
 blocks writes outside the project and network access.
 
-Kilo's sandbox was tested with bonsai on Linux (bubblewrap): writes outside the
+Kilo's sandbox was tested with bonsai-mac on Linux (bubblewrap): writes outside the
 project and network access were blocked, for both `kilo run` and the daemon.
 On macOS Kilo uses Seatbelt. See Kilo's
 [sandboxing docs](https://kilo.ai/docs/getting-started/settings/sandboxing).
@@ -279,7 +288,7 @@ uv tool uninstall bonsai-mac  # then remove the command itself
 ```
 
 `bonsai uninstall` stops the server and removes the login item. It also removes
-bonsai's settings, state and logs, plus the `bonsai` provider, agent and command
+bonsai-mac's settings, state and logs, plus the `bonsai` provider, agent and command
 from Kilo's config. It asks separately before deleting the downloaded model
 (7.1 GB). A model that came from LM Studio is never touched.
 
@@ -302,9 +311,9 @@ model, how the tests work, recipes, exercises, and a reference generated from th
 code. Learning pages are written in `docs/src/`; run `python3 tools/gendocs.py`
 after changing them or the code (a test fails if `docs/html/` is out of date).
 
-The pictures in `docs/images/` are SVGs rendered from bonsai's own output by
+The pictures in `docs/images/` are SVGs rendered from bonsai-mac's own output by
 `tools/screenshots.sh`. The `bonsai task` example (`tools/example_task.py`) is a
-made-up session drawn with bonsai's real renderer.
+made-up session drawn with bonsai-mac's real renderer.
 
 ## License
 

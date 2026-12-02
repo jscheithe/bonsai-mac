@@ -4,7 +4,7 @@
 <table><thead><tr><th>term</th><th>meaning</th></tr></thead><tbody>
 <tr><td>auto-approve</td><td><code>kilo run --auto</code>: every tool call runs without asking. Only allowed inside Kilo's sandbox ([[task.require_sandbox]]).</td></tr>
 <tr><td>checkpoint</td><td>A progress record the agent writes with <code>bonsai checkpoint</code> ([[plan.Plan.checkpoint]]): one journal line plus an update of its task.</td></tr>
-<tr><td>check sandbox</td><td>bonsai's own OS sandbox for eval checks, stricter than Kilo's ([[sandbox.Sandbox]]).</td></tr>
+<tr><td>check sandbox</td><td>bonsai-mac's own OS sandbox for eval checks, stricter than Kilo's ([[sandbox.Sandbox]]).</td></tr>
 <tr><td>compaction</td><td>Kilo summarising a full session to continue. <code>bonsai task</code> ends the session instead ([[task.ContextGuard]]).</td></tr>
 <tr><td>context guard</td><td>Ends a session just before Kilo would compact ([[task.ContextGuard]]).</td></tr>
 <tr><td>conversation budget</td><td>Context minus output reserve minus Kilo's prompt: the room a task really has ([[config.Profile.conversation_budget]]).</td></tr>
@@ -21,13 +21,13 @@
 <tr><td>multi / single mode</td><td>Eval modes: the task loop with many short sessions vs one long Kilo session.</td></tr>
 <tr><td>normalise</td><td>The runner recomputing plan status and next task from the task list ([[plan.Plan.normalize]]).</td></tr>
 <tr><td>one-task guard</td><td>Ends a session shortly after its task is done or blocked ([[task.OneTaskGuard]]).</td></tr>
-<tr><td>pin</td><td>The exact model build bonsai expects: commit, SHA-256 and size ([[config.MODEL_SHA256]]).</td></tr>
+<tr><td>pin</td><td>The exact model build bonsai-mac expects: commit, SHA-256 and size ([[config.MODEL_SHA256]]).</td></tr>
 <tr><td>profile</td><td>A server configuration: context size, KV format, output reserve, reasoning budget ([[config.Profile]]). Kilo sees it as model <code>bonsai/bonsai-&lt;name&gt;</code>.</td></tr>
 <tr><td>program-running git setting</td><td>A repository config key that makes git execute something: fsmonitor, filter or diff drivers, hooks path, includes… ([[gitsafe.RISKY_KEYS]]).</td></tr>
 <tr><td>prompt injection</td><td>Text the model reads (code, docs, output) that steers what it does.</td></tr>
 <tr><td>reasoning budget</td><td>Server-side cap on thinking tokens per answer ([[config.Profile]] <code>reasoning_budget</code>).</td></tr>
 <tr><td>runner</td><td>The <code>bonsai task</code> process: unsandboxed, trusted, supervises the sessions ([[task.run_task]]).</td></tr>
-<tr><td>session</td><td>One Kilo conversation (one <code>kilo run</code>). bonsai gives each task a fresh one.</td></tr>
+<tr><td>session</td><td>One Kilo conversation (one <code>kilo run</code>). bonsai-mac gives each task a fresh one.</td></tr>
 <tr><td>step</td><td>One model request and its tool calls; Kilo emits a <code>step_finish</code> event per step.</td></tr>
 <tr><td>suite</td><td>A text file of eval runs that resumes where it stopped ([[suites.run]]).</td></tr>
 <tr><td>T0</td><td>The first task of every plan: break the goal into small tasks.</td></tr>

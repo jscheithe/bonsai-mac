@@ -19,7 +19,7 @@ command-like single words (<code>bonsai task list</code> is a mistake, not a goa
     <code>bonsai task</code>, or <code>--restart</code>); no goal and no plan is refused too.</li>
   <li><strong>Lock.</strong> [[plan.Plan.lock_owner]] reads the pid in <code>.bonsai/lock</code> and checks the
     process is alive. A live owner means another runner is working here.</li>
-  <li><strong>Kilo.</strong> [[task.require_kilo_setup]] needs the <code>kilo</code> binary and bonsai's provider and
+  <li><strong>Kilo.</strong> [[task.require_kilo_setup]] needs the <code>kilo</code> binary and bonsai-mac's provider and
     agent in Kilo's config.</li>
   <li><strong>Target.</strong> [[task.resolve_target]] turns <code>--profile</code> or <code>--model</code> into a
     [[task.Target]]: a local profile, or any other model Kilo knows (validated against <code>kilo models</code>).</li>
@@ -28,7 +28,7 @@ command-like single words (<code>bonsai task list</code> is a mistake, not a goa
   <li><strong>Sandbox.</strong> [[task.require_sandbox]] asks Kilo for its resolved configuration in this folder
     ([[kilo.sandbox_config]]) and refuses unless <code>sandbox.enabled</code> is true and the network is denied.</li>
   <li><strong>git settings.</strong> [[task.check_git_config]] lists repository settings that make git run
-    programs and compares them with what bonsai accepted last time in this project (see
+    programs and compares them with what bonsai-mac accepted last time in this project (see
     <a href="security.html#git">Security</a>).</li>
 </ol>
 
@@ -46,7 +46,7 @@ Then:</p>
     <code>bonsai status</code> can find the run from any directory;</li>
   <li>[[task.keep_awake]] starts <code>caffeinate</code> (macOS) tied to this pid;</li>
   <li>[[kilo.ensure_daemon]] starts or reuses Kilo's daemon. A daemon started before the Kilo config last changed is
-    <em>stale</em> (it may still run with old, perhaps unsandboxed settings), so bonsai runs sessions standalone
+    <em>stale</em> (it may still run with old, perhaps unsandboxed settings), so bonsai-mac runs sessions standalone
     instead.</li>
 </ul>
 <p>Everything after this point runs inside <code>try … finally</code>: however the loop ends, the lock is released,

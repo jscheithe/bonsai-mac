@@ -24,6 +24,23 @@ evals/
     repo/                  the working copy (not tracked, see below)
 ```
 
+## Getting started
+
+The tasks and suites live in this repository, not in the installed tool, so run
+the commands from a clone (or pass `--evals DIR`):
+
+```sh
+git clone https://github.com/jscheithe/bonsai-mac && cd bonsai-mac
+bonsai eval                                        # what is here, and how to start
+bonsai eval run parson-array-find --dry-run        # what a run would do; nothing starts
+bonsai eval run parson-array-find                  # the quickest real run (about an hour)
+bonsai eval suite local --list                     # a planned series, and what it compares
+```
+
+Every run works unattended: it clones the task's repository, lets the agent
+work without asking (inside Kilo's sandbox), checks the result in a second
+sandbox and writes `runs/<run-id>/report.md`.
+
 ## Running
 
 ```sh
@@ -57,15 +74,34 @@ Two suites come with the collection:
 
 - **`local`**: the local experiments, quickest answers first. Task setup vs one
   session on the easy task; the reference job on `long` and in one 128K session;
-  window vs speed with `fast` and a custom 36K `fast36`; and the hard job in one
+  window vs speed with `fast` and a 36K `fast36` (defined in the suite); and the hard job in one
   session and with the task setup. About 2-4 days in total.
 - **`cloud`**: the same jobs on Qwen3.8 27B (the full-precision model Bonsai 2.5
   is based on) and the reference job on Bonsai 2. It costs money and needs no
   local model, so it can run in a second terminal while `local` runs.
 
-A line that can't run (an unknown task or profile) is shown as invalid and
-skipped. A run counts as finished when its status is `complete`, `timeout` or
-`stopped`.
+Before a suite starts, bonsai-mac shows its description (the comment block at
+the top of the file), how many runs are left, their time limits and whether
+any send code to a cloud provider, and asks once (`-y` skips the question).
+Kilo's setup and sandbox are checked once up front, and two runs in a row that
+fail within two minutes stop the suite: that points at the setup, not the task.
+
+A line that can't run (an unknown task, an unknown profile, or a model Kilo
+doesn't have) is shown as invalid and skipped. A run counts as finished when
+its status is `complete`, `timeout` or `stopped`.
+
+A suite can define its own profiles, with the same keys as `profiles` in
+`config.json` (based on `lite`), so an experiment needs no setup:
+
+```
+profile fast36 {"context": 36864, "kv": "f16", "wired_gb": 12.5}
+parson-json-pointer -p fast36
+```
+
+These profiles exist only for the suite's runs, and can't replace a built-in
+one. If the model server is already running without the profile, bonsai-mac
+restarts it, unless another task run uses it or it is pinned with
+`bonsai start --only`.
 
 ### Comparing with other models
 
@@ -116,14 +152,14 @@ prefill of Kilo's prompt). Compare, for example:
 ```sh
 bonsai eval run parson-json-pointer -p long
 bonsai eval run parson-json-pointer -p fast
-bonsai eval run parson-json-pointer -p fast36   # a custom profile, see the main README
+bonsai eval run parson-json-pointer -p fast36   # a custom profile: add it to config.json first (see the main README)
 ```
 
 A run clones the task's repository at the pinned commit into `runs/<id>/repo/`
 and removes the remote. In multi-session mode the agent's work is committed
 after every session, so `repo/` has a readable history.
 
-When the run ends, or you press Ctrl-C, bonsai commits whatever is left. It
+When the run ends, or you press Ctrl-C, bonsai-mac commits whatever is left. It
 then exports the patch, logs and plan, runs the checks and writes `report.md`.
 Machine-specific paths are replaced with `<repo>` and `~`, so everything except
 `repo/` can be committed.
@@ -223,7 +259,7 @@ Checks run in the working copy with `$TASK_DIR` set to the task directory and
 pass when they exit 0. They run inside a sandbox, because they build and run code
 the agent wrote: no network, no access to your home folder except the working
 copy and the task directory, and writes only to the working copy and a temp
-folder. bonsai tests the sandbox before use and refuses to run checks if it
+folder. bonsai-mac tests the sandbox before use and refuses to run checks if it
 doesn't hold. `--unsafe-no-sandbox` overrides that; use it only in a VM. `repo` can also be a local path, relative to the task
 directory.
 
@@ -245,5 +281,5 @@ the reference (passes) and deliberately broken references (fail).
 ## Runs
 
 - `2026-12-01-parson-json-pointer-single-max`: the single-session run from
-  bonsai 1.x, imported. It passes both checks: 406 parson tests and 44/44 hidden
+  an earlier version of bonsai-mac, imported. It passes both checks: 406 parson tests and 44/44 hidden
   tests. No session logs were kept at the time.

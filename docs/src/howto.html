@@ -51,6 +51,10 @@ the stop conditions in [[task._loop]]. Each has tests in <code>tests/test_task.p
   <li><code>bonsai eval check my-task</code>: feature checks must fail on the baseline, and everything must pass with
     the reference ([[evals.check_task]]). Break the reference on purpose once to see that a test notices.</li>
   <li><code>bonsai eval run my-task --dry-run</code>, then for real.</li>
+  <li>To compare setups, add lines to a suite in <code>evals/suites/</code>. A profile only the experiment needs goes
+    in the suite file itself (<code>profile name {json}</code>), not in everyone's config. Write the comment block at
+    the top for a newcomer: what the suite compares and roughly how long it takes; it is shown before the suite
+    starts.</li>
 </ol>
 
 <h2 id="secret-pattern">Teach the scanner a new secret format</h2>
@@ -92,6 +96,6 @@ and download again.</p>
 </ul>
 
 <h2 id="screenshots">Refresh the README pictures</h2>
-<p><code>sh tools/screenshots.sh</code> renders <code>docs/images/*.svg</code> from bonsai's real output with
+<p><code>sh tools/screenshots.sh</code> renders <code>docs/images/*.svg</code> from bonsai-mac's real output with
 <code>tools/termshot.py</code>; the <code>bonsai task</code> animation is a made-up session
 (<code>tools/example_task.py</code>) drawn with the real renderer.</p>

@@ -39,7 +39,7 @@ class PlanTests(IsolatedTest):
         self.assertEqual(Plan.next_task(state).id, "T2")
 
     def test_normalize_fixes_stale_next_task_id(self):
-        # The bug from 1.x: T0 finished but next_task_id still said T0,
+        # A bug in earlier versions: T0 finished but next_task_id still said T0,
         # so the next session was named after T0 again.
         add_tasks(self.plan, ("T1", "pending"), ("T2", "pending"))
         state = self.plan.load()

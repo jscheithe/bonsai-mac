@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Architecture · bonsai docs</title>
+<title>Architecture · bonsai-mac docs</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="layout">
 <nav class="side">
-<a class="brand" href="index.html"><span>bonsai</span> docs</a>
-<div class="version">bonsai 2.0.0</div>
+<a class="brand" href="index.html"><span>bonsai-mac</span> docs</a>
+<div class="version">version 0.2.0 · command <code>bonsai</code></div>
 <h4>Start</h4><ul><li><a href="index.html">Start here</a></li></ul><h4>Learn</h4><ul><li><a href="concepts.html">Background concepts</a></li><li><a href="architecture.html" class=current>Architecture</a></li><li><a href="tour-task.html">Life of a task run</a></li><li><a href="plan-files.html">The plan in .bonsai/</a></li><li><a href="tour-server.html">The model server</a></li><li><a href="tour-kilo.html">Kilo integration</a></li><li><a href="evals.html">Evaluations</a></li><li><a href="security.html">Security model</a></li><li><a href="testing.html">How the tests work</a></li></ul><h4>Guides</h4><ul><li><a href="howto.html">Contributor recipes</a></li><li><a href="exercises.html">Check your understanding</a></li><li><a href="glossary.html">Glossary</a></li></ul><h4>Reference</h4><ul><li><a href="cli.html">Command line</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="api.html">API overview</a></li></ul><h4>API</h4><ul><li><a href="api-__init__.html">__init__.py</a></li><li><a href="api-__main__.html">__main__.py</a></li><li><a href="api-bench.html">bench.py</a></li><li><a href="api-cli.html">cli.py</a></li><li><a href="api-config.html">config.py</a></li><li><a href="api-evals.html">evals.py</a></li><li><a href="api-events.html">events.py</a></li><li><a href="api-gitsafe.html">gitsafe.py</a></li><li><a href="api-install.html">install.py</a></li><li><a href="api-kilo.html">kilo.py</a></li><li><a href="api-plan.html">plan.py</a></li><li><a href="api-sandbox.html">sandbox.py</a></li><li><a href="api-secrets.html">secrets.py</a></li><li><a href="api-server.html">server.py</a></li><li><a href="api-suites.html">suites.py</a></li><li><a href="api-task.html">task.py</a></li><li><a href="api-ui.html">ui.py</a></li></ul>
 </nav>
 <main>
@@ -19,7 +19,7 @@
 the code.</p>
 
 <h2 id="processes">The running system</h2>
-<p>During <code>bonsai task</code>, four kinds of process are involved. bonsai itself never talks to the model: it
+<p>During <code>bonsai task</code>, four kinds of process are involved. bonsai-mac itself never talks to the model: it
 starts Kilo sessions and watches what they report.</p>
 
 <svg class="diagram" viewBox="0 0 900 330" role="img" aria-label="Processes during a bonsai task run">
@@ -64,15 +64,15 @@ starts Kilo sessions and watches what they report.</p>
 </svg>
 
 <ul>
-  <li><strong>bonsai</strong> (Python, this repository) is a supervisor. It starts and stops the other processes,
+  <li><strong>bonsai-mac</strong> (Python, this repository) is a supervisor. It starts and stops the other processes,
     generates their configuration, and in <code>bonsai task</code> runs the loop that starts one Kilo session per
     task.</li>
   <li><strong>kilo run</strong> is the agent. It runs inside Kilo's sandbox and is started with <code>--auto</code>,
-    so it edits files and runs commands without asking. Its JSON events on stdout are bonsai's only view of what it
+    so it edits files and runs commands without asking. Its JSON events on stdout are bonsai-mac's only view of what it
     does.</li>
   <li><strong>llama-swap</strong> and <strong>llama-server</strong> serve the model on localhost. They don't know about
-    bonsai or Kilo; they answer HTTP requests.</li>
-  <li>The <strong>project folder</strong> is shared: the agent writes it, bonsai reads it between sessions. Treating
+    bonsai-mac or Kilo; they answer HTTP requests.</li>
+  <li>The <strong>project folder</strong> is shared: the agent writes it, bonsai-mac reads it between sessions. Treating
     its content as untrusted is the core of the <a href="security.html">security model</a>.</li>
 </ul>
 
@@ -121,7 +121,7 @@ every import edge.</p>
 <tr><td><a class="ref" href="api-gitsafe.html"><code>gitsafe.py</code></a></td><td>running git in a folder the agent could tamper with</td><td><a class="ref" href="api-gitsafe.html#run"><code>gitsafe.run()</code></a></td></tr>
 <tr><td><a class="ref" href="api-secrets.html"><code>secrets.py</code></a></td><td>a scanner for keys and tokens in run artifacts</td><td><a class="ref" href="api-secrets.html#scan_tree"><code>secrets.scan_tree()</code></a></td></tr>
 <tr><td><a class="ref" href="api-bench.html"><code>bench.py</code></a></td><td><code>bonsai bench</code>: speed and memory per profile</td><td><a class="ref" href="api-bench.html#run"><code>bench.run()</code></a></td></tr>
-<tr><td><a class="ref" href="api-ui.html"><code>ui.py</code></a></td><td>colours, symbols, spinner, tables, the bonsai logo, safe printing</td><td><a class="ref" href="api-ui.html#Spinner"><code>ui.Spinner</code></a>, <a class="ref" href="api-ui.html#safe"><code>ui.safe()</code></a></td></tr>
+<tr><td><a class="ref" href="api-ui.html"><code>ui.py</code></a></td><td>colours, symbols, spinner, tables, the bonsai-mac logo, safe printing</td><td><a class="ref" href="api-ui.html#Spinner"><code>ui.Spinner</code></a>, <a class="ref" href="api-ui.html#safe"><code>ui.safe()</code></a></td></tr>
 </tbody></table>
 
 <h2 id="principles">Design decisions worth knowing</h2>
@@ -139,13 +139,13 @@ session is also the runner's decision: guards watch the event stream and stop a 
 task, fills its context, or runs past the time limit.</p>
 
 <h3>Fail closed</h3>
-<p>Where safety is concerned, bonsai refuses rather than guesses: no auto-approved session without Kilo's sandbox
+<p>Where safety is concerned, bonsai-mac refuses rather than guesses: no auto-approved session without Kilo's sandbox
 (<a class="ref" href="api-task.html#require_sandbox"><code>task.require_sandbox()</code></a>), no eval checks unless the check sandbox proves it holds (<a class="ref" href="api-sandbox.html#Sandbox-verify"><code>sandbox.Sandbox.verify()</code></a>), no
 model file that doesn't match the pinned hash (<a class="ref" href="api-install.html#download"><code>install.download()</code></a>), no git run after a session planted settings
 that execute programs (<a class="ref" href="api-gitsafe.html#risky_config"><code>gitsafe.risky_config()</code></a>).</p>
 
 <h3>Standard library only</h3>
-<p>bonsai is installed with <code>uv tool install</code> and must work on a stock macOS Python. HTTP uses
+<p>bonsai-mac is installed with <code>uv tool install</code> and must work on a stock macOS Python. HTTP uses
 <code>urllib</code>, YAML is written by hand (JSON strings are valid YAML, see <a class="ref" href="api-server.html#_yaml_str"><code>server._yaml_str()</code></a>), the tests use
 <code>unittest</code>.</p>
 
@@ -158,7 +158,7 @@ that came from the model can be made safe in one place (<a class="ref" href="api
 <a href="plan-files.html">The plan in .bonsai/</a> for the files inside a project.</p>
 
 <div class="pager"><a href="concepts.html">← Background concepts</a><a href="tour-task.html">Life of a task run →</a></div>
-<footer>Generated by <code>tools/gendocs.py</code> from the bonsai 2.0.0 source. Learning pages live in
+<footer>Generated by <code>tools/gendocs.py</code> from the bonsai-mac 0.2.0 source. Learning pages live in
 <code>docs/src/</code>; reference pages are built from the code. Run <code>python3 tools/gendocs.py</code> after
 changing either.</footer>
 </main>

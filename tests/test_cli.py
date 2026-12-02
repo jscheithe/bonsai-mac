@@ -51,7 +51,8 @@ class CliTests(IsolatedTest):
     def test_version(self):
         rc, out = self.capture(cli.main, ["--version"])
         self.assertEqual(rc, 0)
-        self.assertIn("bonsai 2.", out)
+        from bonsai import __version__
+        self.assertIn(f"bonsai {__version__}", out)
 
     def test_profiles(self):
         rc, out = self.capture(cli.main, ["profiles"])

@@ -6,9 +6,9 @@ own timings. "Wired" is system-wide wired memory from `vm_stat` (16 KiB pages), 
 it includes ~2 GB that macOS wires anyway. Numbers vary from run to run. Run
 `bonsai bench` to measure your own Mac.
 
-Profile names changed in bonsai 2.0. The old names map like this:
+Profile names changed in 0.2.0. The names in earlier versions map like this:
 
-| 2.0 | 1.x | context | KV |
+| 0.2.0 | earlier | context | KV |
 |---|---|---:|---|
 | `fast` | `bonsai` (default) | 48K | f16 |
 | `lite` | `bonsai-browser` | 48K | q4_0 |
@@ -75,7 +75,7 @@ while a previous instance was still resident.
 
 Practical rules:
 
-- Never run the LM Studio app with the model loaded and bonsai at the same time.
+- Never run the LM Studio app with the model loaded and bonsai-mac at the same time.
   Some `lms` CLI commands start the LM Studio service in the background.
 - Leave ~2 GB free at idle. Use `lite` when a browser is open.
 - Swap and compressor usage persist across model reloads. Reboot for a clean
@@ -100,7 +100,7 @@ the final answer now.":
 | 256 | 381 | stop | valid command |
 | 1,024 | 1,091 | stop | valid command |
 
-bonsai uses 1,024 for the 48K profiles and 2,048 for `long`/`max`. To remove the
+bonsai-mac uses 1,024 for the 48K profiles and 2,048 for `long`/`max`. To remove the
 cap for a profile, set `"reasoning_budget": 0` in `~/.config/bonsai/config.json`.
 
 The model's chat template accepts `low`, `medium` and `xhigh` effort, but Kilo

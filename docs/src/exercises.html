@@ -5,10 +5,10 @@ you, follow its links.</p>
 
 <h2>Questions</h2>
 
-<details><summary>1. Why does bonsai give each task a fresh Kilo session instead of one long session?</summary>
+<details><summary>1. Why does bonsai-mac give each task a fresh Kilo session instead of one long session?</summary>
 <p>The window is small compared with a real job, and when it fills, Kilo compacts: a slow, lossy summary produced at
 ~6–9 tokens/s. Fresh sessions start empty and read what they need from <code>.bonsai/</code>; the price is the start-up
-prefill of Kilo's ~15K-token prompt. See <a href="concepts.html#why-task">Why bonsai task exists</a>.</p></details>
+prefill of Kilo's ~15K-token prompt. See <a href="concepts.html#why-task">Why <code>bonsai task</code> exists</a>.</p></details>
 
 <details><summary>2. The agent forgets to update <code>next_task_id</code>. What happens?</summary>
 <p>Nothing bad: [[plan.Plan.normalize]] recomputes it (and the plan status) from the task list before every session,
@@ -27,8 +27,8 @@ stop.</p></details>
 <p>Both are generated from the same table: [[kilo.provider_block]] and [[server.swap_config]] read
 [[config.PROFILES]] plus your overrides; [[task.sync_kilo_profiles]] rewrites Kilo's entry before a run if it changed.</p></details>
 
-<details><summary>6. Kilo's sandbox stops the agent writing outside the project. So why does bonsai need gitsafe?</summary>
-<p>Because bonsai itself runs git in the project <em>outside</em> the sandbox, and git executes programs named in
+<details><summary>6. Kilo's sandbox stops the agent writing outside the project. So why does bonsai-mac need gitsafe?</summary>
+<p>Because bonsai-mac itself runs git in the project <em>outside</em> the sandbox, and git executes programs named in
 <code>.git/</code> (hooks, <code>core.fsmonitor</code>, filters), which the agent can write. Without [[gitsafe.run]] and
 the checks in [[task._loop]], the agent's sandboxed write becomes an unsandboxed command. See
 <a href="security.html#example">One attack, end to end</a>.</p></details>

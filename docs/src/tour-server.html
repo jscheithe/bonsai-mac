@@ -1,6 +1,6 @@
 <!-- title: The model server | nav: Learn | order: 50 -->
 <h1>The model server</h1>
-<p class="lede">How a profile becomes a running llama-server, how bonsai starts, stops and measures it, and how it
+<p class="lede">How a profile becomes a running llama-server, how bonsai-mac starts, stops and measures it, and how it
 survives logouts and crashes. The code is in [[server.py]], with the profile table in [[config.py]].</p>
 
 <h2 id="profile-to-command">From a profile to a command line</h2>
@@ -41,6 +41,9 @@ so nothing can swap it out during a long run.</p>
     orphaned llama-server on the child ports. It only signals processes named <code>llama-swap</code> or
     <code>llama-server</code> ([[server.is_own_process]]): a port or an old pid file can belong to something
     else.</li>
+  <li>A profile added after the server started (in <code>config.json</code>, or defined by an eval suite) isn't
+    served yet. [[task.ensure_server]] notices it in <code>/v1/models</code> and restarts llama-swap
+    ([[task._serve_new_profile]]), but only if no other task run uses the server and it isn't pinned.</li>
   <li>A plain <code>bonsai start</code> never restarts a running server (that could cut off a running task);
     <code>--restart</code> or a different <code>--only</code> does ([[cli.cmd_start]]).</li>
 </ul>
@@ -57,7 +60,7 @@ into a [[server.Memory]]: wired bytes, "available" (free + inactive + speculativ
 truly free pages near zero), compressed, swap used and the kernel's pressure level. It's macOS-only and returns
 <code>None</code> elsewhere.</p>
 
-<h2 id="bench">bonsai bench</h2>
+<h2 id="bench"><code>bonsai bench</code></h2>
 <p>[[bench.run]] loads each profile fresh, sends prompts of the requested sizes ([[bench.make_prompt]] prefixes a
 random nonce so the prompt cache can't make it look fast), and reads prefill and decode speed from llama-server's own
 <code>timings</code>. A [[bench.MemorySampler]] thread samples memory every second meanwhile, to report peak wired,
@@ -73,7 +76,7 @@ the Hugging Face cache, a path in your settings) is hashed once by [[install.ver
 remembered. Setup then saves settings, writes Kilo's provider and agent files, and makes sure Kilo's sandbox is on
 ([[install.ensure_sandbox]]).</p>
 <p><code>bonsai uninstall</code> ([[install.uninstall]]) is careful about what it deletes: only folders that are
-clearly bonsai's ([[install.safe_to_delete]]: named <code>bonsai</code> or directly inside one, never your home folder
+clearly bonsai-mac's ([[install.safe_to_delete]]: named <code>bonsai</code> or directly inside one, never your home folder
 or a parent of it), and the model only after a separate question. A model that came from LM Studio is never touched.</p>
 
 <div class="warn"><p><strong>No password on the server.</strong> llama-swap listens only on <code>127.0.0.1</code>, but

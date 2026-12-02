@@ -48,8 +48,8 @@ records progress through <code>bonsai checkpoint</code>. The runner rewrites onl
 <code>next_task_id</code>, in [[plan.Plan.normalize]], so a session can't stall the loop or mislabel the next
 session by forgetting them.</p></div>
 
-<h2 id="checkpoint">bonsai checkpoint</h2>
-<p>The agent's one bonsai command, handled by [[cli.cmd_checkpoint]] → [[plan.Plan.checkpoint]]:</p>
+<h2 id="checkpoint"><code>bonsai checkpoint</code></h2>
+<p>The agent's one <code>bonsai</code> command, handled by [[cli.cmd_checkpoint]] → [[plan.Plan.checkpoint]]:</p>
 <pre><code>bonsai checkpoint --task T3 --next "add the ~1 escape case" --done "~0 decoding" \
   --remaining "~1;invalid escapes" --files parson.c --command make --result ok</code></pre>
 <ul>
@@ -93,8 +93,8 @@ resumes ([[task.next_iteration_number]]).</p>
 
 <h2 id="lock">lock</h2>
 <p>A file with the runner's pid, created with <code>O_EXCL</code> by [[plan.Plan.acquire_lock]]. A lock whose process
-is gone is stale and ignored ([[plan.Plan.lock_owner]]). bonsai 1.x used a lock <em>directory</em>; both are still
-understood.</p>
+is gone is stale and ignored ([[plan.Plan.lock_owner]]). Versions before 0.2.0 used a lock <em>directory</em>;
+both are still understood.</p>
 
 <h2 id="writes">How the runner writes here</h2>
 <p>The agent can write anything in the project, including symbolic links inside <code>.bonsai/</code>. The runner
