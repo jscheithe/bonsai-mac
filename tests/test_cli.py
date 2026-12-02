@@ -1,3 +1,4 @@
+import contextlib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -95,6 +96,35 @@ class CliTests(IsolatedTest):
         self.assertIn(ui.PALETTE["leaf"], title)
         self.assertIn(ui.PALETTE["trunk"], section)
         self.assertNotIn(ui.PALETTE["bold"] + "m", section)
+
+    def test_a_missing_argument_shows_what_to_give(self):
+        import json
+        root = self.tmp / "evals"
+        (root / "problems" / "demo").mkdir(parents=True)
+        (root / "problems" / "demo" / "problem.json").write_text(json.dumps({"description": "a demo problem"}))
+        run = root / "runs" / "2026-01-02-0304-demo-single-long"
+        run.mkdir(parents=True)
+        (run / "run.json").write_text(json.dumps({"id": run.name, "problem": "demo", "status": "complete"}))
+        for words, expect in ((["run"], ["Problems", "a demo problem", "bonsai eval run demo --dry-run", "Options"]),
+                              (["check"], ["Problems", "bonsai eval check demo"]),
+                              (["analyze"], ["Recent runs", run.name, "bonsai eval analyze 2026-01-02-0304"]),
+                              (["report"], ["Recent runs", "bonsai eval report --all"])):
+            with self.assertRaises(SystemExit) if words != ["report"] else contextlib.nullcontext():
+                rc, out = self.capture(cli.main, ["eval", "--evals", str(root), *words])
+            out = "\n".join(cli.incomplete_lines(self._parser(["eval", *words]))) if words != ["report"] else out
+            for text in expect:
+                self.assertIn(text, out, words)
+            self.assertNotIn("required", out, words)
+        with self.assertRaises(SystemExit) as stop:
+            self.capture(cli.main, ["eval", "new"])
+        self.assertEqual(stop.exception.code, 2)
+
+    def test_autostart_alone_shows_the_status(self):
+        with mock.patch.object(cli.server, "autostart_enabled", return_value=False):
+            rc, out = self.capture(cli.main, ["autostart"])
+        self.assertEqual(rc, 0)
+        self.assertIn("autostart is off", out)
+        self.assertIn("bonsai autostart on", out)
 
     def test_unknown_command(self):
         rc, out = self.capture(cli.main, ["serve"])

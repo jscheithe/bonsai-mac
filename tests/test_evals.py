@@ -148,8 +148,10 @@ class EvalTests(_EvalBase):
 
     def test_report_arguments(self):
         from bonsai import cli
-        for argv, msg in ((["eval", "--evals", str(self.root), "report"], "name one run"),
-                          (["eval", "--evals", str(self.root), "report", "x", "--all"], "name one run"),
+        rc, out = self.capture(cli.main, ["eval", "--evals", str(self.root), "report"])
+        self.assertEqual(rc, 2)                                       # nothing named: what could be
+        self.assertIn("bonsai eval report --all", out)
+        for argv, msg in ((["eval", "--evals", str(self.root), "report", "x", "--all"], "name one run"),
                           (["eval", "--evals", str(self.root), "report", "x", "--force"], "--force goes with --all")):
             rc, out = self.capture(cli.main, argv)
             self.assertEqual(rc, 1, argv)

@@ -28,7 +28,9 @@ pick it up.</p>
   <li>Register it in [[cli.build_parser]] with <code>add("name", cmd_name, "One-sentence description.")</code> and its
     arguments, each with a <code>help</code> text (a test checks). Its <code>--help</code> is drawn by [[cli.help_lines]]
     in the style of <code>bonsai --help</code>; an <code>epilog</code> starting with <code>examples:</code> becomes an
-    Examples section.</li>
+    Examples section. Called without a required argument, a command shows that help instead of an error
+    ([[cli.incomplete_lines]]); if bonsai knows what the argument can be, add a function to [[cli.CHOICES]] that
+    lists it (as for problems and runs), so <code>--help</code> is never needed to get going.</li>
   <li>Add it to [[cli.COMMANDS]] so it appears in <code>bonsai --help</code>. [[cli.main]] also uses that list to reject
     unknown commands, so a command missing from it is unreachable (except the few listed by hand there).</li>
   <li>Print through [[ui.py]] (<code>ui.ok</code>, <code>ui.warn</code>, <code>ui.fail</code>, <code>ui.hint</code>,

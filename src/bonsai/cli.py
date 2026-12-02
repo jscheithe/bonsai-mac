@@ -22,7 +22,7 @@ COMMANDS = [
         ("stop", "stop the server and free the memory"),
         ("status", "server, loaded model, memory, current task"),
         ("profiles", "context sizes and memory use"),
-        ("autostart on|off", "start the server at login"),
+        ("autostart [on|off]", "start the server at login (alone: is it on?)"),
     ]),
     ("Long tasks", [
         ("task", "resume the plan in this directory"),
@@ -288,7 +288,9 @@ def cmd_bench(a, s: Settings) -> int:
 
 def cmd_autostart(a, s: Settings) -> int:
     if a.state == "status":
-        ui.ok("autostart is " + ("on" if server.autostart_enabled() else "off"))
+        on = server.autostart_enabled()
+        ui.ok("autostart is " + ("on: the server starts at login" if on else "off"))
+        ui.hint("turn it off: bonsai autostart off" if on else "start the server at login: bonsai autostart on")
         return 0
     try:
         if a.state == "on":
@@ -338,7 +340,11 @@ def cmd_eval(a, s: Settings) -> int:
                 return suites.list_all(root, s)
             return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes)
         if a.eval_cmd == "report":
-            if a.all == bool(a.run):
+            if not a.all and not a.run:
+                for line in incomplete_lines(_subparser("eval", "report")):
+                    ui.say(line)
+                return 2
+            if a.all and a.run:
                 raise evals.EvalError("name one run, or --all for every run without a report")
             if a.force and not a.all:
                 raise evals.EvalError("--force goes with --all (a named run is always reported again)")
@@ -363,6 +369,12 @@ def cmd_version(a, s: Settings) -> int:
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
+        if message.startswith("the following arguments are required"):
+            # Something missing: show what to give (the choices, where bonsai knows them)
+            # and how, instead of an error that sends you to --help.
+            for line in incomplete_lines(self):
+                ui.say(line)
+            raise SystemExit(2)
         ui.fail(message)
         ui.hint(f"see: {self.prog} --help")
         raise SystemExit(2)
@@ -370,6 +382,82 @@ class _Parser(argparse.ArgumentParser):
     def print_help(self, file=None):
         for line in help_lines(self):
             ui.say(line)
+
+
+# --------------------------------------------------------------------------
+# A command given without what it needs
+
+_ARGV: list[str] = []   # the command line being parsed, for `--evals DIR` in an incomplete eval command
+
+
+def _evals_root() -> Path | None:
+    from . import evals
+    if "--evals" in _ARGV[:-1]:
+        return Path(_ARGV[_ARGV.index("--evals") + 1]).expanduser().resolve()
+    try:
+        return evals.find_root()
+    except evals.EvalError:
+        return None
+
+
+def _problem_choices(parser) -> list[str]:
+    from . import evals
+    root = _evals_root()
+    names = evals.problem_names(root) if root else []
+    if not names:
+        return []
+    rows = []
+    for name in names:
+        try:
+            rows.append((ui.accent(name), evals.load_problem(root, name)[1].get("description", "")))
+        except evals.EvalError as exc:
+            rows.append((ui.accent(name), ui.error_text(str(exc))))
+    first = "parson-array-find" if "parson-array-find" in names else names[0]
+    example = f"{parser.prog} {first}" + (" --dry-run" if parser.prog.endswith(" run") else "")
+    return ["", f"  {ui.style('Problems', 'trunk')}", *_rows(rows, col=max(len(n) for n in names) + 2),
+            "", f"    {ui.muted('for example:')} {ui.accent(example)}"]
+
+
+def _run_choices(parser, newest: int = 6) -> list[str]:
+    from . import evals
+    root = _evals_root()
+    runs = sorted((p for p in (root / "runs").iterdir() if (p / "run.json").exists()), reverse=True) \
+        if root and (root / "runs").is_dir() else []
+    if not runs:
+        return []
+    rows = []
+    for r in runs[:newest]:
+        try:
+            info = evals.read_info(r)
+        except (OSError, ValueError):
+            continue
+        checks = info.get("checks") or []
+        passed = sum(1 for c in checks if c.get("passed"))
+        verdict = f"{passed}/{len(checks)} pass" if checks else "not checked"
+        rows.append((ui.accent(r.name), f"{info.get('status', '?')} · {verdict}"))
+    lines = ["", f"  {ui.style('Recent runs', 'trunk')}" + (f"  {ui.muted(f'newest {newest} of {len(runs)}')}"
+                                                           if len(runs) > newest else ""),
+             *_rows(rows, col=max(ui.visible_len(n) for n, _ in rows) + 2)]
+    stamp = "-".join(runs[0].name.split("-")[:4])   # date and time: unique enough
+    lines += ["", f"    {ui.muted('for example:')} {ui.accent(f'{parser.prog} {stamp}')}"
+              f"  {ui.muted('(any unique part of a run id)')}"]
+    if parser.prog.endswith(" report"):
+        lines.append(f"    {ui.muted('or every run without a report:')} {ui.accent(f'{parser.prog} --all')}")
+    return lines
+
+
+CHOICES = {"bonsai eval run": _problem_choices, "bonsai eval check": _problem_choices,
+           "bonsai eval report": _run_choices, "bonsai eval analyze": _run_choices}
+
+
+def incomplete_lines(parser) -> list[str]:
+    """The command's help, with the things it can be given (problems, runs) right after its description."""
+    lines = help_lines(parser)
+    extra = CHOICES[parser.prog](parser) if parser.prog in CHOICES else []
+    if extra:
+        at = next(i for i, line in enumerate(lines) if ui.strip_ansi(line).strip() == "Usage") - 1
+        lines[at:at] = extra
+    return lines
 
 
 # --------------------------------------------------------------------------
@@ -412,15 +500,15 @@ def usage_line(parser: argparse.ArgumentParser) -> str:
     return " ".join(parts + [_positional(a) for a in acts if not a.option_strings])
 
 
-def _rows(rows: list, indent: int = 4) -> list[str]:
+def _rows(rows: list, indent: int = 4, col: int = HELP_COL) -> list[str]:
     """Name/description rows like the top-level help, descriptions wrapped to the terminal."""
     import textwrap
-    col = indent + HELP_COL
+    width, col = col, indent + col
     room = max(30, ui.width() - col)
     out = []
     for name, desc in rows:
         wrapped = textwrap.wrap(desc, room) or [""]
-        pad = HELP_COL - ui.visible_len(name)
+        pad = width - ui.visible_len(name)
         if pad < 2:                       # a long name gets the description on the next line
             out.append(" " * indent + name)
             out += [" " * col + w for w in wrapped]
@@ -574,14 +662,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-tokens", type=int, default=64, help="tokens to generate per request")
 
     sp = add("autostart", cmd_autostart, "Start the model server at login (macOS launchd).")
-    sp.add_argument("state", choices=("on", "off", "status"),
-                    help="on: start at login; off: don't; status: show which")
+    sp.add_argument("state", nargs="?", default="status", choices=("on", "off", "status"),
+                    help="on: start at login; off: don't; status (the default): show which")
 
     sp = add("eval", cmd_eval, "Repeatable agent runs collected in evals/runs/ for later analysis.")
     sp.add_argument("--evals", metavar="DIR", help="evals directory (default: ./evals or the nearest parent)")
     esub = sp.add_subparsers(dest="eval_cmd", parser_class=_Parser)
     esub.add_parser("list", help="problems and runs")
-    e = esub.add_parser("new", help="scaffold a new problem in evals/problems/")
+    e = esub.add_parser("new", help="scaffold a new problem in evals/problems/",
+                        epilog="examples:\n  bonsai eval new my-feature --repo https://github.com/owner/project.git"
+                               "   # pins its current HEAD",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("name", help="problem name, e.g. parson-json-pointer")
     e.add_argument("--repo", required=True, help="git URL (or path) of the project")
     e.add_argument("--commit", default="", help="commit to pin (default: the repo's current HEAD)")
@@ -638,6 +729,13 @@ def build_parser() -> argparse.ArgumentParser:
     add("version", cmd_version, "Print the version.")
     _fill_descriptions(p)
     return p
+
+
+def _subparser(*words: str) -> argparse.ArgumentParser:
+    parser = build_parser()
+    for w in words:
+        parser = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices[w]
+    return parser
 
 
 def _fill_descriptions(parser: argparse.ArgumentParser) -> None:
@@ -721,6 +819,7 @@ def main(argv: list[str] | None = None) -> int:
         ui.fail(f"this terminal is still in a folder that was moved to the Trash: {ui.home_path(cwd)}")
         ui.hint("cd into your project again (a shell keeps its directory when the folder is moved)")
         return 1
+    _ARGV[:] = argv
     args = parser.parse_args(argv)
     if passthrough:
         args.kilo_args = passthrough
