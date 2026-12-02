@@ -22,7 +22,16 @@ from . import events, gitsafe, kilo, server, ui
 from .config import Profile, Settings
 from .plan import MAX_PCT, Plan, PlanError, Task, open_for_write, write_text_safe
 
-HEARTBEAT_SECS = int(os.environ.get("BONSAI_HEARTBEAT_SECS", "300"))
+MEMORY_SAMPLE_SECS = 15   # how often run_kilo reads memory (macOS: vm_stat + sysctl, a few ms)
+
+
+def status_interval(settings: Settings | None = None) -> float:
+    """Seconds between status lines in a session; 0 = off.
+    BONSAI_HEARTBEAT_SECS overrides "status_minutes" in config.json (default 10 minutes)."""
+    env = os.environ.get("BONSAI_HEARTBEAT_SECS", "")
+    if env.strip().isdigit():
+        return float(env)
+    return float((settings.status_minutes if settings else 10) * 60)
 TIME_LIMIT = "the time limit was reached"
 CONTEXT_MARGIN = 2048   # end sessions this many tokens before Kilo would compact
 CONTEXT_FULL_STOP = 3   # the same task filling the context this often in a row stops the run
@@ -68,7 +77,7 @@ def _terminate(proc: subprocess.Popen) -> None:
 def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: str = "",
              context_limit: int = 0, verbose: bool = False, label: str = "working",
              should_end=None, abort=None, deadline: float | None = None,
-             log_root: Path | None = None) -> RunResult:
+             log_root: Path | None = None, status_every: float | None = None) -> RunResult:
     """Run kilo with --format json, tee raw events to `log_path`, render a live view.
 
     `should_end(event)` may return a reason to end the session early (the
@@ -77,7 +86,12 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
     `deadline` (a time.monotonic() value) ends the session the same way.
     `log_root`: a folder the agent can write to that contains the log; the logs are
     then opened without following links planted below it (see plan.open_for_write).
+    `status_every`: seconds between status lines (speed, context, memory) that stay in
+    the output, in a terminal too; default status_interval(), 0 = none.
+    Memory is sampled every MEMORY_SAMPLE_SECS for the session's peaks (macOS).
     """
+    if status_every is None:
+        status_every = status_interval()
     log_path.parent.mkdir(parents=True, exist_ok=True)
     err_path = log_path.with_suffix(".stderr.log")
     stats = events.Stats()
@@ -100,7 +114,11 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
         t = threading.Thread(target=reader, daemon=True)
         t.start()
         spinner = ui.Spinner(label).begin()
-        last_beat = time.monotonic()
+        last_beat = last_mem = time.monotonic()
+        mem = server.memory()
+        baseline_swap = mem.swap_used if mem else 0
+        if mem:
+            stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap)
         interrupted = False
         ended = ""
         try:
@@ -136,10 +154,14 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                         abort(stats.session_id)
                     _terminate(proc)
                 spinner.update(detail=events.live_detail(stats, context_limit))
-                if not spinner.live and time.monotonic() - last_beat >= HEARTBEAT_SECS:
-                    last_beat = time.monotonic()
-                    ui.say(f"    {ui.faint('⏱ ' + ui.duration(spinner.elapsed))} "
-                           f"{ui.muted(events.live_detail(stats, context_limit))}")
+                now = time.monotonic()
+                if mem is not None and now - last_mem >= MEMORY_SAMPLE_SECS:
+                    last_mem = now
+                    mem = server.memory() or mem
+                    stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap)
+                if status_every and now - last_beat >= status_every:
+                    last_beat = now
+                    ui.say(status_line(spinner.elapsed, stats, context_limit, mem, baseline_swap))
         except KeyboardInterrupt:
             interrupted = True
             # A second Ctrl-C must not cut the cleanup short: that would leave
@@ -579,6 +601,59 @@ def plan_quality_notes(state: dict) -> list[str]:
     return notes
 
 
+def _gb(n: int) -> str:
+    return f"{n / 2**30:.1f} GB"
+
+
+def memory_bits(stats: events.Stats) -> list[str]:
+    """'wired peak 12.9 GB', 'available ≥ 1.1 GB', 'swap +0.4 GB', 'pressure warn' (macOS only)."""
+    if not stats.peak_wired:
+        return []
+    bits = [f"wired peak {_gb(stats.peak_wired)}", f"available ≥ {_gb(stats.min_available)}"]
+    if stats.swap_growth > 64 * 2**20:
+        bits.append(ui.warn_text(f"swap +{_gb(stats.swap_growth)}"))
+    if stats.pressure and stats.pressure != "normal":
+        bits.append(ui.warn_text(f"pressure {stats.pressure}"))
+    return bits
+
+
+def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_swap: int = 0) -> str:
+    """The periodic line during a session: time, progress, context, speed and memory now."""
+    bits = [f"step {stats.steps}", f"{stats.tools} tool" + ("" if stats.tools == 1 else "s")]
+    if stats.context:
+        ctx = f"ctx {ui.tokens(stats.context)}"
+        if window:
+            ctx += f"/{ui.ctx(window)} ({stats.context * 100 // window}%)"
+        bits.append(ctx + f", peak {ui.tokens(stats.peak_context)}")
+    if stats.tok_per_s:
+        bits.append(f"{stats.tok_per_s:.1f} t/s (avg {stats.avg_tok_per_s:.1f})")
+    if mem is not None:
+        bits.append(f"wired {_gb(mem.wired)}, available {_gb(mem.free)}")
+        if mem.swap_used - baseline_swap > 64 * 2**20:
+            bits.append(ui.warn_text(f"swap +{_gb(mem.swap_used - baseline_swap)}"))
+        if mem.pressure and mem.pressure != "normal":
+            bits.append(ui.warn_text(f"pressure {mem.pressure}"))
+    if stats.compactions:
+        bits.append(ui.warn_text(f"compacted ×{stats.compactions}"))
+    return f"    {ui.faint('⏱ ' + ui.duration(elapsed))}  " + ui.muted(f" {ui.DOT} ").join(
+        ui.muted(b) if "\x1b" not in b else b for b in bits)
+
+
+def session_stats_line(stats: events.Stats) -> str:
+    """Second line after a session ends: what the session cost and how the machine coped."""
+    bits = [f"{stats.steps} step" + ("" if stats.steps == 1 else "s")]
+    if stats.tool_errors:
+        bits.append(f"{stats.tool_errors} failed tool call" + ("" if stats.tool_errors == 1 else "s"))
+    if stats.first_step_s:
+        bits.append(f"start-up {ui.duration(stats.first_step_s)}")
+    if stats.input_tokens or stats.output_tokens:
+        bits.append(f"{ui.tokens(stats.input_tokens)} in, {ui.tokens(stats.output_tokens)} out")
+    if stats.avg_tok_per_s:
+        bits.append(f"avg {stats.avg_tok_per_s:.1f} t/s")
+    bits += memory_bits(stats)
+    return "    " + ui.muted(f" {ui.DOT} ").join(ui.muted(b) if "\x1b" not in b else b for b in bits)
+
+
 def session_summary(seconds: float, tools: int, peak_context: int, window: int, tok_per_s: float,
                     compactions: int, context_full: bool) -> str:
     bits = [ui.duration(seconds), f"{tools} tool" + ("" if tools == 1 else "s")]
@@ -894,7 +969,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                           should_end=first_of(OneTaskGuard(plan, task.id), cguard),
                           deadline=started + opts.max_minutes * 60,
                           abort=(lambda sid: kilo.abort_session(daemon, sid, str(plan.project))) if daemon else None,
-                          log_root=plan.project)
+                          log_root=plan.project, status_every=status_interval(settings))
         iterations += 1
         if folder_moved(plan.project, identity):
             ui.fail(f"{ui.home_path(plan.project)} was moved, replaced or deleted during this session")
@@ -942,6 +1017,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             fails += 1
             why = s.errors[-1] if s.errors else (result.stderr_tail[-1] if result.stderr_tail else f"exit {result.rc}")
             ui.fail(f"{task.id} failed: {ui.shorten(ui.safe(why), 100)}  {ui.muted(summary)}")
+            ui.say(session_stats_line(s))
             ui.hint(f"log: {ui.home_path(log_path)}")
             if s.session_id and not opts.keep_failed:
                 if kilo.delete_session(k, s.session_id):
@@ -956,6 +1032,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         d, t = Plan.counts(after_state)
         ui.say(outcome_line(task.id, after_task.status if after_task else "split", summary,
                             nxt.id if nxt else None, d, t))
+        ui.say(session_stats_line(s))
 
         if task.id == "T0" and done_now:
             for note in plan_quality_notes(after_state):
@@ -991,6 +1068,41 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
     return exit_code
 
 
+def run_totals(records: list[dict]) -> list[tuple[str, str]]:
+    """Summary rows over iteration records: tools, tokens, peaks, speed and memory."""
+    if not records:
+        return []
+    tools = sum(r.get("tools") or 0 for r in records)
+    errors = sum(r.get("tool_errors") or 0 for r in records)
+    tin = sum(r.get("input_tokens") or 0 for r in records)
+    tout = sum(r.get("output_tokens") or 0 for r in records)
+    peak = max((r.get("peak_context") or 0 for r in records), default=0)
+    speeds = [r["avg_tok_per_s"] for r in records if r.get("avg_tok_per_s")]
+    work = [f"{tools} tool calls" + (f" ({errors} failed)" if errors else ""),
+            f"{ui.tokens(tin)} tokens in, {ui.tokens(tout)} out"]
+    if peak:
+        work.append(f"peak ctx {ui.tokens(peak)}")
+    if speeds:
+        work.append(f"avg {sum(speeds) / len(speeds):.1f} t/s")
+    rows = [("work", f" {ui.DOT} ".join(work))]
+    wired = [r["peak_wired_gb"] for r in records if r.get("peak_wired_gb")]
+    if wired:
+        mem = [f"wired peak {max(wired):.1f} GB"]
+        avail = [r["min_available_gb"] for r in records if r.get("min_available_gb") is not None]
+        if avail:
+            mem.append(f"available ≥ {min(avail):.1f} GB")
+        swap = max((r.get("swap_growth_gb") or 0 for r in records), default=0)
+        if swap >= 0.1:
+            mem.append(f"swap +{swap:.1f} GB")
+        worst = {r.get("memory_pressure") for r in records}
+        for level in ("critical", "warn"):
+            if level in worst:
+                mem.append(f"pressure {level}")
+                break
+        rows.append(("memory", f" {ui.DOT} ".join(mem)))
+    return rows
+
+
 def _final(plan: Plan, started: float, iterations: int, code: int, reason: str) -> None:
     try:
         state = plan.load()
@@ -1000,10 +1112,12 @@ def _final(plan: Plan, started: float, iterations: int, code: int, reason: str) 
     ui.say("")
     color = "leaf" if code == 0 else ("warn" if code == 2 else "error")
     ui.say(ui.rule(ui.style(reason, color, "bold")))
-    all_seconds, all_sessions = 0.0, 0
+    all_seconds, all_sessions, records = 0.0, 0, []
     try:
         for line in (plan.logs / "iterations.jsonl").read_text().splitlines():
-            all_seconds += float(json.loads(line).get("seconds") or 0)
+            rec = json.loads(line)
+            records.append(rec)
+            all_seconds += float(rec.get("seconds") or 0)
             all_sessions += 1
     except (OSError, ValueError):
         pass
@@ -1012,6 +1126,7 @@ def _final(plan: Plan, started: float, iterations: int, code: int, reason: str) 
         ("this run", f"{iterations} session{'s' if iterations != 1 else ''} in "
                      f"{ui.duration(time.monotonic() - started)}"),
     ]
+    rows += run_totals(records[-iterations:] if iterations else [])
     if all_sessions > iterations:
         rows.append(("all runs", f"{all_sessions} sessions, {ui.duration(all_seconds)} of agent time"))
     rows.append(("logs", ui.home_path(plan.logs)))

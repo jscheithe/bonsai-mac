@@ -478,6 +478,59 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(len(self.kilo_runs()), 1)
 
 
+    # -- status lines during sessions, stats after them --
+
+    def fake_memory(self):
+        from bonsai import server
+        gb = 2**30
+        readings = iter([server.Memory(wired=11 * gb, free=3 * gb, swap_used=1 * gb, pressure="normal")]
+                        + [server.Memory(wired=int(12.6 * gb), free=int(0.8 * gb), swap_used=int(1.5 * gb),
+                                         pressure="warn")] * 1000)
+        return mock.patch.object(server, "memory", side_effect=lambda: next(readings))
+
+    def test_status_lines_and_session_stats(self):
+        os.environ["BONSAI_HEARTBEAT_SECS"] = "1"
+        self.addCleanup(os.environ.pop, "BONSAI_HEARTBEAT_SECS", None)
+        from bonsai import task
+        session = step("bonsai checkpoint --task T0 --status done", events=[
+            {"type": "step_finish", "part": {"tokens": {"total": 30000, "input": 29000, "output": 900},
+                                             "metrics": {"generation": 7.0}}},
+            {"type": "step_finish", "part": {"tokens": {"total": 41000, "input": 40000, "output": 1000},
+                                             "metrics": {"generation": 6.0}}}])
+        session["sleep"] = 2.5
+        self.script(session)
+        with self.fake_memory(), mock.patch.object(task, "MEMORY_SAMPLE_SECS", 0.5):
+            rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("⏱", out)                                       # periodic line, also without a TTY
+        self.assertIn("wired 12.6 GB, available 0.8 GB", out)
+        self.assertIn("pressure warn", out)
+        self.assertIn("avg 6.5 t/s", out)                              # after the session
+        self.assertIn("wired peak 12.6 GB", out)
+        self.assertIn("swap +0.5 GB", out)
+        rec = json.loads((self.project / ".bonsai" / "logs" / "iterations.jsonl").read_text().splitlines()[-1])
+        self.assertEqual((rec["peak_wired_gb"], rec["min_available_gb"], rec["swap_growth_gb"],
+                          rec["memory_pressure"], rec["avg_tok_per_s"]), (12.6, 0.8, 0.5, "warn", 6.5))
+        self.assertIn("memory", out)                                   # run totals at the end
+        self.assertIn("wired peak 12.6 GB", out.split("tasks done")[-1])
+
+    def test_status_lines_can_be_turned_off(self):
+        from bonsai import task
+        from bonsai.config import Settings
+        (self.home / ".config" / "bonsai").mkdir(parents=True, exist_ok=True)
+        (self.home / ".config" / "bonsai" / "config.json").write_text('{"status_minutes": 0}')
+        self.assertEqual(task.status_interval(Settings.load()), 0)
+        (self.home / ".config" / "bonsai" / "config.json").write_text('{"status_minutes": 3}')
+        self.assertEqual(task.status_interval(Settings.load()), 180)
+        self.assertEqual(task.status_interval(None), 600)
+
+    def test_no_memory_lines_off_macos(self):
+        from bonsai import events, task
+        st = events.Stats()
+        self.assertEqual(task.memory_bits(st), [])
+        self.assertNotIn("wired", task.session_stats_line(st))
+
+
 class ActiveRunTests(IsolatedTest):
     def test_watch_finds_the_running_task_from_anywhere(self):
         project = self.tmp / "proj"

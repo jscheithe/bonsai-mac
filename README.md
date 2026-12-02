@@ -165,13 +165,18 @@ You can change defaults and profiles in `~/.config/bonsai/config.json`:
   "default_profile": "fast",
   "task_profile": "max",
   "idle_unload_minutes": 30,
+  "status_minutes": 10,
   "sampling": { "temp": 1.0, "top_p": 0.95 },
   "profiles": { "lite": { "context": 65536, "temp": 0.7 } }
 }
 ```
 
 `idle_unload_minutes` (default 60) unloads the model after that long without
-requests; 0 keeps it loaded.
+requests; 0 keeps it loaded. `status_minutes` (default 10) is how often a long
+session prints a status line (step, context, speed, wired memory, swap and
+memory pressure); 0 turns it off. After every session, a line sums it up:
+steps, failed tool calls, start-up time, tokens, average speed and the memory
+peaks; the end of a run adds totals.
 
 Sampling defaults to the model card's recommendation for thinking mode
 (`temp` 1.0, `top_p` 0.95, `top_k` 20, `min_p` 0, `presence_penalty` 0,

@@ -26,7 +26,8 @@ from .plan import Plan
 from .sandbox import Sandbox
 from .secrets import scan_tree
 from .task import (TaskOptions, ensure_target, keep_awake, require_kilo_setup, require_sandbox,
-                   resolve_target, run_kilo, run_task)
+                   resolve_target, run_kilo, run_task, session_stats_line, session_summary,
+                   status_interval)
 
 CHECK_OUTPUT_LIMIT = 20_000
 # Checks run code the agent wrote; they only run unsandboxed when the user says so
@@ -280,12 +281,16 @@ def run(root: Path, task_name: str, settings: Settings, mode: str = "multi", pro
             caffeinate = keep_awake()
             try:
                 result = run_kilo(argv, log, root=str(repo), context_limit=target.context, label="single session",
-                                  deadline=start + limit * 60)
+                                  deadline=start + limit * 60, status_every=status_interval(settings))
             finally:
                 if caffeinate:
                     caffeinate.terminate()
             status = ("timeout" if result.timed_out else "interrupted" if result.interrupted
                       else "failed" if result.failed else "complete")
+            st = result.stats
+            ui.say(f"  {ui.muted('session ended:')} " + session_summary(
+                result.seconds, st.tools, st.peak_context, target.context, st.tok_per_s, st.compactions, False))
+            ui.say(session_stats_line(st))
             _append_iteration(rdir, 1, result, target.name)
     except KeyboardInterrupt:
         status = "interrupted"
@@ -447,6 +452,23 @@ def metrics(rdir: Path) -> dict:
         "context_full": sum(1 for r in recs if r.get("context_full")),
         "startup_seconds": round(sum(r.get("first_step_s") or 0 for r in recs)),
         "tasks_done": tasks_done,
+        **_speed_and_memory(recs),
+    }
+
+
+def _speed_and_memory(recs: list[dict]) -> dict:
+    """Average generation speed and memory peaks over sessions (absent in older runs)."""
+    speeds = [r["avg_tok_per_s"] for r in recs if r.get("avg_tok_per_s")]
+    wired = [r["peak_wired_gb"] for r in recs if r.get("peak_wired_gb")]
+    avail = [r["min_available_gb"] for r in recs if r.get("min_available_gb") is not None]
+    order = {"normal": 1, "warn": 2, "critical": 3}
+    pressures = [r["memory_pressure"] for r in recs if r.get("memory_pressure")]
+    return {
+        "avg_tok_per_s": round(sum(speeds) / len(speeds), 2) if speeds else None,
+        "peak_wired_gb": max(wired) if wired else None,
+        "min_available_gb": min(avail) if avail else None,
+        "swap_growth_gb": max((r.get("swap_growth_gb") or 0 for r in recs), default=0) if wired else None,
+        "memory_pressure": max(pressures, key=lambda p: order.get(p, 0)) if pressures else None,
     }
 
 
@@ -621,6 +643,16 @@ def report(rdir: Path, root: Path) -> int:
             lines.append(f"- session start-up (until the first answer, mostly prefill of Kilo's prompt): "
                          f"{ui.duration(m['startup_seconds'])} in total, "
                          f"{ui.duration(m['startup_seconds'] / max(1, m['sessions']))} per session")
+        if m.get("avg_tok_per_s"):
+            lines.append(f"- generation speed: {m['avg_tok_per_s']:.1f} tokens/s on average")
+        if m.get("peak_wired_gb"):
+            mem = f"- memory: wired peak {m['peak_wired_gb']:.1f} GB"
+            if m.get("min_available_gb") is not None:
+                mem += f", available at least {m['min_available_gb']:.1f} GB"
+            mem += f", swap +{m.get('swap_growth_gb') or 0:.1f} GB"
+            if m.get("memory_pressure"):
+                mem += f", worst pressure {m['memory_pressure']}"
+            lines.append(mem)
     else:
         lines.append("- no session logs were recorded for this run")
     lines.append(f"- files changed: {', '.join(info.get('changed_files', [])) or 'none'}")

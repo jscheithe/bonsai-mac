@@ -87,7 +87,7 @@ model unless you pass <code>--force</code>. The scanner reports line numbers, ne
 <p>[[evals.metrics]] sums the per-session records (or, for old runs, re-reads the event logs): sessions and failed
 sessions, wall time, tool calls and errors, tokens processed, peak context, compactions and when the first one
 happened, sessions ended at full context, and start-up time (time to the first finished step, mostly the prefill of
-Kilo's prompt). These are what make "window vs speed" comparisons possible: a fast small-window profile ends more
+Kilo's prompt), plus the average generation speed and the memory peaks across sessions. These are what make "window vs speed" comparisons possible: a fast small-window profile ends more
 sessions at full context and pays more start-ups.</p>
 
 <h2 id="analyze">AI analysis</h2>

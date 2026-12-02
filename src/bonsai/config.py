@@ -195,6 +195,7 @@ class Settings:
     default_profile: str = DEFAULT_PROFILE
     task_profile: str = DEFAULT_TASK_PROFILE
     idle_unload_minutes: int = 60
+    status_minutes: int = 10     # a status line during long sessions (speed, context, memory); 0 = off
     profiles: dict[str, Profile] = field(default_factory=lambda: dict(PROFILES))
 
     # -- loading -----------------------------------------------------------
@@ -215,8 +216,8 @@ class Settings:
         for key in ("llama_server", "llama_swap", "model", "default_profile", "task_profile"):
             if isinstance(raw.get(key), str):
                 setattr(s, key, raw[key])
-        for key in ("port", "idle_unload_minutes"):
-            if isinstance(raw.get(key), int):
+        for key in ("port", "idle_unload_minutes", "status_minutes"):
+            if isinstance(raw.get(key), int) and not isinstance(raw.get(key), bool):
                 setattr(s, key, raw[key])
         # Sampling for every profile: {"sampling": {"temp": 0.7, "top_p": 0.8}}
         sampling = {k: v for k, v in (raw.get("sampling") or {}).items() if k in SAMPLING_KEYS}

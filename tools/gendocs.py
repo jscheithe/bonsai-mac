@@ -576,7 +576,7 @@ def config_page(mods, targets) -> Page:
         "BONSAI_MODEL": "path of the GGUF to serve",
         "BONSAI_LLAMA_SERVER": "llama-server binary to use",
         "BONSAI_LLAMA_SWAP": "llama-swap binary to use",
-        "BONSAI_HEARTBEAT_SECS": "how often a non-TTY task run prints a progress line (default 300)",
+        "BONSAI_HEARTBEAT_SECS": "seconds between status lines in a session; overrides status_minutes (0 = off)",
         "BONSAI_COLOR": "1 forces colour",
         "NO_COLOR": "turns colour off",
         "FORCE_COLOR": "turns colour on even without a terminal",
@@ -607,6 +607,7 @@ the values that came from the environment, and keeps keys it doesn't know, such 
   "default_profile": "fast",
   "task_profile": "max",
   "idle_unload_minutes": 30,
+  "status_minutes": 10,
   "sampling": {{ "temp": 1.0, "top_p": 0.95 }},
   "profiles": {{ "lite": {{ "context": 65536 }}, "fast36": {{ "context": 36864, "kv": "f16", "wired_gb": 12.5 }} }}
 }}</code></pre>

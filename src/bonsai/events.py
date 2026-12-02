@@ -69,6 +69,25 @@ class Stats:
     started_ms: int = 0
     first_compaction: dict | None = None   # where the session was when context first overflowed
     first_step_s: float = 0.0  # session start to the first finished step: mostly the cold prefill
+    speed_sum: float = 0.0     # sum and count of per-step generation speeds, for the average
+    speed_n: int = 0
+    # Memory, sampled by the runner while the session runs (macOS; 0 / "" elsewhere)
+    peak_wired: int = 0        # bytes, system-wide wired (model + KV cache + what macOS pins)
+    min_available: int = 0     # bytes apps could still get (free + inactive + purgeable)
+    swap_growth: int = 0       # bytes of swap added since the session started
+    pressure: str = ""         # worst kernel memory pressure seen: normal | warn | critical
+
+    @property
+    def avg_tok_per_s(self) -> float:
+        return self.speed_sum / self.speed_n if self.speed_n else 0.0
+
+    def add_memory(self, wired: int, available: int, swap_used: int, pressure: str, baseline_swap: int) -> None:
+        self.peak_wired = max(self.peak_wired, wired)
+        self.min_available = min(self.min_available, available) if self.min_available else available
+        self.swap_growth = max(self.swap_growth, swap_used - baseline_swap)
+        order = {"": 0, "normal": 1, "warn": 2, "critical": 3}
+        if order.get(pressure, 0) > order.get(self.pressure, 0):
+            self.pressure = pressure
 
     def add(self, ev: dict) -> None:
         self.session_id = self.session_id or str(ev.get("sessionID") or "")
@@ -89,6 +108,8 @@ class Stats:
             gen = (part.get("metrics") or {}).get("generation")
             if isinstance(gen, (int, float)) and gen > 0:
                 self.tok_per_s = float(gen)
+                self.speed_sum += float(gen)
+                self.speed_n += 1
         elif kind == "tool_use":
             self.tools += 1
             state = part.get("state") or {}
@@ -122,6 +143,11 @@ class Stats:
             "tok_per_s": round(self.tok_per_s, 2), "compactions": self.compactions,
             "first_compaction": self.first_compaction, "first_step_s": round(self.first_step_s, 1),
             "errors": self.errors, "files_edited": sorted(self.files_edited),
+            "avg_tok_per_s": round(self.avg_tok_per_s, 2),
+            "peak_wired_gb": round(self.peak_wired / 2**30, 2) if self.peak_wired else None,
+            "min_available_gb": round(self.min_available / 2**30, 2) if self.peak_wired else None,
+            "swap_growth_gb": round(max(0, self.swap_growth) / 2**30, 2) if self.peak_wired else None,
+            "memory_pressure": self.pressure or None,
         }
 
 
