@@ -10,7 +10,7 @@ from unittest import mock
 
 from helpers import FAKE_KILO, IsolatedTest
 
-from bonsai import kilo, task
+from bonsai import clean, kilo, preflight, proc, runners, session, summary, task
 from bonsai.config import Settings
 from bonsai.plan import Plan
 
@@ -72,9 +72,9 @@ class TaskLoopTests(IsolatedTest):
         self.settings = Settings.load()
         kilo.write_provider(self.settings)
         kilo.install_agent_files(self.settings)
-        patches = [mock.patch.object(task, "ensure_server"),
+        patches = [mock.patch.object(preflight, "ensure_server"),
                    mock.patch.object(task.server, "is_up", return_value=True),
-                   mock.patch.object(task, "keep_awake", return_value=None)]
+                   mock.patch.object(proc, "keep_awake", return_value=None)]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -264,7 +264,7 @@ class TaskLoopTests(IsolatedTest):
         gone = [{"type": "error", "error": {"name": "E", "data": {
             "message": "unspecific error: upstream command exited prematurely"}}}]
         self.script(step(exit=1, events=gone), step(exit=1, events=gone))
-        with mock.patch.object(task, "explain_server_failure") as explain:
+        with mock.patch.object(preflight, "explain_server_failure") as explain:
             rc, out = self.run_task("Build it")
         self.assertEqual(rc, 1)
         self.assertEqual(explain.call_count, 2)
@@ -339,7 +339,7 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(rc, 0, out)
         run = self.kilo_runs()[0]
         self.assertEqual(run[run.index("--model") + 1], "cloud/big-model")
-        task.ensure_server.assert_not_called()
+        preflight.ensure_server.assert_not_called()
         self.assertIn("go to that model's provider", out)
         rec = json.loads((self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()[0])
         self.assertEqual(rec["profile"], "cloud/big-model")
@@ -357,7 +357,7 @@ class TaskLoopTests(IsolatedTest):
         self.script(step("bonsai checkpoint --task T0 --status done"))
         rc, out = self.run_task("Build it", model="bonsai/bonsai-lite")
         self.assertEqual(rc, 0, out)
-        task.ensure_server.assert_called()
+        preflight.ensure_server.assert_called()
 
     def test_remote_mode_is_announced(self):
         self.script(step("bonsai checkpoint --task T0 --status done"))
@@ -542,15 +542,14 @@ class TaskLoopTests(IsolatedTest):
     def test_status_lines_and_session_stats(self):
         os.environ["BONSAI_HEARTBEAT_SECS"] = "1"
         self.addCleanup(os.environ.pop, "BONSAI_HEARTBEAT_SECS", None)
-        from bonsai import task
-        session = step("bonsai checkpoint --task T0 --status done", events=[
+        script = step("bonsai checkpoint --task T0 --status done", events=[
             {"type": "step_finish", "part": {"tokens": {"total": 30000, "input": 29000, "output": 900},
                                              "metrics": {"generation": 7.0}}},
             {"type": "step_finish", "part": {"tokens": {"total": 41000, "input": 40000, "output": 1000},
                                              "metrics": {"generation": 6.0}}}])
-        session["sleep"] = 2.5
-        self.script(session)
-        with self.fake_memory(), mock.patch.object(task, "MEMORY_SAMPLE_SECS", 0.5):
+        script["sleep"] = 2.5
+        self.script(script)
+        with self.fake_memory(), mock.patch.object(session, "MEMORY_SAMPLE_SECS", 0.5):
             rc, out = self.run_task("Build it")
         self.assertEqual(rc, 0, out)
         self.assertIn("⏱", out)                                       # periodic line, also without a TTY
@@ -566,17 +565,16 @@ class TaskLoopTests(IsolatedTest):
         self.assertIn("wired peak 12.6 GB", out.split("tasks done")[-1])
 
     def test_status_lines_can_be_turned_off(self):
-        from bonsai import task
         from bonsai.config import Settings
         (self.home / ".config" / "bonsai").mkdir(parents=True, exist_ok=True)
         (self.home / ".config" / "bonsai" / "config.json").write_text('{"status_minutes": 0}')
-        self.assertEqual(task.status_interval(Settings.load()), 0)
+        self.assertEqual(session.status_interval(Settings.load()), 0)
         (self.home / ".config" / "bonsai" / "config.json").write_text('{"status_minutes": 3}')
-        self.assertEqual(task.status_interval(Settings.load()), 180)
-        self.assertEqual(task.status_interval(None), 600)
+        self.assertEqual(session.status_interval(Settings.load()), 180)
+        self.assertEqual(session.status_interval(None), 600)
 
     def test_run_report_table_and_trends(self):
-        from bonsai import task, ui
+        from bonsai import ui
         recs = [dict(n=i + 1, task=f"T{i}", seconds=sec, tools=5, tool_errors=err, peak_context=pc,
                      avg_tok_per_s=sp, peak_wired_gb=12.0, swap_growth_gb=sw, first_step_s=44, task_status=st,
                      rc=rc, ended_early=early, context_full=full)
@@ -585,47 +583,46 @@ class TaskLoopTests(IsolatedTest):
                     (2400, 1, 80000, 5.0, 2.0, "in_progress", -15, "context full", True),
                     (300, 0, 20000, 6.2, 0.0, "in_progress", 1, "", False),
                     (900, 0, 40000, 5.8, 0.5, "done", 0, "", False)])]
-        head, rows = task.session_table(recs, 98304)
+        head, rows = summary.session_table(recs, 98304)
         self.assertEqual([r[2] for r in rows], ["done", "context full", "failed", "done"])
         self.assertEqual(rows[1][4], "5 (1✗)")
         self.assertEqual(rows[1][5], "80.0K  81%")
-        rows, bars = task.trend_rows(recs, columns=100)
+        rows, bars = summary.trend_rows(recs, columns=100)
         trends = {ui.strip_ansi(r[0]): r[1:] for r in rows}
         self.assertEqual(bars, 4)
         self.assertEqual(trends["peak ctx"], ["▂█▁▃", "20.0K", "42.5K", "80.0K"])
         self.assertEqual(trends["speed"][1:], ["5.0 t/s", "5.8 t/s", "6.2 t/s"])
         self.assertEqual(trends["swap"][1:], ["+0.0 GB", "+0.6 GB", "+2.0 GB"])
-        rc, out = self.capture(task.print_run_report, recs, 98304)
+        rc, out = self.capture(summary.print_run_report, recs, 98304)
         lines = out.splitlines()
         start = next(i for i, line in enumerate(lines) if "trends" in line)
         ends = {len(line.rstrip()) for line in lines[start + 1:] if line.strip()}
         self.assertEqual(len(ends), 1, out)                       # the right edge lines up
-        rc, out = self.capture(task.print_run_report, recs, 98304)
+        rc, out = self.capture(summary.print_run_report, recs, 98304)
         self.assertIn("trends, oldest first (one bar per session)", out)
-        rc, out = self.capture(task.print_run_report, recs[:1], 98304)
+        rc, out = self.capture(summary.print_run_report, recs[:1], 98304)
         self.assertEqual(out.strip(), "")                     # one session: the totals say it all
 
     def test_trend_lines_fit_the_terminal(self):
-        from bonsai import task
         recs = [dict(seconds=300 + 97 * i, peak_context=20000 + 331 * i, avg_tok_per_s=5 + (i % 7) / 10,
                      peak_wired_gb=11.5 + (i % 5) / 10, swap_growth_gb=(i % 4) * 0.8) for i in range(120)]
         for columns in (60, 80, 100, 120, 200):
-            rc, out = self.capture(task.print_run_report, recs, 98304, columns)
+            rc, out = self.capture(summary.print_run_report, recs, 98304, columns)
             lines = out.splitlines()
             start = next(i for i, line in enumerate(lines) if "trends" in line)
             longest = max(len(line) for line in lines[start:])
-            _, bars = task.trend_rows(recs, columns=columns)
-            self.assertLessEqual(bars, task.TREND_MAX_BARS)
-            if bars > task.TREND_MIN_BARS:
+            _, bars = summary.trend_rows(recs, columns=columns)
+            self.assertLessEqual(bars, summary.TREND_MAX_BARS)
+            if bars > summary.TREND_MIN_BARS:
                 self.assertLess(longest, columns, (columns, out))
             if columns >= 80:
-                self.assertGreater(bars, task.TREND_MIN_BARS, columns)
-        self.assertEqual(task.trend_rows(recs[:9], columns=200)[1], 9)     # never more bars than sessions
-        rc, out = self.capture(task.print_run_report, recs, 98304, 100)
+                self.assertGreater(bars, summary.TREND_MIN_BARS, columns)
+        self.assertEqual(summary.trend_rows(recs[:9], columns=200)[1], 9)     # never more bars than sessions
+        rc, out = self.capture(summary.print_run_report, recs, 98304, 100)
         self.assertIn("120 sessions in", out)
 
     def test_run_summary(self):
-        from bonsai import task, ui
+        from bonsai import ui
         recs = [dict(seconds=600, steps=6, tools=5, tool_errors=1, first_step_s=44, peak_context=30000,
                      input_tokens=20000, cache_read_tokens=800000, output_tokens=3000, avg_tok_per_s=6.0,
                      peak_wired_gb=11.9, min_available_gb=1.1, swap_growth_gb=0.0, memory_pressure="normal",
@@ -634,13 +631,13 @@ class TaskLoopTests(IsolatedTest):
                      cache_read_tokens=400000, output_tokens=5000, avg_tok_per_s=5.4, peak_wired_gb=12.2,
                      min_available_gb=0.7, swap_growth_gb=3.3, memory_pressure="warn", task_status="in_progress",
                      rc=-15, ended_early="context full", context_full=True)]
-        rows = {k: ui.strip_ansi(v) for k, v in task.run_summary(recs, 98304, 2200)}
+        rows = {k: ui.strip_ansi(v) for k, v in summary.run_summary(recs, 98304, 2200)}
         self.assertEqual(rows["this run"], "2 sessions in 36m40s · 1 done, 1 context full")
         self.assertEqual(rows["work"], "18 steps · 14 tool calls, 1 failed · start-up 44s–53s")
         self.assertEqual(rows["tokens"], "context peak 60.0K of 96K (61%) · 1.2M in (1.2M from cache) · 8.0K out")
         self.assertEqual(rows["speed"], "5.7 t/s average · 5.4–6.0 per session")
         self.assertEqual(rows["memory"], "wired peak 12.2 GB · available ≥ 0.7 GB · swap +3.3 GB · pressure warn")
-        self.assertEqual(task.run_summary([], 98304), [])
+        self.assertEqual(summary.run_summary([], 98304), [])
 
     def test_our_own_abort_is_not_an_error(self):
         from bonsai import events
@@ -654,19 +651,19 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(st.errors, ["Aborted"])
 
     def test_cached_input_is_counted_and_labelled(self):
-        from bonsai import events, task
+        from bonsai import events
         st = events.Stats()
         st.add({"type": "step_finish", "part": {"tokens": {"total": 28000, "input": 1200, "output": 300,
                                                           "cache": {"read": 26500, "write": 0}}}})
-        tokens = dict(task.session_details(st, 98304))["tokens"]
+        tokens = dict(summary.session_details(st, 98304))["tokens"]
         self.assertIn("27.7K in (26.5K from cache)", tokens)
         self.assertEqual(st.as_dict()["cache_read_tokens"], 26500)
 
     def test_no_memory_lines_off_macos(self):
-        from bonsai import events, task
+        from bonsai import events
         st = events.Stats()
-        self.assertEqual(task.memory_bits(st), [])
-        self.assertNotIn("memory", [k for k, _ in task.session_details(st, 98304)])
+        self.assertEqual(summary.memory_bits(st), [])
+        self.assertNotIn("memory", [k for k, _ in summary.session_details(st, 98304)])
 
 
 class ActiveRunTests(IsolatedTest):
@@ -675,20 +672,20 @@ class ActiveRunTests(IsolatedTest):
         plan = Plan(project)
         plan.create("g")
         plan.acquire_lock()
-        task.register_active(plan)
+        runners.register(plan.project, local=True)
         elsewhere = self.tmp / "elsewhere"
         elsewhere.mkdir()
         old = os.getcwd()
         os.chdir(elsewhere)
         try:
-            self.assertEqual(task.active_project(), project.resolve())
-            self.assertEqual(task.resolve_task_dir(None), project.resolve())
-            self.assertEqual(task.resolve_task_dir(str(elsewhere)), elsewhere)  # --dir wins
+            self.assertEqual(runners.active_project(), project.resolve())
+            self.assertEqual(runners.resolve_task_dir(None), project.resolve())
+            self.assertEqual(runners.resolve_task_dir(str(elsewhere)), elsewhere)  # --dir wins
             plan.release_lock()
-            self.assertIsNone(task.active_project())                           # stale entry ignored
-            self.assertEqual(task.resolve_task_dir(None), elsewhere.resolve())
-            task.unregister_active()
-            self.assertFalse(task.active_file().exists())
+            self.assertIsNone(runners.active_project())                           # stale entry ignored
+            self.assertEqual(runners.resolve_task_dir(None), elsewhere.resolve())
+            runners.unregister()
+            self.assertEqual(list(runners.runners_dir().iterdir()), [])
         finally:
             os.chdir(old)
 
@@ -696,33 +693,33 @@ class ActiveRunTests(IsolatedTest):
         other = Plan(self.tmp / "other")
         other.create("g")
         other.acquire_lock()                 # held by this (live) process
-        task.register_active(other)
+        runners.register(other.project, local=True)
         try:
-            with mock.patch.object(task, "require_kilo_setup", return_value=Path("/bin/false")):
+            with mock.patch.object(preflight, "require_kilo_setup", return_value=Path("/bin/false")):
                 rc, out = self.capture(task.run_task, task.TaskOptions(directory=self.tmp / "p", goal="g"),
                                        Settings.load())
             # a run on another model doesn't use the local server: it doesn't count
-            task.register_active(other, local=False)
-            self.assertIsNone(task.active_project(local_only=True))
-            self.assertIsNotNone(task.active_project())
+            runners.register(other.project, local=False)
+            self.assertIsNone(runners.active_project(local_only=True))
+            self.assertIsNotNone(runners.active_project())
         finally:
             other.release_lock()
-            task.unregister_active()
+            runners.unregister()
         self.assertEqual(rc, 1)              # not a TTY: the answer defaults to no
         self.assertIn("another task is already running", out)
         self.assertFalse(Plan(self.tmp / "p").exists())
 
     def test_registry_is_cleared_after_a_run(self):
-        with mock.patch.object(task, "require_kilo_setup", return_value=Path("/bin/false")), \
-                mock.patch.object(task, "require_sandbox", return_value=True), \
-                mock.patch.object(task, "ensure_server"), mock.patch.object(task, "keep_awake"), \
+        with mock.patch.object(preflight, "require_kilo_setup", return_value=Path("/bin/false")), \
+                mock.patch.object(preflight, "require_sandbox", return_value=True), \
+                mock.patch.object(preflight, "ensure_server"), mock.patch.object(proc, "keep_awake"), \
                 mock.patch.object(task.kilo, "ensure_daemon", return_value=None), \
-                mock.patch.object(task, "_loop", side_effect=lambda *a: (self.assertIsNotNone(task.active_project()), 0)[1]):
+                mock.patch.object(task, "_loop", side_effect=lambda *a: (self.assertIsNotNone(runners.active_project()), 0)[1]):
             rc, out = self.capture(task.run_task, task.TaskOptions(directory=self.tmp / "p", goal="g"),
                                    Settings.load())
         self.assertEqual(rc, 0, out)
-        self.assertIsNone(task.active_project())
-        self.assertFalse(task.active_file().exists())
+        self.assertIsNone(runners.active_project())
+        self.assertEqual(list(runners.runners_dir().iterdir()), [])
 
 
 class CleanTests(IsolatedTest):
@@ -734,10 +731,10 @@ class CleanTests(IsolatedTest):
         (p.logs / "iterations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
         with mock.patch.object(task.kilo, "require_kilo", return_value=Path("/bin/kilo")), \
                 mock.patch.object(task.kilo, "delete_session", return_value=True) as delete:
-            rc, out = self.capture(task.clean, p.project, keep=1, assume_yes=True)
+            rc, out = self.capture(clean.clean, p.project, keep=1, assume_yes=True)
         self.assertEqual(rc, 0)
         self.assertEqual([c.args[1] for c in delete.call_args_list], ["ses_0", "ses_1"])
-        again, out = self.capture(task.clean, p.project, keep=1, assume_yes=True)
+        again, out = self.capture(clean.clean, p.project, keep=1, assume_yes=True)
         self.assertEqual(again, 0)
         self.assertIn("bonsai clean --all", out)                   # where the other sessions are
 
@@ -762,11 +759,11 @@ class CleanTests(IsolatedTest):
         with mock.patch.object(task.kilo, "require_kilo", return_value=Path("/bin/kilo")), \
                 mock.patch.object(task.kilo, "list_sessions", return_value=sessions), \
                 mock.patch.object(task.kilo, "delete_session", return_value=True) as delete:
-            rc, out = self.capture(task.clean_all)                  # no terminal, no -y: shows them only
+            rc, out = self.capture(clean.clean_all)                  # no terminal, no -y: shows them only
             delete.assert_not_called()
             self.assertIn("5 Kilo sessions from bonsai", out)
             self.assertIn("leaving 1 that is still running", out)
-            rc, out = self.capture(task.clean_all, assume_yes=True)
+            rc, out = self.capture(clean.clean_all, assume_yes=True)
         self.assertEqual(rc, 0, out)
         deleted = {c.args[1] for c in delete.call_args_list}
         titles = {x.id: x.title for x in sessions}
@@ -788,49 +785,49 @@ class RunnerRegisterTests(IsolatedTest):
     def _runner(self, name, pid, **info):
         project = self.tmp / name
         Plan(project).create("g")
-        task.runners_dir().mkdir(parents=True, exist_ok=True)
-        (task.runners_dir() / f"{pid}.json").write_text(json.dumps({"project": str(project), "pid": pid, **info}))
+        runners.runners_dir().mkdir(parents=True, exist_ok=True)
+        (runners.runners_dir() / f"{pid}.json").write_text(json.dumps({"project": str(project), "pid": pid, **info}))
         return project
 
     def test_running_tasks_and_the_daemon_restart(self):
         live = self._runner("a", 4242, daemon=True, local=False)
         self._runner("b", 4343, daemon=True)                       # its process is gone
         with mock.patch.object(Plan, "lock_owner", lambda plan: 4242 if plan.project == live.resolve() else None):
-            self.assertEqual([r["project"] for r in task.running_tasks()], [str(live)])
-            self.assertFalse((task.runners_dir() / "4343.json").exists())   # stale entry removed
+            self.assertEqual([r["project"] for r in runners.running_tasks()], [str(live)])
+            self.assertFalse((runners.runners_dir() / "4343.json").exists())   # stale entry removed
             with mock.patch.object(task.kilo, "restart_daemon_if_running", return_value=True) as restart:
-                rc, out = self.capture(task.restart_daemon_when_free, Path("/bin/kilo"), "so it sees them")
+                rc, out = self.capture(runners.restart_daemon_when_free, Path("/bin/kilo"), "so it sees them")
             restart.assert_not_called()
             self.assertIn("not restarting the Kilo daemon so it sees them", out)
             # nothing uses it any more: restart
-            with mock.patch.object(task, "running_tasks", return_value=[]), \
+            with mock.patch.object(runners, "running_tasks", return_value=[]), \
                     mock.patch.object(task.kilo, "restart_daemon_if_running", return_value=True) as restart:
-                rc, out = self.capture(task.restart_daemon_when_free, Path("/bin/kilo"), "so it sees them")
+                rc, out = self.capture(runners.restart_daemon_when_free, Path("/bin/kilo"), "so it sees them")
             restart.assert_called_once()
 
     def test_single_eval_runs_count_while_their_process_lives(self):
-        task.runners_dir().mkdir(parents=True, exist_ok=True)
+        runners.runners_dir().mkdir(parents=True, exist_ok=True)
         for pid in (os.getppid(), 999_999_999):
-            (task.runners_dir() / f"{pid}.json").write_text(json.dumps(
+            (runners.runners_dir() / f"{pid}.json").write_text(json.dumps(
                 {"project": str(self.tmp), "pid": pid, "kind": "single", "local": True, "profile": "max"}))
-        self.assertEqual([r["pid"] for r in task.running_tasks()], [os.getppid()])
-        self.assertFalse((task.runners_dir() / "999999999.json").exists())
+        self.assertEqual([r["pid"] for r in runners.running_tasks()], [os.getppid()])
+        self.assertFalse((runners.runners_dir() / "999999999.json").exists())
 
     def test_one_local_model_at_a_time(self):
         from bonsai.config import Settings
         settings = Settings.load()
-        long_, max_ = task.Target.local(settings.profile("long")), task.Target.local(settings.profile("max"))
+        long_, max_ = preflight.Target.local(settings.profile("long")), preflight.Target.local(settings.profile("max"))
         other = [{"project": str(self.tmp / "a"), "pid": 4242, "local": True, "profile": "max"}]
-        with mock.patch.object(task, "running_tasks", return_value=other):
-            rc, out = self.capture(task.local_model_free, long_, False)
+        with mock.patch.object(runners, "running_tasks", return_value=other):
+            rc, out = self.capture(runners.local_model_free, long_, False)
             self.assertFalse(rc)                                   # max there, long here: they'd swap
             self.assertIn("load the two models in turn", out)
             self.assertIn("kill 4242", out)
-            rc, out = self.capture(task.local_model_free, max_, False)
+            rc, out = self.capture(runners.local_model_free, max_, False)
             self.assertTrue(rc)                                    # the same model: shared, slower
-            rc, out = self.capture(task.local_model_free, max_, True)
+            rc, out = self.capture(runners.local_model_free, max_, True)
             self.assertFalse(rc)                                   # an eval run wants it alone
-            self.assertTrue(task.local_model_free(task.Target.other("cloud/x"), True))
+            self.assertTrue(runners.local_model_free(preflight.Target.other("cloud/x"), True))
 
     def test_why_the_model_server_failed(self):
         from bonsai import server
@@ -838,9 +835,9 @@ class RunnerRegisterTests(IsolatedTest):
         server.log_file().write_text("starting\n\x1b[31msrv  load_model: failed to allocate buffer\x1b[0m\n"
                                      "[llama-swap] upstream command exited prematurely\n")
         other = [{"project": str(self.tmp / "a"), "pid": 4242, "local": True, "profile": "max"}]
-        with mock.patch.object(task, "running_tasks", return_value=other), \
+        with mock.patch.object(runners, "running_tasks", return_value=other), \
                 mock.patch.object(server, "memory_hogs", return_value=[("Safari", 3.2), ("node", 1.1)]):
-            rc, out = self.capture(task.explain_server_failure)
+            rc, out = self.capture(preflight.explain_server_failure)
         self.assertIn("another run uses the model server", out)
         self.assertIn("failed to allocate buffer", out)
         self.assertNotIn("\x1b[31m", out)
@@ -848,7 +845,7 @@ class RunnerRegisterTests(IsolatedTest):
 
     def test_stop_asks_while_a_local_run_uses_the_server(self):
         from bonsai import cli
-        with mock.patch("bonsai.task.running_tasks", return_value=[{"project": str(self.tmp), "local": True}]), \
+        with mock.patch("bonsai.runners.running_tasks", return_value=[{"project": str(self.tmp), "local": True}]), \
                 mock.patch.object(cli.server, "is_up", return_value=True), \
                 mock.patch.object(cli.server, "stop") as stop:
             rc, out = self.capture(cli.main, ["stop"])
@@ -874,12 +871,12 @@ class ServeNewProfileTests(IsolatedTest):
         with mock.patch.object(self.server, "is_up", return_value=True), \
                 mock.patch.object(self.server, "served_models", return_value=served), \
                 mock.patch.object(self.server, "current_mode", return_value=mode), \
-                mock.patch.object(self.task, "running_tasks",
+                mock.patch.object(runners, "running_tasks",
                                   return_value=[{"project": str(other), "local": True}] if other else []), \
                 mock.patch.object(self.server, "stop") as stop, \
                 mock.patch.object(self.server, "start_detached") as start:
             try:
-                rc, out = 0, self.capture(self.task.ensure_server, self.settings, self.profile, load=False)[1]
+                rc, out = 0, self.capture(preflight.ensure_server, self.settings, self.profile, load=False)[1]
             except SystemExit as exc:
                 rc, out = exc.code, ""
         return rc, out, stop.called and start.called

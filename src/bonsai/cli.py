@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import __version__, kilo, server, ui
 from . import config as cfg
+from .clihelp import ARGV, HELP_COL, help_lines, incomplete_lines
 from .config import Settings
 from .plan import Plan, PlanError
 
@@ -52,7 +53,7 @@ def print_help() -> None:
     for section, rows in COMMANDS:
         ui.say(f"  {ui.style(section, 'trunk')}")
         for name, desc in rows:
-            ui.say(f"    {ui.accent(name.ljust(31))}{desc}")
+            ui.say(f"    {ui.accent(name.ljust(HELP_COL))}{desc}")
         ui.say("")
     ui.say(f"  {ui.muted('Details:')} {ui.accent('bonsai <command> --help')}")
     ui.say("")
@@ -106,7 +107,7 @@ def cmd_start(a, s: Settings) -> int:
             sp.update(text=f"server on {s.base_url} {ui.muted(f'({pinned}, pid {pid})')}")
     target = a.profile or a.only
     if target:
-        from .task import ensure_server
+        from .preflight import ensure_server
         ensure_server(s, s.profile(target))
     else:
         ui.hint(f"models load on first use; preload one with: bonsai start {s.default_profile}")
@@ -115,8 +116,8 @@ def cmd_start(a, s: Settings) -> int:
 
 def _server_in_use(assume_yes: bool, what: str) -> bool:
     """True if a run uses the local model and the user doesn't want to cut it off."""
-    from .task import running_tasks
-    users = [r for r in running_tasks() if r.get("local", True)]
+    from .runners import local_runs
+    users = local_runs()
     if not users:
         return False
     ui.warn(f"a bonsai task is running on the local model ({ui.home_path(users[0]['project'])}"
@@ -190,7 +191,7 @@ def cmd_status(a, s: Settings) -> int:
     else:
         d = kilo.daemon_status(k) if a.verbose else None
         rows.append(("kilo", "configured" + (f" {ui.DOT} daemon {d['state']['url']}" if d and d.get("running") else "")))
-    from .task import active_project
+    from .runners import active_project
     here, running = Path.cwd(), active_project()
     plan = _plan_line(here)
     if plan:
@@ -226,7 +227,7 @@ def cmd_profiles(a, s: Settings) -> int:
 
 
 def cmd_code(a, s: Settings) -> int:
-    from .task import ensure_server, require_kilo_setup
+    from .preflight import ensure_server, require_kilo_setup
     k = require_kilo_setup()
     profile = s.profile(a.profile)
     ensure_server(s, profile)
@@ -262,12 +263,13 @@ TASK_LOOKALIKES = {"list", "ls", "status", "resume", "continue", "watch", "clean
 
 
 def cmd_watch(a, s: Settings) -> int:
-    from .task import resolve_task_dir, watch
+    from .runners import resolve_task_dir
+    from .watch import watch
     return watch(resolve_task_dir(a.dir), s, tui=a.tui, replay=a.lines)
 
 
 def cmd_clean(a, s: Settings) -> int:
-    from .task import clean, clean_all
+    from .clean import clean, clean_all
     if a.all:
         return clean_all(assume_yes=a.yes)
     return clean(Path(a.dir).expanduser(), keep=a.keep, assume_yes=a.yes)
@@ -393,187 +395,6 @@ class _Parser(argparse.ArgumentParser):
     def print_help(self, file=None):
         for line in help_lines(self):
             ui.say(line)
-
-
-# --------------------------------------------------------------------------
-# A command given without what it needs
-
-_ARGV: list[str] = []   # the command line being parsed, for `--evals DIR` in an incomplete eval command
-
-
-def _evals_root() -> Path | None:
-    from . import evals
-    if "--evals" in _ARGV[:-1]:
-        return Path(_ARGV[_ARGV.index("--evals") + 1]).expanduser().resolve()
-    try:
-        return evals.find_root()
-    except evals.EvalError:
-        return None
-
-
-def _problem_choices(parser) -> list[str]:
-    from . import evals
-    root = _evals_root()
-    names = evals.problem_names(root) if root else []
-    if not names:
-        return []
-    rows = []
-    for name in names:
-        try:
-            rows.append((ui.accent(name), evals.load_problem(root, name)[1].get("description", "")))
-        except evals.EvalError as exc:
-            rows.append((ui.accent(name), ui.error_text(str(exc))))
-    first = "parson-array-find" if "parson-array-find" in names else names[0]
-    example = f"{parser.prog} {first}" + (" --dry-run" if parser.prog.endswith(" run") else "")
-    return ["", f"  {ui.style('Problems', 'trunk')}", *_rows(rows, col=max(len(n) for n in names) + 2),
-            "", f"    {ui.muted('for example:')} {ui.accent(example)}"]
-
-
-def _run_choices(parser, newest: int = 6) -> list[str]:
-    from . import evals
-    root = _evals_root()
-    runs = sorted((p for p in (root / "runs").iterdir() if (p / "run.json").exists()), reverse=True) \
-        if root and (root / "runs").is_dir() else []
-    if not runs:
-        return []
-    rows = []
-    for r in runs[:newest]:
-        try:
-            info = evals.read_info(r)
-        except (OSError, ValueError):
-            continue
-        checks = info.get("checks") or []
-        passed = sum(1 for c in checks if c.get("passed"))
-        verdict = f"{passed}/{len(checks)} pass" if checks else "not checked"
-        rows.append((ui.accent(r.name), f"{info.get('status', '?')} · {verdict}"))
-    lines = ["", f"  {ui.style('Recent runs', 'trunk')}" + (f"  {ui.muted(f'newest {newest} of {len(runs)}')}"
-                                                           if len(runs) > newest else ""),
-             *_rows(rows, col=max(ui.visible_len(n) for n, _ in rows) + 2)]
-    stamp = "-".join(runs[0].name.split("-")[:4])   # date and time: unique enough
-    lines += ["", f"    {ui.muted('for example:')} {ui.accent(f'{parser.prog} {stamp}')}"
-              f"  {ui.muted('(any unique part of a run id)')}"]
-    if parser.prog.endswith(" report"):
-        lines.append(f"    {ui.muted('or every run without a report:')} {ui.accent(f'{parser.prog} --all')}")
-    return lines
-
-
-CHOICES = {"bonsai eval run": _problem_choices, "bonsai eval check": _problem_choices,
-           "bonsai eval report": _run_choices, "bonsai eval analyze": _run_choices}
-
-
-def incomplete_lines(parser) -> list[str]:
-    """The command's help, with the things it can be given (problems, runs) right after its description."""
-    lines = help_lines(parser)
-    extra = CHOICES[parser.prog](parser) if parser.prog in CHOICES else []
-    if extra:
-        at = next(i for i, line in enumerate(lines) if ui.strip_ansi(line).strip() == "Usage") - 1
-        lines[at:at] = extra
-    return lines
-
-
-# --------------------------------------------------------------------------
-# `bonsai <command> --help`, in the style of `bonsai --help`
-
-HELP_COL = 31   # width of the name column, as in the top-level help
-# Placeholders for option values where the option's own name would just repeat itself
-PLACEHOLDERS = {"model_dir": "dir", "variant": "level", "task": "id", "next": "text", "done": "items",
-                "remaining": "items", "command": "cmd", "result": "text", "read_ranges": "ranges",
-                "sizes": "list", "repo": "url", "commit": "sha", "description": "text"}
-
-
-def _metavar(a: argparse.Action) -> str:
-    if a.choices and not isinstance(a, argparse._SubParsersAction):
-        return "|".join(map(str, a.choices))
-    if a.metavar:
-        return str(a.metavar).lower()
-    if a.type in (int, float):
-        return "N"
-    if a.option_strings and a.dest in PLACEHOLDERS:
-        return PLACEHOLDERS[a.dest]
-    return a.dest.replace("_", "-")
-
-
-def _positional(a: argparse.Action) -> str:
-    if isinstance(a, argparse._SubParsersAction):
-        return "<command>"
-    name = _metavar(a)
-    return {"?": f"[{name}]", "*": f"[{name} …]", "+": f"{name} …"}.get(a.nargs, name)
-
-
-def _visible(parser: argparse.ArgumentParser) -> list:
-    return [a for a in parser._actions
-            if a.help != argparse.SUPPRESS and not isinstance(a, argparse._HelpAction)]
-
-
-def usage_line(parser: argparse.ArgumentParser) -> str:
-    acts = _visible(parser)
-    parts = [parser.prog] + (["[options]"] if any(a.option_strings for a in acts) else [])
-    return " ".join(parts + [_positional(a) for a in acts if not a.option_strings])
-
-
-def _rows(rows: list, indent: int = 4, col: int = HELP_COL) -> list[str]:
-    """Name/description rows like the top-level help, descriptions wrapped to the terminal."""
-    import textwrap
-    width, col = col, indent + col
-    room = max(30, ui.width() - col)
-    out = []
-    for name, desc in rows:
-        wrapped = textwrap.wrap(desc, room) or [""]
-        pad = width - ui.visible_len(name)
-        if pad < 2:                       # a long name gets the description on the next line
-            out.append(" " * indent + name)
-            out += [" " * col + w for w in wrapped]
-            continue
-        out.append(" " * indent + name + " " * pad + wrapped[0])
-        out += [" " * col + w for w in wrapped[1:]]
-    return out
-
-
-def _epilog(text: str) -> list[str]:
-    """`examples:` followed by commands with `# comments`, or a plain note."""
-    lines = text.strip("\n").splitlines()
-    head = lines[0].strip()
-    if head.endswith(":") and len(lines) > 1:
-        out = ["", f"  {ui.style(head[:-1].capitalize(), 'trunk')}"]
-        body = [l.strip() for l in lines[1:] if l.strip()]
-        cmds = [l.split("#", 1)[0].rstrip() for l in body]
-        # align the comments, but not behind an outlier: long commands without one don't count
-        pad = max([len(c) for c, l in zip(cmds, body) if "#" in l and len(c) <= 44] or [0])
-        for cmd, line in zip(cmds, body):
-            note = line[len(cmd):].strip()
-            out.append(f"    {ui.accent(cmd.ljust(pad) if note else cmd)}" + (f"  {ui.muted(note)}" if note else ""))
-        return out
-    import textwrap
-    return [""] + [f"  {ui.muted(w)}" for w in textwrap.wrap(" ".join(lines), ui.width() - 4)]
-
-
-def help_lines(parser: argparse.ArgumentParser) -> list[str]:
-    import textwrap
-    acts = _visible(parser)
-    out = ["", f"  {ui.style(parser.prog, 'leaf', 'bold')}"]
-    if parser.description:
-        desc = parser.description[:1].upper() + parser.description[1:]
-        out += [f"    {w}" for w in textwrap.wrap(desc, ui.width() - 6)]
-    out += ["", f"  {ui.style('Usage', 'trunk')}", f"    {ui.accent(usage_line(parser))}"]
-    for a in acts:
-        if isinstance(a, argparse._SubParsersAction):
-            out += ["", f"  {ui.style('Commands', 'trunk')}"]
-            out += _rows([(ui.accent(c.dest), c.help or "") for c in a._choices_actions])
-    args = [a for a in acts if not a.option_strings and not isinstance(a, argparse._SubParsersAction)]
-    if args:
-        out += ["", f"  {ui.style('Arguments', 'trunk')}"]
-        out += _rows([(ui.accent(_positional(a)), a.help or "") for a in args])
-    opts = [a for a in acts if a.option_strings]
-    if opts:
-        out += ["", f"  {ui.style('Options', 'trunk')}"]
-        out += _rows([(ui.accent(", ".join(a.option_strings))
-                       + (" " + ui.muted(_metavar(a)) if a.nargs != 0 else ""), a.help or "") for a in opts])
-    if parser.epilog:
-        out += _epilog(parser.epilog)
-    tail = "  " + ui.muted("Details:") + " " + ui.accent(f"{parser.prog} <command> --help") \
-        if any(isinstance(a, argparse._SubParsersAction) for a in acts) else ""
-    out += ["", tail] if tail else []
-    return out + [""]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -839,7 +660,7 @@ def main(argv: list[str] | None = None) -> int:
         ui.fail(f"this terminal is still in a folder that was moved to the Trash: {ui.home_path(cwd)}")
         ui.hint("cd into your project again (a shell keeps its directory when the folder is moved)")
         return 1
-    _ARGV[:] = argv
+    ARGV[:] = argv
     args = parser.parse_args(argv)
     if passthrough:
         args.kilo_args = passthrough

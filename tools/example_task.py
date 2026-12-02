@@ -14,8 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from bonsai import events, server, ui  # noqa: E402
 from bonsai.plan import Task  # noqa: E402
-from bonsai.task import (outcome_line, session_details, session_summary, status_line,  # noqa: E402
-                         task_header)
+from bonsai.session import status_line  # noqa: E402
+from bonsai.summary import session_details, session_summary  # noqa: E402
+from bonsai.task import outcome_line, task_header  # noqa: E402
 
 GB = 2**30
 WINDOW = 98_304   # the `long` profile; memory and speed below are its measured values

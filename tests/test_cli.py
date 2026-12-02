@@ -5,7 +5,7 @@ from unittest import mock
 
 from helpers import IsolatedTest
 
-from bonsai import cli
+from bonsai import cli, clihelp
 from bonsai.plan import Plan
 
 
@@ -28,7 +28,7 @@ class CliTests(IsolatedTest):
         for words in list(walk(cli.build_parser(), []))[1:]:
             with self.assertRaises(SystemExit):
                 rc, out = self.capture(cli.main, words + ["--help"])
-            out = "\n".join(cli.help_lines(self._parser(words)))
+            out = "\n".join(clihelp.help_lines(self._parser(words)))
             self.assertIn("Usage", out, words)
             self.assertNotIn("usage:", out, words)                  # not argparse's own layout
             self.assertNotIn("positional arguments", out, words)
@@ -47,15 +47,15 @@ class CliTests(IsolatedTest):
     def test_command_help(self):
         with self.assertRaises(SystemExit):
             self.capture(cli.main, ["eval", "report", "--help"])
-        out = "\n".join(cli.help_lines(self._parser(["eval", "report"])))
+        out = "\n".join(clihelp.help_lines(self._parser(["eval", "report"])))
         self.assertIn("Rerun the checks and rewrite report.md.", out)
         self.assertIn("bonsai eval report [options] [run]", out)
         self.assertIn("Examples", out)
-        out = "\n".join(cli.help_lines(self._parser(["eval"])))
+        out = "\n".join(clihelp.help_lines(self._parser(["eval"])))
         self.assertIn("Commands", out)
         self.assertIn("clean", out)
         self.assertIn("--evals dir", out)
-        out = "\n".join(cli.help_lines(self._parser(["checkpoint"])))
+        out = "\n".join(clihelp.help_lines(self._parser(["checkpoint"])))
         self.assertIn("--next text", out)                            # a placeholder, not the option again
 
     def test_help_word_for_a_command(self):
@@ -111,7 +111,7 @@ class CliTests(IsolatedTest):
                               (["report"], ["Recent runs", "bonsai eval report --all"])):
             with self.assertRaises(SystemExit) if words != ["report"] else contextlib.nullcontext():
                 rc, out = self.capture(cli.main, ["eval", "--evals", str(root), *words])
-            out = "\n".join(cli.incomplete_lines(self._parser(["eval", *words]))) if words != ["report"] else out
+            out = "\n".join(clihelp.incomplete_lines(self._parser(["eval", *words]))) if words != ["report"] else out
             for text in expect:
                 self.assertIn(text, out, words)
             self.assertNotIn("required", out, words)

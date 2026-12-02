@@ -28,7 +28,8 @@ from pathlib import Path
 from . import config as cfg
 from . import evals, kilo, ui
 from .config import Settings
-from .task import keep_awake, require_kilo_setup, require_sandbox
+from .preflight import require_kilo_setup, require_sandbox
+from .proc import keep_awake
 
 DONE = ("complete", "timeout", "stopped")
 QUICK_FAIL_SECONDS = 120   # a run failing this fast points at the setup, not the problem
@@ -470,8 +471,8 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
     if any(e.error for e in entries):
         ui.warn("invalid lines are skipped (see above)")
     if any(not is_cloud(suite, e) for e in todo):
-        from .task import running_tasks
-        others = [r for r in running_tasks() if r.get("local", True)]
+        from .runners import local_runs
+        others = local_runs()
         if others:
             o = others[0]
             ui.fail(f"another run uses the local model: {ui.home_path(o['project'])} "

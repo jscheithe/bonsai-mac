@@ -612,7 +612,7 @@ the values that came from the environment, and keeps keys it doesn't know, such 
 }}</code></pre>
 <p>Profile names must match <code>[a-z0-9][a-z0-9-]*</code>; others are ignored. Changes reach the server at the next
 <code>bonsai start --restart</code> and reach Kilo the next time a command needs the profile
-({link(targets, 'task.sync_kilo_profiles')}).</p>
+({link(targets, 'preflight.sync_kilo_profiles')}).</p>
 
 <h2 id="profiles">Built-in profiles</h2>
 <p>From {link(targets, 'config.PROFILES')}. <em>room</em> is {link(targets, 'config.Profile.conversation_budget')}:
@@ -630,8 +630,9 @@ the context minus the output reserve minus Kilo's ~{cfg.KILO_PROMPT_TOKENS:,}-to
 <table><thead><tr><th>path (default)</th><th>what</th><th>written by</th></tr></thead><tbody>
 <tr><td><code>~/.config/bonsai/config.json</code></td><td>your settings</td><td>you; <code>bonsai setup</code></td></tr>
 <tr><td><code>~/.local/state/bonsai/server.json</code></td><td>pid, port and mode of the running llama-swap</td><td>{link(targets, 'server.start_detached')}</td></tr>
-<tr><td><code>~/.local/state/bonsai/llama-swap.yaml</code></td><td>generated proxy config (overwritten on every start)</td><td>{link(targets, 'server.prepare')}</td></tr>
-<tr><td><code>~/.local/state/bonsai/active-task.json</code></td><td>which project a task runner is working on (for <code>bonsai watch</code>)</td><td>{link(targets, 'task.register_active')}</td></tr>
+<tr><td><code>~/.local/state/bonsai/llama-swap.yaml</code></td><td>generated proxy config (overwritten on every start; holds the API key, so only you can read it)</td><td>{link(targets, 'server.prepare')}</td></tr>
+<tr><td><code>~/.local/state/bonsai/server-key</code></td><td>the model server's API key</td><td>{link(targets, 'server.api_key')}</td></tr>
+<tr><td><code>~/.local/state/bonsai/runners/</code></td><td>one file per run going on now (for <code>bonsai watch</code>, <code>status</code>, and so nothing cuts it off)</td><td>{link(targets, 'runners.register')}</td></tr>
 <tr><td><code>~/.local/state/bonsai/git-trust.json</code></td><td>program-running git settings accepted per project</td><td>{link(targets, 'task.trust_git_config')}</td></tr>
 <tr><td><code>~/.local/state/bonsai/model-verified.json</code></td><td>model files already checked against the pinned SHA-256</td><td>{link(targets, 'install.remember_verified')}</td></tr>
 <tr><td><code>~/.local/state/bonsai/bench/</code></td><td><code>bonsai bench</code> results</td><td>{link(targets, 'bench.run')}</td></tr>

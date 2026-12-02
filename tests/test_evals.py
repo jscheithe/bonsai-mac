@@ -9,8 +9,7 @@ from unittest import mock
 
 from helpers import FAKE_KILO, IsolatedTest
 
-from bonsai import evals, kilo
-from bonsai import task as task_mod
+from bonsai import evals, kilo, preflight
 from bonsai.config import Settings
 from bonsai.sandbox import Sandbox
 
@@ -60,7 +59,7 @@ class _EvalBase(IsolatedTest):
         settings = Settings.load()
         kilo.write_provider(settings)
         kilo.install_agent_files(settings)
-        for p in (mock.patch.object(task_mod, "ensure_server"),
+        for p in (mock.patch.object(preflight, "ensure_server"),
                   mock.patch.object(Sandbox, "verify", return_value=[]),
                   mock.patch.object(Sandbox, "kind", new_callable=mock.PropertyMock, return_value="test"),
                   mock.patch.object(Sandbox, "run", run_plain)):
@@ -286,7 +285,7 @@ class EvalTests(_EvalBase):
         info = json.loads((rdir / "run.json").read_text())
         self.assertEqual((info["model"], info["local"], info["profile"], info["context"]),
                          ("cloud/big-model", False, None, None))
-        task_mod.ensure_server.assert_not_called()
+        preflight.ensure_server.assert_not_called()
         self.assertIn("model `cloud/big-model` (variant high)", (rdir / "report.md").read_text())
         rc, out = self.capture(evals.list_runs, self.root)
         self.assertIn("cloud/big-model", out)
@@ -637,7 +636,7 @@ class SuiteTests(_EvalBase):
 
     def test_a_suite_waits_for_another_local_run(self):
         other = [{"project": str(self.tmp / "x"), "pid": 4242, "local": True, "profile": "max"}]
-        with mock.patch("bonsai.task.running_tasks", return_value=other), mock.patch.object(evals, "run") as run:
+        with mock.patch("bonsai.runners.running_tasks", return_value=other), mock.patch.object(evals, "run") as run:
             rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load(), assume_yes=True)
         self.assertEqual(rc, 1)
         run.assert_not_called()

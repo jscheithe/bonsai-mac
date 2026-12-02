@@ -49,7 +49,7 @@ after editing it.</p>
 doesn't parse config files itself; it asks Kilo: [[kilo.resolved_config]] runs <code>kilo debug config</code> in the
 project folder and parses the JSON. On top of that:</p>
 <ul>
-  <li>[[kilo.sandbox_config]] → the <code>sandbox</code> block, checked by [[task.require_sandbox]] before every
+  <li>[[kilo.sandbox_config]] → the <code>sandbox</code> block, checked by [[preflight.require_sandbox]] before every
     auto-approved run;</li>
   <li>[[kilo.safety_snapshot]] → sandbox plus remote mode, compared before every session of a task run;</li>
   <li>[[kilo.remote_enabled]] → whether Kilo relays sessions to its app (bonsai-mac only announces it).</li>
@@ -69,8 +69,8 @@ name, password and start time from the daemon's state file (the password isn't p
     may still run with old settings, perhaps without the sandbox, so sessions run standalone instead.</li>
 </ul>
 <p>The daemon reads configuration only when it starts, which is why setup restarts it after changing the config. A
-restart ends every session running in it, so [[task.restart_daemon_when_free]] does it only while no task run uses the
-daemon. Each running loop registers itself in <code>~/.local/state/bonsai/runners/</code> ([[task.running_tasks]]),
+restart ends every session running in it, so [[runners.restart_daemon_when_free]] does it only while no task run uses the
+daemon. Each running loop registers itself in <code>~/.local/state/bonsai/runners/</code> ([[runners.running_tasks]]),
 since several can run at once (a local and a cloud suite). With a run going, setup says so and leaves the restart for
 later; new runs see a stale daemon and use standalone sessions meanwhile. <code>bonsai stop</code> and
 <code>bonsai start --restart</code> ask before cutting off a run on the local model.</p>
@@ -80,14 +80,14 @@ again instead of counting as a failure, up to [[task.DAEMON_RETRIES]] times in a
 
 <h2 id="sessions">Sessions</h2>
 <p>Every task session is a Kilo session with a readable title (<code>proj #04 T3: …</code>). Failed ones are deleted
-right away ([[kilo.delete_session]]) unless <code>--keep-failed</code>; <code>bonsai clean</code> ([[task.clean]])
+right away ([[kilo.delete_session]]) unless <code>--keep-failed</code>; <code>bonsai clean</code> ([[clean.clean]])
 deletes the rest, keeping the newest, and marks them in <code>iterations.jsonl</code>. Eval runs title their
 sessions with the run id instead of the folder name (every working copy is called <code>repo</code>) and delete them
 when the run is collected ([[evals.drop_sessions]]).</p>
 <p>Kilo groups sessions by repository, so every eval run of a parson problem lands in one Kilo project, shown under
 whichever clone it saw first. That is only a label (each session works in its own folder), but it means Kilo's project
-can't tell runs apart. <code>bonsai clean --all</code> ([[task.clean_all]]) therefore asks Kilo for every session
-([[kilo.list_sessions]]) and picks bonsai's by the titles it gives them ([[task.BONSAI_TITLE]]), leaving out sessions
+can't tell runs apart. <code>bonsai clean --all</code> ([[clean.clean_all]]) therefore asks Kilo for every session
+([[kilo.list_sessions]]) and picks bonsai's by the titles it gives them ([[clean.BONSAI_TITLE]]), leaving out sessions
 that are still running.</p>
 
 <h2 id="events">The event stream</h2>

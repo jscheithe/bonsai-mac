@@ -45,9 +45,9 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
 <ol class="steps">
   <li><strong>Name and folder.</strong> [[evals.run]] picks the target like <code>bonsai task</code> does and names the
     run <code>&lt;date-time&gt;-&lt;problem&gt;-&lt;mode&gt;-&lt;model&gt;</code>.</li>
-  <li><strong>Sandbox required.</strong> Kilo's sandbox must be on ([[task.require_sandbox]]).</li>
-  <li><strong>The local model to itself.</strong> [[task.local_model_free]] refuses to start while another run uses
-    the local model ([[task.running_tasks]]): two profiles would be loaded in turn, each load ending the other run's
+  <li><strong>Sandbox required.</strong> Kilo's sandbox must be on ([[preflight.require_sandbox]]).</li>
+  <li><strong>The local model to itself.</strong> [[runners.local_model_free]] refuses to start while another run uses
+    the local model ([[runners.running_tasks]]): two profiles would be loaded in turn, each load ending the other run's
     request, and even one shared model skews the measurement. A plain <code>bonsai task</code> may share a model with
     a run using the same profile.</li>
   <li><strong>Clone.</strong> [[evals.clone_problem]] clones the repository, checks out the pinned commit on a branch
@@ -90,8 +90,8 @@ folder's path, <code>reference.patch</code>, <code>evals/problems</code> (and th
 
 <h2 id="secrets">Secrets in artifacts</h2>
 <p>Everything in a run folder except <code>repo/</code> is meant to be committable. Because the agent can read files
-anywhere, keys can end up in logs or patches. [[secrets.scan_tree]] checks the artifacts for common key and token
-formats ([[secrets.PATTERNS]]); hits are listed in the report, and [[evals.analyze]] refuses to send such a run to a
+anywhere, keys can end up in logs or patches. [[secretscan.scan_tree]] checks the artifacts for common key and token
+formats ([[secretscan.PATTERNS]]); hits are listed in the report, and [[evals.analyze]] refuses to send such a run to a
 model unless you pass <code>--force</code>. The scanner reports line numbers, never the secret.</p>
 
 <h2 id="metrics">The numbers</h2>
@@ -139,6 +139,6 @@ local vs cloud, the cost estimate) and asks once (<code>-y</code> skips it). Wit
 and without a terminal only <code>-y</code> starts it. It keeps the Mac awake, runs the lines one by one, and
 stops after two runs in a row that fail within [[suites.QUICK_FAIL_SECONDS]] seconds, because that pattern
 points at the setup rather than at a problem.</p>
-<p>A suite profile the running model server doesn't know yet is handled in [[task.ensure_server]]:
-[[task._serve_new_profile]] restarts llama-swap with the new profile table, unless another task run is using the
+<p>A suite profile the running model server doesn't know yet is handled in [[preflight.ensure_server]]:
+[[preflight.restart_server]] restarts llama-swap with the new profile table, unless another task run is using the
 server, it is pinned with <code>--only</code>, or it wasn't started by <code>bonsai start</code>.</p>

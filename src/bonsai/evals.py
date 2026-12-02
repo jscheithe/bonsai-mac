@@ -29,11 +29,13 @@ from . import config as cfg
 from .config import Settings
 from .plan import Plan
 from .sandbox import Sandbox
-from .secrets import scan_tree
-from .task import (TaskOptions, ensure_target, keep_awake, local_model_free, register_runner,
-                   require_kilo_setup, require_sandbox, unregister_runner,
-                   resolve_target, run_kilo, run_task, session_details, session_summary,
-                   status_interval)
+from .secretscan import scan_tree
+from . import runners
+from .preflight import ensure_target, require_kilo_setup, require_sandbox, resolve_target
+from .proc import keep_awake
+from .session import run_kilo, status_interval
+from .summary import session_details, session_summary, session_table
+from .task import TaskOptions, run_task
 
 CHECK_OUTPUT_LIMIT = 20_000
 # Checks run code the agent wrote; they only run unsandboxed when the user says so
@@ -261,7 +263,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         return 0
     if not require_sandbox(k, root, ALLOW_UNSANDBOXED):
         return 1
-    if not local_model_free(target, exclusive=True):
+    if not runners.local_model_free(target, exclusive=True):
         return 1
 
     rdir.mkdir(parents=True, exist_ok=False)
@@ -305,8 +307,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         else:
             if not require_sandbox(k, repo, ALLOW_UNSANDBOXED):
                 raise EvalError("Kilo's sandbox is required for auto-approved runs")
-            register_runner(repo, local=target.profile is not None,
-                            profile=target.profile.name if target.profile else "", kind="single")
+            runners.register(repo, local=target.profile is not None,
+                             profile=target.profile.name if target.profile else "", kind="single")
             ensure_target(settings, target)
             log = rdir / "logs" / "iter-01.jsonl"
             argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", spec.get("agent", "code"),
@@ -328,7 +330,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     except KeyboardInterrupt:
         status = "interrupted"
     finally:
-        unregister_runner()
+        runners.unregister()
     info.update(status=status, finished=datetime.now().isoformat(timespec="seconds"),
                 seconds=round(time.monotonic() - start))
     if not (rdir / "run.json").exists():
@@ -474,7 +476,6 @@ def export_changes(rdir: Path, repo: Path, info: dict) -> list[str]:
 
 def _sessions_markdown(rdir: Path, window: int) -> list[str]:
     """A table of the sessions for report.md (from logs/iterations.jsonl)."""
-    from .task import session_table
     try:
         recs = [json.loads(x) for x in (rdir / "logs" / "iterations.jsonl").read_text().splitlines() if x.strip()]
     except (OSError, ValueError):

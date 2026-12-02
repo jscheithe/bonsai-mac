@@ -158,9 +158,6 @@ def agent_installed() -> bool:
 
 
 # --------------------------------------------------------------------------
-# Daemon
-
-# --------------------------------------------------------------------------
 # Sandbox
 
 USER_CONFIG_FILES = ("config.json", "kilo.json", "kilo.jsonc", "opencode.json", "opencode.jsonc")
@@ -231,6 +228,9 @@ def config_mtime() -> float:
             pass
     return newest
 
+
+# --------------------------------------------------------------------------
+# Daemon
 
 @dataclass
 class Daemon:
@@ -328,13 +328,15 @@ def abort_session(daemon: Daemon, session_id: str, directory: str) -> bool:
         return False
 
 
+# --------------------------------------------------------------------------
+# Models and sessions
+
 def list_models(kilo: Path) -> set[str]:
     """All `provider/model` ids Kilo knows (empty if the list cannot be read)."""
     try:
         out = subprocess.run([str(kilo), "models"], capture_output=True, text=True, timeout=60).stdout
     except (OSError, subprocess.SubprocessError):
         return set()
-    import re
     return {line.strip() for line in out.splitlines() if re.fullmatch(r"[\w.@-]+/\S+", line.strip())}
 
 

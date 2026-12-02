@@ -19,13 +19,13 @@ and [[plan.Plan.next_task]] picks the in-progress task or else the first pending
 different task ends the session immediately.</p></details>
 
 <details><summary>4. Why is a session the runner ended not counted as a failure?</summary>
-<p>Ending sessions is the runner's normal mechanism (task done, context nearly full). [[task.RunResult]] separates
+<p>Ending sessions is the runner's normal mechanism (task done, context nearly full). [[session.RunResult]] separates
 <code>ended_early</code> from <code>failed</code>; only failures count towards the "two failed sessions in a row"
 stop.</p></details>
 
 <details><summary>5. How do <code>bonsai-long</code> in Kilo and the <code>long</code> profile stay in sync?</summary>
 <p>Both are generated from the same table: [[kilo.provider_block]] and [[server.swap_config]] read
-[[config.PROFILES]] plus your overrides; [[task.sync_kilo_profiles]] rewrites Kilo's entry before a run if it changed.</p></details>
+[[config.PROFILES]] plus your overrides; [[preflight.sync_kilo_profiles]] rewrites Kilo's entry before a run if it changed.</p></details>
 
 <details><summary>6. Kilo's sandbox stops the agent writing outside the project. So why does bonsai-mac need gitsafe?</summary>
 <p>Because bonsai-mac itself runs git in the project <em>outside</em> the sandbox, and git executes programs named in
@@ -76,5 +76,5 @@ LM Studio owns that file ([[install.verify_model]], [[install.setup]]).</p></det
     token) and whether it fits under 13.3 GB with 7.1 GiB of weights. Then compare with the <code>fast</code> and
     <code>long</code> rows of <code>docs/measurements.md</code>.</li>
   <li><strong>Follow the money.</strong> Starting at [[evals.metrics]], find where <code>first_step_s</code> is set
-    (hint: it is a field of [[events.Stats]], but [[task.run_kilo]] fills it in) and explain why it approximates the prefill time of Kilo's prompt.</li>
+    (hint: it is a field of [[events.Stats]], but [[session.run_kilo]] fills it in) and explain why it approximates the prefill time of Kilo's prompt.</li>
 </ol>

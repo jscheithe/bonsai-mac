@@ -19,13 +19,13 @@ command-like single words (<code>bonsai task list</code> is a mistake, not a goa
     <code>bonsai task</code>, or <code>--restart</code>); no goal and no plan is refused too.</li>
   <li><strong>Lock.</strong> [[plan.Plan.lock_owner]] reads the pid in <code>.bonsai/lock</code> and checks the
     process is alive. A live owner means another runner is working here.</li>
-  <li><strong>Kilo.</strong> [[task.require_kilo_setup]] needs the <code>kilo</code> binary and bonsai-mac's provider and
+  <li><strong>Kilo.</strong> [[preflight.require_kilo_setup]] needs the <code>kilo</code> binary and bonsai-mac's provider and
     agent in Kilo's config.</li>
-  <li><strong>Target.</strong> [[task.resolve_target]] turns <code>--profile</code> or <code>--model</code> into a
-    [[task.Target]]: a local profile, or any other model Kilo knows (validated against <code>kilo models</code>).</li>
+  <li><strong>Target.</strong> [[preflight.resolve_target]] turns <code>--profile</code> or <code>--model</code> into a
+    [[preflight.Target]]: a local profile, or any other model Kilo knows (validated against <code>kilo models</code>).</li>
   <li><strong>One local run at a time.</strong> Runs on the local server share it, so a second one asks first
-    ([[task.active_project]] reads the registry in the state folder).</li>
-  <li><strong>Sandbox.</strong> [[task.require_sandbox]] asks Kilo for its resolved configuration in this folder
+    ([[runners.active_project]] reads the registry in the state folder).</li>
+  <li><strong>Sandbox.</strong> [[preflight.require_sandbox]] asks Kilo for its resolved configuration in this folder
     ([[kilo.sandbox_config]]) and refuses unless <code>sandbox.enabled</code> is true and the network is denied.</li>
   <li><strong>git settings.</strong> [[task.check_git_config]] lists repository settings that make git run
     programs and compares them with what bonsai-mac accepted last time in this project (see
@@ -33,8 +33,8 @@ command-like single words (<code>bonsai task list</code> is a mistake, not a goa
 </ol>
 
 <h2 id="server">3. Server, plan, lock</h2>
-<p>[[task.ensure_target]] syncs your profiles into Kilo's config ([[task.sync_kilo_profiles]]), starts llama-swap if
-needed and loads the profile ([[task.ensure_server]]), so the first session doesn't time out on a cold start.
+<p>[[preflight.ensure_target]] syncs your profiles into Kilo's config ([[preflight.sync_kilo_profiles]]), starts llama-swap if
+needed and loads the profile ([[preflight.ensure_server]]), so the first session doesn't time out on a cold start.
 Then:</p>
 <ul>
   <li>with a goal: [[plan.Plan.create]] writes <code>state.json</code> with one task, <strong>T0</strong> ("break the
@@ -42,9 +42,9 @@ Then:</p>
     first moves the old plan to <code>.bonsai/archive/</code> ([[plan.Plan.archive]]);</li>
   <li>[[plan.Plan.ensure_gitignore]] keeps logs, lock and archive out of your git history;</li>
   <li>[[plan.Plan.acquire_lock]] writes this process's pid with <code>O_EXCL</code>;</li>
-  <li>[[task.register_active]] records the project in the state folder, so <code>bonsai watch</code> and
+  <li>[[runners.register]] records the project in the state folder, so <code>bonsai watch</code> and
     <code>bonsai status</code> can find the run from any directory;</li>
-  <li>[[task.keep_awake]] starts <code>caffeinate</code> (macOS) tied to this pid;</li>
+  <li>[[proc.keep_awake]] starts <code>caffeinate</code> (macOS) tied to this pid;</li>
   <li>[[kilo.ensure_daemon]] starts or reuses Kilo's daemon. A daemon started before the Kilo config last changed is
     <em>stale</em> (it may still run with old, perhaps unsandboxed settings), so bonsai-mac runs sessions standalone
     instead.</li>
@@ -73,7 +73,7 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   "Continue the plan in .bonsai/. This session's task: T3 — …"</code></pre>
     The message comes from [[task.session_message]]; it names exactly one task. Before starting, the runner takes a
     [[plan.Plan.fingerprint]] of the plan files and <code>git status</code>, for stall detection later.</li>
-  <li><strong>Watch it.</strong> [[task.run_kilo]] streams the events (next section) until the session ends by
+  <li><strong>Watch it.</strong> [[session.run_kilo]] streams the events (next section) until the session ends by
     itself or a guard ends it.</li>
   <li><strong>After the session</strong>: check the folder again; check that the session didn't plant git settings
     that run programs ([[gitsafe.new_risky]]); normalise the plan; append a record to
@@ -81,7 +81,7 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   <li><strong>Judge the outcome.</strong> Time limit reached → exit 2. Ctrl-C → exit 130 (resume with
     <code>bonsai task</code>). A failed session (non-zero exit, or an error before any step) is counted, its Kilo
     session deleted unless <code>--keep-failed</code>; two in a row → exit 1. Otherwise print the outcome line
-    ([[task.outcome_line]]) and the session's numbers below it ([[task.session_details]]: work, tokens with
+    ([[task.outcome_line]]) and the session's numbers below it ([[summary.session_details]]: work, tokens with
     the cached share, speed, memory peaks), and after T0 warn if the plan looks too coarse ([[task.plan_quality_notes]]).</li>
   <li><strong>Commit</strong> (with <code>--commit</code>): [[task.git_commit]] adds and commits everything, through
     [[gitsafe.run]] so no hook or fsmonitor runs.</li>
@@ -91,18 +91,18 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   <li><strong>Stall detection.</strong> Same fingerprint as before the session → a warning; twice in a row → exit 1.</li>
 </ol>
 <p>When the loop ends, [[task._final]] first shows how the sessions compared. With two sessions or more,
-[[task.print_run_report]] prints a table with one row per session ([[task.session_table]]: result, time, tools,
+[[summary.print_run_report]] prints a table with one row per session ([[summary.session_table]]: result, time, tools,
 peak context, speed, wired memory, swap, start-up) and, from three sessions on, a trend table: one sparkline per
-measure with its minimum, average and maximum ([[task.trend_rows]], drawn by [[ui.sparkline]]), so the session that
+measure with its minimum, average and maximum ([[summary.trend_rows]], drawn by [[ui.sparkline]]), so the session that
 took longest or needed the most memory stands out. Each sparkline is scaled to the run's own range, so small
 differences look large: read the numbers beside it before worrying about a tall bar. The bars are capped so a row fits
-the terminal ([[task.trend_bars]]); with more sessions than bars, neighbouring sessions are averaged into one bar.
-Last comes the reason the run ended and a summary of the run ([[task.run_summary]]) laid out like the one after each
+the terminal ([[summary.trend_bars]]); with more sessions than bars, neighbouring sessions are averaged into one bar.
+Last comes the reason the run ended and a summary of the run ([[summary.run_summary]]) laid out like the one after each
 session: sessions and how they ended, work, tokens, speed and memory, then the time across all runs of this plan.
 Eval reports get the same sessions table.</p>
 
 <h2 id="run-kilo">5. Inside run_kilo: events, guards, ending a session</h2>
-<p>[[task.run_kilo]] is the piece that runs and supervises one <code>kilo run</code>:</p>
+<p>[[session.run_kilo]] is the piece that runs and supervises one <code>kilo run</code>:</p>
 <ul>
   <li>Kilo starts in its <strong>own process group</strong> (<code>start_new_session=True</code>), with stdin from
     <code>/dev/null</code>. Its stdout (JSON events) is read by a thread that writes every line to
@@ -124,17 +124,17 @@ Eval reports get the same sessions table.</p>
   <li>Once the runner has ended a session, the daemon reports the abort as an error, and a tool call it cut off as
     failed. [[events.Stats.add]] gets <code>after_end</code> then, so neither counts as a failure, and the abort
     message isn't printed ([[events.is_abort]]).</li>
-  <li>Every [[task.MEMORY_SAMPLE_SECS]] seconds it reads memory ([[server.memory]], macOS) into the statistics
+  <li>Every [[session.MEMORY_SAMPLE_SECS]] seconds it reads memory ([[server.memory]], macOS) into the statistics
     ([[events.Stats.add_memory]]: peak wired, lowest available, swap growth, worst pressure). Every
-    <code>status_minutes</code> ([[task.status_interval]]) it prints a [[task.status_line]] that stays in the output,
+    <code>status_minutes</code> ([[session.status_interval]]) it prints a [[session.status_line]] that stays in the output,
     in a terminal or a log file alike.</li>
   <li>Ending a session: if it runs in the daemon, [[kilo.abort_session]] asks the daemon to abort it first (otherwise
-    the agent would keep working inside the daemon); then [[task._terminate]] sends SIGTERM to the process group,
+    the agent would keep working inside the daemon); then [[session._terminate]] sends SIGTERM to the process group,
     and SIGKILL if it hasn't gone after five seconds.</li>
   <li>A Ctrl-C during cleanup is ignored on purpose: a half-done cleanup could leave the agent running
     unattended.</li>
 </ul>
-<p>The result is a [[task.RunResult]]. Note the distinction it draws: a session the runner ended
+<p>The result is a [[session.RunResult]]. Note the distinction it draws: a session the runner ended
 (<code>ended_early</code>) is not a failure; that is the normal way sessions end.</p>
 
 <h2 id="agent-side">6. Meanwhile, inside the session</h2>
@@ -178,7 +178,7 @@ is blocked, <code>done</code> if all are, <code>in_progress</code> if any task i
 and <code>interrupted</code>.</p>
 
 <h2 id="watch">Watching from elsewhere</h2>
-<p><code>bonsai watch</code> ([[task.watch]]) finds the project through the registry ([[task.resolve_task_dir]]),
+<p><code>bonsai watch</code> ([[watch.watch]]) finds the project through the registry ([[runners.resolve_task_dir]]),
 replays the last lines of the newest <code>iter-NN.jsonl</code>, then tails it, switching to the next file when a new
 session starts. It reads the same events through the same renderer, so it looks like the runner's own output.
-<code>--tui</code> ([[task.watch_tui]]) instead attaches Kilo's TUI to the shared daemon.</p>
+<code>--tui</code> ([[watch.watch_tui]]) instead attaches Kilo's TUI to the shared daemon.</p>

@@ -48,8 +48,8 @@ so nothing can swap it out during a long run.</p>
     <code>llama-server</code> ([[server.is_own_process]]): a port or an old pid file can belong to something
     else.</li>
   <li>A profile added after the server started (in <code>config.json</code>, or defined by an eval suite) isn't
-    served yet. [[task.ensure_server]] notices it in <code>/v1/models</code> and restarts llama-swap
-    ([[task._serve_new_profile]]), but only if no other task run uses the server and it isn't pinned.</li>
+    served yet. [[preflight.ensure_server]] notices it in <code>/v1/models</code> and restarts llama-swap
+    ([[preflight.restart_server]]), but only if no other task run uses the server and it isn't pinned.</li>
   <li>A plain <code>bonsai start</code> never restarts a running server (that could cut off a running task);
     <code>--restart</code> or a different <code>--only</code> does ([[cli.cmd_start]]).</li>
 </ul>

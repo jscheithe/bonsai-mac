@@ -6,7 +6,7 @@ from pathlib import Path
 from helpers import IsolatedTest
 
 from bonsai import config as cfg
-from bonsai import server
+from bonsai import preflight, runners, server
 from bonsai.config import Settings
 
 VM_STAT = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
@@ -155,25 +155,24 @@ class ReinstallTests(IsolatedTest):
         self.assertEqual(server.missing_files(), [str(model), str(copy)])
 
     def test_a_running_server_with_missing_files_is_restarted(self):
-        from bonsai import task
         s = Settings.load()
         with mock.patch.object(server, "is_up", return_value=True), \
                 mock.patch.object(server, "current_mode", return_value="all"), \
                 mock.patch.object(server, "missing_files", return_value=["/gone/chat_template.jinja"]), \
                 mock.patch.object(server, "served_models", return_value=[]), \
-                mock.patch.object(task, "running_tasks", return_value=[]), \
+                mock.patch.object(runners, "running_tasks", return_value=[]), \
                 mock.patch.object(server, "stop") as stop, mock.patch.object(server, "start_detached") as start:
-            rc, out = self.capture(task.ensure_server, s, s.profile("long"), load=False)
+            rc, out = self.capture(preflight.ensure_server, s, s.profile("long"), load=False)
         stop.assert_called_once()
         start.assert_called_once()
-        self.assertIn("files that are gone", out)
+        self.assertIn("with the current files", out)
         with mock.patch.object(server, "is_up", return_value=True), \
                 mock.patch.object(server, "current_mode", return_value="all"), \
                 mock.patch.object(server, "missing_files", return_value=["/gone/chat_template.jinja"]), \
-                mock.patch.object(task, "running_tasks", return_value=[{"project": "/p", "local": True}]), \
+                mock.patch.object(runners, "running_tasks", return_value=[{"project": "/p", "local": True}]), \
                 mock.patch.object(server, "stop") as stop:
             with self.assertRaises(SystemExit):
-                self.capture(task.ensure_server, s, s.profile("long"), load=False)
+                self.capture(preflight.ensure_server, s, s.profile("long"), load=False)
         stop.assert_not_called()                               # a run depends on it: only say so
 
 
@@ -205,7 +204,7 @@ if __name__ == "__main__":
 
 class SecretScanTests(unittest.TestCase):
     def test_patterns(self):
-        from bonsai.secrets import scan_text
+        from bonsai.secretscan import scan_text
         text = "\n".join([
             "nothing here",
             "-----BEGIN RSA " + "PRIVATE KEY-----",
@@ -217,7 +216,7 @@ class SecretScanTests(unittest.TestCase):
         self.assertEqual(kinds, {"private key", "AWS access key", "GitHub token"})
 
     def test_more_formats(self):
-        from bonsai.secrets import scan_text
+        from bonsai.secretscan import scan_text
         samples = {
             "PGP private key": "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----",
             "AWS secret key": "aws_secret_access_key = " + "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY",

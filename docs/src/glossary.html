@@ -2,7 +2,7 @@
 <h1>Glossary</h1>
 <p class="lede">Terms as this codebase uses them.</p>
 <table><thead><tr><th>term</th><th>meaning</th></tr></thead><tbody>
-<tr><td>auto-approve</td><td><code>kilo run --auto</code>: every tool call runs without asking. Only allowed inside Kilo's sandbox ([[task.require_sandbox]]).</td></tr>
+<tr><td>auto-approve</td><td><code>kilo run --auto</code>: every tool call runs without asking. Only allowed inside Kilo's sandbox ([[preflight.require_sandbox]]).</td></tr>
 <tr><td>checkpoint</td><td>A progress record the agent writes with <code>bonsai checkpoint</code> ([[plan.Plan.checkpoint]]): one journal line plus an update of its task.</td></tr>
 <tr><td>check sandbox</td><td>bonsai-mac's own OS sandbox for eval checks, stricter than Kilo's ([[sandbox.Sandbox]]).</td></tr>
 <tr><td>compaction</td><td>Kilo summarising a full session to continue. <code>bonsai task</code> ends the session instead ([[task.ContextGuard]]).</td></tr>
@@ -11,7 +11,7 @@
 <tr><td>daemon</td><td>Kilo's background server; task sessions attach to it so a TUI can watch ([[kilo.Daemon]]). <em>Stale</em>: started before the Kilo config last changed.</td></tr>
 <tr><td>decode / prefill</td><td>Writing the answer token by token (~6–9 tok/s) / reading the prompt (~60 tok/s).</td></tr>
 <tr><td>effective (resolved) config</td><td>Kilo's settings for a folder after merging user and project config, as <code>kilo debug config</code> prints them ([[kilo.resolved_config]]).</td></tr>
-<tr><td>ended early</td><td>A session the runner stopped on purpose (task done, context full, time limit). Not a failure ([[task.RunResult]]).</td></tr>
+<tr><td>ended early</td><td>A session the runner stopped on purpose (task done, context full, time limit). Not a failure ([[session.RunResult]]).</td></tr>
 <tr><td>fingerprint</td><td>Hash of the plan files and <code>git status</code>, compared across a session to detect "no progress" ([[plan.Plan.fingerprint]]).</td></tr>
 <tr><td>GGUF</td><td>llama.cpp's model file format.</td></tr>
 <tr><td>iteration</td><td>The code's and the log files' name for a session: numbered <code>#NN</code>, logged as <code>iter-NN.jsonl</code>.</td></tr>
@@ -35,7 +35,7 @@
 <tr><td>suite</td><td>A text file of eval runs that resumes where it stopped ([[suites.run]]).</td></tr>
 <tr><td>task</td><td>One entry of the plan's task list, <code>T0</code> … <code>TN</code>: a small unit of work with its own check. The <code>bonsai task</code> command runs the whole plan. In an eval, what the agent solves is a <em>problem</em>, not a task.</td></tr>
 <tr><td>T0</td><td>The first task of every plan: break the goal into small tasks.</td></tr>
-<tr><td>target</td><td>What a task run talks to: a local profile or another Kilo model ([[task.Target]]).</td></tr>
+<tr><td>target</td><td>What a task run talks to: a local profile or another Kilo model ([[preflight.Target]]).</td></tr>
 <tr><td>variant</td><td>Kilo's reasoning effort: <code>low</code>, <code>medium</code>, <code>high</code>.</td></tr>
 <tr><td>wired memory</td><td>Memory macOS can't swap or compress; the model and KV cache live there. Keep it under ~13.3 GB on 16 GB.</td></tr>
 </tbody></table>

@@ -75,7 +75,7 @@ bonsai-mac reads those events ([[events.py]]).</p>
   <li><strong><code>--auto</code></strong>: approve every tool call without asking. Convenient, and the reason the
     sandbox matters.</li>
   <li><strong>sandbox</strong>: Kilo's own OS-level fence for tools: writes only inside the project, no network. bonsai-mac
-    refuses to auto-approve without it ([[task.require_sandbox]]).</li>
+    refuses to auto-approve without it ([[preflight.require_sandbox]]).</li>
   <li><strong>variant</strong>: reasoning effort (<code>low</code>/<code>medium</code>/<code>high</code>). The bundled
     chat template maps Kilo's <code>high</code> to the model's <code>xhigh</code>.</li>
   <li><strong>daemon</strong>: a background Kilo server. Task sessions run inside it, so a Kilo TUI attached to it

@@ -64,49 +64,63 @@ starts Kilo sessions and watches what they report.</p>
 <h2 id="layers">Modules in layers</h2>
 <p>The package has no third-party dependencies. Imports flow downward: nothing in a lower layer imports a higher
 one. Within the commands layer, [[evals.py]] reuses the task loop from [[task.py]] and [[suites.py]] runs
-[[evals.py]] (which imports suites back, inside a function, to list them); in the domain layer, [[plan.py]] uses [[gitsafe.py]]. The <a href="api.html">API overview</a> lists
-every import edge.</p>
+[[evals.py]]. The <a href="api.html">API overview</a> lists every import edge.</p>
 
-<svg class="diagram" viewBox="0 0 900 330" role="img" aria-label="Module layers">
+<svg class="diagram" viewBox="0 0 900 394" role="img" aria-label="Module layers">
   <text x="20" y="40" class="small">entry</text>
   <rect class="box accent" x="120" y="18" width="760" height="40" rx="8"/>
-  <text x="500" y="43" text-anchor="middle"><tspan class="title">cli.py</tspan>  ·  parses arguments, calls one cmd_* handler  ·  __main__.py</text>
+  <text x="500" y="43" text-anchor="middle"><tspan class="title">cli.py</tspan>  ·  arguments, one cmd_* per command  ·  clihelp.py  ·  completion.py</text>
   <text x="20" y="104" class="small">commands</text>
-  <rect class="box" x="120" y="78" width="140" height="44" rx="8"/><text x="190" y="105" text-anchor="middle">task.py</text>
-  <rect class="box" x="272" y="78" width="140" height="44" rx="8"/><text x="342" y="105" text-anchor="middle">evals.py</text>
-  <rect class="box" x="424" y="78" width="140" height="44" rx="8"/><text x="494" y="105" text-anchor="middle">suites.py</text>
-  <rect class="box" x="576" y="78" width="140" height="44" rx="8"/><text x="646" y="105" text-anchor="middle">install.py</text>
-  <rect class="box" x="728" y="78" width="152" height="44" rx="8"/><text x="804" y="105" text-anchor="middle">bench.py</text>
-  <text x="20" y="168" class="small">systems</text>
-  <rect class="box" x="120" y="142" width="240" height="44" rx="8"/><text x="240" y="169" text-anchor="middle">server.py  (llama-swap)</text>
-  <rect class="box" x="372" y="142" width="240" height="44" rx="8"/><text x="492" y="169" text-anchor="middle">kilo.py  (Kilo CLI)</text>
-  <rect class="box" x="624" y="142" width="256" height="44" rx="8"/><text x="752" y="169" text-anchor="middle">sandbox.py  (check sandbox)</text>
-  <text x="20" y="232" class="small">domain</text>
-  <rect class="box" x="120" y="206" width="240" height="44" rx="8"/><text x="240" y="233" text-anchor="middle">plan.py  (.bonsai/ files)</text>
-  <rect class="box" x="372" y="206" width="240" height="44" rx="8"/><text x="492" y="233" text-anchor="middle">events.py  (Kilo JSON events)</text>
-  <rect class="box" x="624" y="206" width="124" height="44" rx="8"/><text x="686" y="233" text-anchor="middle">gitsafe.py</text>
-  <rect class="box" x="756" y="206" width="124" height="44" rx="8"/><text x="818" y="233" text-anchor="middle">secrets.py</text>
-  <text x="20" y="296" class="small">foundation</text>
-  <rect class="box" x="120" y="270" width="370" height="44" rx="8"/><text x="305" y="297" text-anchor="middle">config.py  (paths, settings, profiles)</text>
-  <rect class="box" x="502" y="270" width="378" height="44" rx="8"/><text x="691" y="297" text-anchor="middle">ui.py  (all terminal output)</text>
+  <rect class="box" x="120" y="78" width="100" height="44" rx="8"/><text x="170" y="105" text-anchor="middle">task.py</text>
+  <rect class="box" x="228" y="78" width="100" height="44" rx="8"/><text x="278" y="105" text-anchor="middle">watch.py</text>
+  <rect class="box" x="336" y="78" width="100" height="44" rx="8"/><text x="386" y="105" text-anchor="middle">clean.py</text>
+  <rect class="box" x="444" y="78" width="100" height="44" rx="8"/><text x="494" y="105" text-anchor="middle">evals.py</text>
+  <rect class="box" x="552" y="78" width="100" height="44" rx="8"/><text x="602" y="105" text-anchor="middle">suites.py</text>
+  <rect class="box" x="660" y="78" width="110" height="44" rx="8"/><text x="715" y="105" text-anchor="middle">install.py</text>
+  <rect class="box" x="778" y="78" width="102" height="44" rx="8"/><text x="829" y="105" text-anchor="middle">bench.py</text>
+  <text x="20" y="168" class="small">running</text>
+  <rect class="box" x="120" y="142" width="240" height="44" rx="8"/><text x="240" y="169" text-anchor="middle">preflight.py  (checks before a run)</text>
+  <rect class="box" x="372" y="142" width="250" height="44" rx="8"/><text x="497" y="169" text-anchor="middle">session.py  (one Kilo session)</text>
+  <rect class="box" x="634" y="142" width="246" height="44" rx="8"/><text x="757" y="169" text-anchor="middle">summary.py  (numbers, trends)</text>
+  <text x="20" y="232" class="small">systems</text>
+  <rect class="box" x="120" y="206" width="186" height="44" rx="8"/><text x="213" y="233" text-anchor="middle">server.py  (llama-swap)</text>
+  <rect class="box" x="314" y="206" width="186" height="44" rx="8"/><text x="407" y="233" text-anchor="middle">kilo.py  (Kilo CLI)</text>
+  <rect class="box" x="508" y="206" width="186" height="44" rx="8"/><text x="601" y="233" text-anchor="middle">runners.py  (runs now)</text>
+  <rect class="box" x="702" y="206" width="178" height="44" rx="8"/><text x="791" y="233" text-anchor="middle">sandbox.py  (checks)</text>
+  <text x="20" y="296" class="small">domain</text>
+  <rect class="box" x="120" y="270" width="200" height="44" rx="8"/><text x="220" y="297" text-anchor="middle">plan.py  (.bonsai/ files)</text>
+  <rect class="box" x="328" y="270" width="200" height="44" rx="8"/><text x="428" y="297" text-anchor="middle">events.py  (Kilo events)</text>
+  <rect class="box" x="536" y="270" width="160" height="44" rx="8"/><text x="616" y="297" text-anchor="middle">gitsafe.py</text>
+  <rect class="box" x="704" y="270" width="176" height="44" rx="8"/><text x="792" y="297" text-anchor="middle">secretscan.py</text>
+  <text x="20" y="360" class="small">foundation</text>
+  <rect class="box" x="120" y="334" width="300" height="44" rx="8"/><text x="270" y="361" text-anchor="middle">config.py  (paths, settings, profiles)</text>
+  <rect class="box" x="428" y="334" width="120" height="44" rx="8"/><text x="488" y="361" text-anchor="middle">proc.py</text>
+  <rect class="box" x="556" y="334" width="324" height="44" rx="8"/><text x="718" y="361" text-anchor="middle">ui.py  (all terminal output)</text>
 </svg>
 
 <table><thead><tr><th>module</th><th>responsibility</th><th>start reading at</th></tr></thead><tbody>
 <tr><td>[[cli.py]]</td><td>argument parsing and dispatch; each command is a small <code>cmd_*</code> function</td><td>[[cli.main]], [[cli.build_parser]]</td></tr>
-<tr><td>[[task.py]]</td><td><code>bonsai task</code>: the session loop, its guards, <code>watch</code>, <code>clean</code></td><td>[[task.run_task]], [[task._loop]]</td></tr>
-<tr><td>[[plan.py]]</td><td>the plan files in <code>.bonsai/</code>: create, read, normalise, checkpoint, lock</td><td>[[plan.Plan]]</td></tr>
+<tr><td>[[clihelp.py]]</td><td>every <code>--help</code>, and what an incomplete command shows</td><td>[[clihelp.help_lines]]</td></tr>
+<tr><td>[[task.py]]</td><td><code>bonsai task</code>: the session loop and its guards</td><td>[[task.run_task]], [[task._loop]]</td></tr>
+<tr><td>[[preflight.py]]</td><td>before a run: Kilo set up, sandbox on, target model known, server up and loaded</td><td>[[preflight.resolve_target]], [[preflight.ensure_server]]</td></tr>
+<tr><td>[[session.py]]</td><td>one <code>kilo run</code>: live view, log, statistics, ending it on request</td><td>[[session.run_kilo]]</td></tr>
+<tr><td>[[summary.py]]</td><td>the numbers after a session and at the end of a run</td><td>[[summary.session_details]], [[summary.print_run_report]]</td></tr>
+<tr><td>[[runners.py]]</td><td>which runs are going on now, so nothing cuts them off</td><td>[[runners.running_tasks]], [[runners.local_model_free]]</td></tr>
+<tr><td>[[watch.py]], [[clean.py]]</td><td><code>bonsai watch</code> and <code>bonsai clean</code></td><td>[[watch.watch]], [[clean.clean_all]]</td></tr>
+<tr><td>[[plan.py]]</td><td>the plan files in <code>.bonsai/</code>: create, read, normalise, checkpoint, lock; link-proof writes</td><td>[[plan.Plan]], [[plan.open_dir]]</td></tr>
 <tr><td>[[events.py]]</td><td>parse Kilo's JSON events, keep statistics, render the live view</td><td>[[events.Stats.add]], [[events.render]]</td></tr>
 <tr><td>[[kilo.py]]</td><td>Kilo's config (provider, agent files, sandbox), the daemon, sessions</td><td>[[kilo.write_provider]], [[kilo.ensure_daemon]]</td></tr>
-<tr><td>[[server.py]]</td><td>llama-swap config, start/stop, memory readings, the login item</td><td>[[server.swap_config]], [[server.start_detached]]</td></tr>
+<tr><td>[[server.py]]</td><td>llama-swap config and API key, start/stop, memory readings, the login item</td><td>[[server.swap_config]], [[server.start_detached]]</td></tr>
 <tr><td>[[config.py]]</td><td>paths, user settings, the profile table, finding binaries and the model</td><td>[[config.Settings.load]], [[config.PROFILES]]</td></tr>
 <tr><td>[[install.py]]</td><td><code>bonsai setup</code> and <code>bonsai uninstall</code>, the pinned model download</td><td>[[install.setup]]</td></tr>
 <tr><td>[[evals.py]]</td><td><code>bonsai eval</code>: repeatable runs, checks, reports, analysis bundles</td><td>[[evals.run]], [[evals.finalize]]</td></tr>
 <tr><td>[[suites.py]]</td><td>queues of eval runs that resume where they stopped</td><td>[[suites.run]]</td></tr>
 <tr><td>[[sandbox.py]]</td><td>the OS sandbox that eval checks run in, and its self-test</td><td>[[sandbox.Sandbox.verify]]</td></tr>
-<tr><td>[[gitsafe.py]]</td><td>running git in a folder the agent could tamper with</td><td>[[gitsafe.run]]</td></tr>
-<tr><td>[[secrets.py]]</td><td>a scanner for keys and tokens in run artifacts</td><td>[[secrets.scan_tree]]</td></tr>
+<tr><td>[[gitsafe.py]]</td><td>running git in a folder the agent could tamper with</td><td>[[gitsafe.run]], [[gitsafe.snapshot]]</td></tr>
+<tr><td>[[secretscan.py]]</td><td>a scanner for keys and tokens in run artifacts</td><td>[[secretscan.scan_tree]]</td></tr>
 <tr><td>[[bench.py]]</td><td><code>bonsai bench</code>: speed and memory per profile</td><td>[[bench.run]]</td></tr>
-<tr><td>[[ui.py]]</td><td>colours, symbols, spinner, tables, the bonsai-mac logo, safe printing</td><td>[[ui.Spinner]], [[ui.safe]]</td></tr>
+<tr><td>[[completion.py]]</td><td>tab completion for zsh and bash</td><td>[[completion.candidates]]</td></tr>
+<tr><td>[[proc.py]], [[ui.py]]</td><td>process helpers; colours, symbols, spinner, tables, the logo, safe printing</td><td>[[ui.Spinner]], [[ui.safe]]</td></tr>
 </tbody></table>
 
 <h2 id="principles">Design decisions worth knowing</h2>
@@ -114,7 +128,7 @@ every import edge.</p>
 <p>The profile table in [[config.PROFILES]] (plus your overrides) generates both llama-swap's YAML
 ([[server.swap_config]]) and Kilo's provider entry ([[kilo.provider_block]]). Nothing is kept in sync by hand: add a
 profile to <code>config.json</code>, and the next <code>bonsai start</code> and the next task run
-([[task.sync_kilo_profiles]]) pick it up.</p>
+([[preflight.sync_kilo_profiles]]) pick it up.</p>
 
 <h3>Files are the memory, the runner is the boss</h3>
 <p>A session starts with an empty context, so anything that must survive lives in <code>.bonsai/</code>. The agent
@@ -125,7 +139,7 @@ task, fills its context, or runs past the time limit.</p>
 
 <h3>Fail closed</h3>
 <p>Where safety is concerned, bonsai-mac refuses rather than guesses: no auto-approved session without Kilo's sandbox
-([[task.require_sandbox]]), no eval checks unless the check sandbox proves it holds ([[sandbox.Sandbox.verify]]), no
+([[preflight.require_sandbox]]), no eval checks unless the check sandbox proves it holds ([[sandbox.Sandbox.verify]]), no
 model file that doesn't match the pinned hash ([[install.download]]), no git run after a session planted settings
 that execute programs ([[gitsafe.risky_config]]).</p>
 

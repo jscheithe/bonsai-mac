@@ -72,7 +72,6 @@ def bold(t: str) -> str: return style(t, "bold")
 
 
 def strip_ansi(text: str) -> str:
-    import re
     return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
 
 
@@ -85,7 +84,6 @@ def safe(text) -> str:
     hide text), and no bidirectional overrides that make a command read differently."""
     global _UNSAFE
     if _UNSAFE is None:
-        import re
         _UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
     return _UNSAFE.sub("", str(text).replace("\t", " "))
 

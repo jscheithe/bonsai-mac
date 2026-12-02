@@ -1,0 +1,218 @@
+"""One Kilo session: run `kilo run --format json`, show it live, end it when told to.
+
+The task loop (task.py), single-session eval runs and `bonsai eval analyze` all
+run Kilo through run_kilo(). It tees the raw events to a log, renders them
+(events.render), keeps the statistics (events.Stats) and samples memory. Callers
+decide when a session should end (`should_end`, `deadline`); ending one that way
+is not a failure (RunResult.ended_early).
+"""
+from __future__ import annotations
+
+import os
+import queue
+import signal
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import events, server, ui
+from .config import Settings
+from .plan import ensure_dir, open_for_write
+
+MEMORY_SAMPLE_SECS = 15   # how often run_kilo reads memory (macOS: vm_stat + sysctl, a few ms)
+TIME_LIMIT = "the time limit was reached"
+
+
+def status_interval(settings: Settings | None = None) -> float:
+    """Seconds between status lines in a session; 0 = off.
+    BONSAI_HEARTBEAT_SECS overrides "status_minutes" in config.json (default 10 minutes)."""
+    env = os.environ.get("BONSAI_HEARTBEAT_SECS", "")
+    if env.strip().isdigit():
+        return float(env)
+    return float((settings.status_minutes if settings else 10) * 60)
+
+
+@dataclass
+class RunResult:
+    rc: int
+    stats: events.Stats
+    seconds: float
+    stderr_tail: list = field(default_factory=list)
+    interrupted: bool = False
+    ended_early: str = ""     # why the runner ended the session itself (not a failure)
+
+    @property
+    def timed_out(self) -> bool:
+        return self.ended_early == TIME_LIMIT
+
+    @property
+    def failed(self) -> bool:
+        if self.ended_early:
+            return False
+        return self.interrupted or self.rc != 0 or (bool(self.stats.errors) and self.stats.steps == 0)
+
+
+def _terminate(proc: subprocess.Popen) -> None:
+    for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 2)):
+        if proc.poll() is not None:
+            return
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            return
+        try:
+            proc.wait(timeout=wait)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: str = "",
+             context_limit: int = 0, verbose: bool = False, label: str = "working",
+             should_end=None, abort=None, deadline: float | None = None,
+             log_root: Path | None = None, status_every: float | None = None) -> RunResult:
+    """Run kilo with --format json, tee raw events to `log_path`, render a live view.
+
+    `should_end(event)` may return a reason to end the session early (the
+    process is terminated and the run is not counted as failed). `abort(session_id)`
+    is called first when the session runs inside a daemon, so it stops there too.
+    `deadline` (a time.monotonic() value) ends the session the same way.
+    `log_root`: a folder the agent can write to that contains the log; the logs are
+    then opened without following links planted below it (see plan.open_for_write).
+    `status_every`: seconds between status lines (speed, context, memory) that stay in
+    the output, in a terminal too; default status_interval(), 0 = none.
+    Memory is sampled every MEMORY_SAMPLE_SECS for the session's peaks (macOS).
+    """
+    if status_every is None:
+        status_every = status_interval()
+    if log_root is None:
+        log_root = log_path.parent
+        log_root.mkdir(parents=True, exist_ok=True)
+    ensure_dir(log_root, log_path.parent)
+    err_path = log_path.with_suffix(".stderr.log")
+    stats = events.Stats()
+    lines: "queue.Queue[str | None]" = queue.Queue()
+    start = time.monotonic()
+    trusted = log_root
+    with open_for_write(log_path, trusted) as log, open_for_write(err_path, trusted) as err:
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err, stdin=subprocess.DEVNULL,
+                                text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+                                start_new_session=True)
+
+        def reader():
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                log.write(line)
+                log.flush()
+                lines.put(line)
+            lines.put(None)
+
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        spinner = ui.Spinner(label).begin()
+        last_beat = last_mem = time.monotonic()
+        mem = server.memory()
+        baseline_swap = mem.swap_used if mem else 0
+        if mem:
+            stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap)
+        interrupted = False
+        ended = ""
+        try:
+            while True:
+                try:
+                    line = lines.get(timeout=0.2)
+                except queue.Empty:
+                    line = ""
+                if line is None:
+                    break
+                if line:
+                    ev = events.parse(line)
+                    if ev is None:
+                        if verbose and line.strip():
+                            ui.say("    " + ui.faint(line.rstrip()))
+                        continue
+                    stats.add(ev, after_end=bool(ended))
+                    if ev.get("type") == "step_finish" and not stats.first_step_s:
+                        stats.first_step_s = time.monotonic() - start
+                    if ended and events.is_abort(ev):
+                        continue   # our own abort, already announced ("ending the session: …")
+                    for out in events.render(ev, root, verbose):
+                        ui.say(out)
+                    if should_end and not ended:
+                        ended = should_end(ev) or ""
+                        if ended:
+                            ui.say(f"    {ui.warn_text('↳')} {ui.muted('ending the session: ' + ended)}")
+                            if abort and stats.session_id:
+                                abort(stats.session_id)
+                            _terminate(proc)
+                if deadline is not None and not ended and time.monotonic() >= deadline:
+                    ended = TIME_LIMIT
+                    ui.say(f"    {ui.warn_text('↳')} {ui.muted('ending the session: ' + ended)}")
+                    if abort and stats.session_id:
+                        abort(stats.session_id)
+                    _terminate(proc)
+                spinner.update(detail=events.live_detail(stats, context_limit))
+                now = time.monotonic()
+                if mem is not None and now - last_mem >= MEMORY_SAMPLE_SECS:
+                    last_mem = now
+                    mem = server.memory() or mem
+                    stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap)
+                if status_every and now - last_beat >= status_every:
+                    last_beat = now
+                    ui.say(status_line(spinner.elapsed, stats, context_limit, mem, baseline_swap))
+        except KeyboardInterrupt:
+            interrupted = True
+            # A second Ctrl-C must not cut the cleanup short: that would leave
+            # kilo (in its own process group) running the agent unattended.
+            previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            try:
+                spinner.update(text="stopping kilo (a few seconds)…")
+                if abort and stats.session_id:
+                    abort(stats.session_id)
+                _terminate(proc)
+            finally:
+                signal.signal(signal.SIGINT, previous)
+        finally:
+            spinner.stop()
+            if proc.poll() is None:  # never leave kilo behind, whatever happened above
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+        rc = proc.wait()
+        t.join(timeout=2)
+        if proc.stdout and not t.is_alive():
+            proc.stdout.close()
+    try:
+        tail = [l for l in err_path.read_text(errors="replace").splitlines() if l.strip()][-3:]
+    except OSError:
+        tail = []
+    if err_path.exists() and err_path.stat().st_size == 0:
+        err_path.unlink()
+    return RunResult(rc=rc, stats=stats, seconds=time.monotonic() - start, stderr_tail=tail,
+                     interrupted=interrupted, ended_early=ended)
+
+
+def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_swap: int = 0) -> str:
+    """The periodic line during a session: time, progress, context, speed and memory now."""
+    bits = [f"step {stats.steps}"]
+    if stats.context:
+        ctx = f"ctx {ui.tokens(stats.context)}"
+        if window:
+            ctx += f"/{ui.ctx(window)} ({stats.context * 100 // window}%)"
+        if stats.peak_context > stats.context + 1024:
+            ctx += f", peak {ui.tokens(stats.peak_context)}"
+        bits.append(ctx)
+    if stats.tok_per_s:
+        bits.append(f"{stats.tok_per_s:.1f} t/s (avg {stats.avg_tok_per_s:.1f})")
+    if mem is not None:
+        bits.append(f"{ui.gib(mem.wired)} wired, {ui.gib(mem.free)} available")
+        if mem.swap_used - baseline_swap > 64 * 2**20:
+            bits.append(ui.warn_text(f"swap +{ui.gib(mem.swap_used - baseline_swap)}"))
+        if mem.pressure and mem.pressure != "normal":
+            bits.append(ui.warn_text(f"pressure {mem.pressure}"))
+    if stats.compactions:
+        bits.append(ui.warn_text(f"compacted ×{stats.compactions}"))
+    return f"    {ui.faint('⏱ ' + ui.duration(elapsed))}  " + ui.muted(f" {ui.DOT} ").join(
+        ui.muted(b) if "\x1b" not in b else b for b in bits)

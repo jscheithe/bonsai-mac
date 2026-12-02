@@ -26,10 +26,10 @@ pick it up.</p>
     [[config.Settings]]. Return an exit code. Import heavy modules inside the function, as the others do, so
     <code>bonsai --help</code> stays fast.</li>
   <li>Register it in [[cli.build_parser]] with <code>add("name", cmd_name, "One-sentence description.")</code> and its
-    arguments, each with a <code>help</code> text (a test checks). Its <code>--help</code> is drawn by [[cli.help_lines]]
+    arguments, each with a <code>help</code> text (a test checks). Its <code>--help</code> is drawn by [[clihelp.help_lines]]
     in the style of <code>bonsai --help</code>; an <code>epilog</code> starting with <code>examples:</code> becomes an
     Examples section. Called without a required argument, a command shows that help instead of an error
-    ([[cli.incomplete_lines]]); if bonsai knows what the argument can be, add a function to [[cli.CHOICES]] that
+    ([[clihelp.incomplete_lines]]); if bonsai knows what the argument can be, add a function to [[clihelp.CHOICES]] that
     lists it (as for problems and runs), so <code>--help</code> is never needed to get going.</li>
   <li>Add it to [[cli.COMMANDS]] so it appears in <code>bonsai --help</code>. [[cli.main]] also uses that list to reject
     unknown commands, so a command missing from it is unreachable (except the few listed by hand there).</li>
@@ -66,7 +66,7 @@ the stop conditions in [[task._loop]]. Each has tests in <code>tests/test_task.p
 </ol>
 
 <h2 id="secret-pattern">Teach the scanner a new secret format</h2>
-<p>Add a <code>(name, regex)</code> pair to [[secrets.PATTERNS]]. Make the regex specific (a prefix plus a length) so
+<p>Add a <code>(name, regex)</code> pair to [[secretscan.PATTERNS]]. Make the regex specific (a prefix plus a length) so
 ordinary code doesn't match, and add a positive and a negative sample to <code>test_more_formats</code> in
 <code>tests/test_server.py</code>. In tests, build sample tokens from pieces (<code>"glpat-" + "x" * 20</code>) so the
 repository itself doesn't contain anything that looks like a real key.</p>
