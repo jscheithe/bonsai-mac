@@ -40,7 +40,7 @@ def clean_all(assume_yes: bool = False) -> int:
     if not ours:
         ui.ok("no bonsai sessions to delete")
         return 0
-    ui.heading(f"{len(ours)} Kilo session{'s' if len(ours) != 1 else ''} from bonsai")
+    ui.title(f"{len(ours)} Kilo session{'s' if len(ours) != 1 else ''} from bonsai")
     ui.table(["session", "title"], [[x.id, ui.shorten(x.title, 80)] for x in ours], indent=4)
     ui.hint("bonsai's logs (.bonsai/logs/, evals/runs/<run>/logs/) keep what happened in them")
     if not ui.confirm("delete them?", assume_yes=assume_yes):
@@ -73,7 +73,7 @@ def clean(directory: Path, keep: int = 1, assume_yes: bool = False) -> int:
         ui.hint("sessions of other projects and of eval runs: bonsai clean --all")
         return 0
     k = kilo.require_kilo()
-    ui.heading(f"{len(candidates)} Kilo session{'s' if len(candidates) != 1 else ''} from task runs")
+    ui.title(f"{len(candidates)} Kilo session{'s' if len(candidates) != 1 else ''} from task runs")
     ui.table(["#", "task", "title", "when"],
              [[f"{r.get('n', 0):02d}", r.get("task", "?"), ui.shorten(r.get("title", ""), 50),
                str(r.get("started", ""))[:16].replace("T", " ")] for r in candidates], indent=4)

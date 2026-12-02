@@ -60,7 +60,7 @@ class SettingsTests(IsolatedTest):
         s = cfg.Settings.load()
         self.assertEqual(s.profile("bonsai-max").name, "max")
         self.assertEqual(s.profile_for_model("bonsai/bonsai-long").name, "long")
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(cfg.ConfigError):
             s.profile("huge")
 
     def test_save_keeps_unknown_keys(self):

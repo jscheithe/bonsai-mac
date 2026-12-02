@@ -191,6 +191,7 @@ def overview(root: Path, settings: Settings) -> int:
 
 def list_runs(root: Path) -> int:
     problems = problem_names(root)
+    ui.title(f"Evals  {ui.muted(ui.home_path(root))}")
     ui.heading("Problems")
     pad = max((len(t) for t in problems), default=0)
     for t in problems:
@@ -840,7 +841,7 @@ def analyze(root: Path, run_ref: str, model: str = "", force: bool = False) -> i
             ui.warn(f"possible secret: {f['file']} line {f['line']} ({f['kind']})")
         if model and not force:
             ui.fail("not sending this run to a model: it may contain secrets")
-            ui.hint("check and remove them, or pass --force")
+            ui.hint("check and remove them, or pass --allow-secrets")
             return 1
     _, spec = load_problem(root, info["problem"])
 
@@ -1069,7 +1070,7 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
 
     sizes = {f: _folder_size(f) for f, _ in found}
     sessions = {f: _run_sessions(f) for f, _ in found}
-    ui.heading(f"{len(found)} run{'s' if len(found) != 1 else ''} to delete")
+    ui.title(f"{len(found)} run{'s' if len(found) != 1 else ''} to delete")
     rows = [[ui.accent(f.name), ui.error_text(status) if status != "complete" else status, ui.size(sizes[f]),
              str(len(sessions[f]) or "")] for f, status in found]
     ui.table(["run", "status", "size", "Kilo sessions"], rows, align="llrr", indent=4)

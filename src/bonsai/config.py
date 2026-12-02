@@ -159,6 +159,10 @@ REASONING_BUDGET_MESSAGE = "Enough planning. Produce the final answer now."
 PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
+class ConfigError(ValueError):
+    """Unreadable settings or an unknown profile: the command stops with this message."""
+
+
 def profile_override(profiles: dict, name: str, over, use: str = "custom profile",
                      strict: bool = False) -> "Profile":
     """`profiles[name]` changed by the keys in `over`, or a new profile based on `lite`.
@@ -212,7 +216,7 @@ class Settings:
             try:
                 raw = json.loads(p.read_text())
             except (OSError, ValueError) as exc:
-                raise SystemExit(f"bonsai: cannot read {p}: {exc}")
+                raise ConfigError(f"cannot read {p}: {exc}") from None
         for key in ("llama_server", "llama_swap", "model", "default_profile", "task_profile"):
             if isinstance(raw.get(key), str):
                 setattr(s, key, raw[key])
@@ -271,7 +275,7 @@ class Settings:
         name = name or self.default_profile
         name = name[len(APP) + 1:] if name.startswith(APP + "-") else name
         if name not in self.profiles:
-            raise SystemExit(f"bonsai: unknown profile '{name}' (choose from: {', '.join(self.profiles)})")
+            raise ConfigError(f"unknown profile '{name}' (choose from: {', '.join(self.profiles)})")
         return self.profiles[name]
 
     def profile_for_model(self, model: str) -> Profile | None:

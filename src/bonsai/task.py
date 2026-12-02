@@ -15,6 +15,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,6 +55,7 @@ class TaskOptions:
     keep_failed: bool = False
     use_daemon: bool = True
     unsafe_no_sandbox: bool = False
+    assume_yes: bool = False        # start even if another local run uses the model server
     quiet_preflight: bool = False   # the caller (bonsai eval) already showed these checks
     label: str = ""                 # names the sessions in Kilo (default: the project folder's name)
 
@@ -388,7 +390,8 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
         ui.hint("Both would share the one model server: with the same profile each run gets slower;")
         ui.hint("with different profiles the server swaps models on every request. Plans in other")
         ui.hint("folders stay paused and resume with `bonsai task` there once this one is done.")
-        if not ui.confirm("Start this one anyway?", default=False):
+        if not ui.confirm("Start this one anyway?", default=False, assume_yes=opts.assume_yes):
+            ui.info("not started" + ("" if sys.stdin.isatty() else " (-y starts it without asking)"))
             return 1
 
     check_dir = plan.project if plan.project.exists() else Path.cwd()

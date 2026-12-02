@@ -295,7 +295,7 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
 
 def list_all(root: Path, settings: Settings) -> int:
     found = names(root)
-    ui.heading("Suites")
+    ui.title("Suites")
     if not found:
         ui.hint(f"none yet: put run lines in {ui.home_path(suites_dir(root))}/<name>.txt")
         return 0
@@ -496,7 +496,7 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
             try:
                 rc = evals.run(root, e.problem, suite.settings, mode=e.mode, profile_name=e.profile, variant=e.variant,
                                model=e.model, max_minutes=e.max_minutes, suite=name, suite_entry=e.key)
-            except evals.EvalError as exc:
+            except (evals.EvalError, cfg.ConfigError) as exc:
                 ui.fail(str(exc))
                 rc = 1
             except SystemExit as exc:      # e.g. an unknown --model: skip that entry

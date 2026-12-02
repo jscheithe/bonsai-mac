@@ -16,23 +16,22 @@ COMMANDS = [
     ("Start here", [
         ("setup", "install the runtime and model, connect Kilo"),
         ("code [dir]", "open Kilo on the local model"),
-        ('task "goal"', "work through a big job, one small task per session"),
+        ('task ["goal"]', "work through a big job, one small task per session; alone: resume"),
+    ]),
+    ("While it works", [
+        ("status", "server, loaded model, memory, the task here"),
+        ("watch [--tui]", "follow the running task, from any terminal"),
+        ("clean [--all]", "delete the Kilo sessions task runs left behind"),
     ]),
     ("Model server", [
         ("start [profile]", "start the server (and load a profile)"),
         ("stop", "stop the server and free the memory"),
-        ("status", "server, loaded model, memory, current task"),
         ("profiles", "context sizes and memory use"),
         ("autostart [on|off]", "start the server at login (alone: is it on?)"),
     ]),
-    ("Long tasks", [
-        ("task", "resume the plan in this directory"),
-        ("watch [--tui]", "follow a running task live"),
-        ("clean [--all]", "delete Kilo sessions left by task runs"),
-    ]),
     ("Measure", [
         ("bench [profile…]", "speed and memory of each profile on this Mac"),
-        ("eval list|new|check|run|…", "repeatable agent runs (see evals/)"),
+        ("eval list|run|suite|…", "repeatable agent runs (see evals/)"),
     ]),
     ("Maintenance", [
         ("completion zsh|bash", "tab completion for your shell (setup offers it)"),
@@ -206,7 +205,7 @@ def cmd_status(a, s: Settings) -> int:
 
 
 def cmd_profiles(a, s: Settings) -> int:
-    ui.heading("Profiles")
+    ui.title("Profiles")
     rows = []
     for p in s.profiles.values():
         tags = []
@@ -245,7 +244,7 @@ def cmd_task(a, s: Settings) -> int:
         profile=a.profile or "", model=a.model or "", variant=a.variant, max_iter=a.max_iter,
         max_minutes=a.max_minutes,
         commit=a.commit, verbose=a.verbose, keep_failed=a.keep_failed, use_daemon=not a.no_daemon,
-        unsafe_no_sandbox=a.unsafe_no_sandbox,
+        unsafe_no_sandbox=a.unsafe_no_sandbox, assume_yes=a.yes,
     )
     if opts.goal.startswith("@") and Path(opts.goal[1:]).expanduser().is_file():
         opts.goal = Path(opts.goal[1:]).expanduser().read_text().strip()
@@ -289,6 +288,8 @@ def cmd_checkpoint(a, s: Settings) -> int:
 
 def cmd_bench(a, s: Settings) -> int:
     from . import bench
+    if server.is_up(s) and _server_in_use(a.yes, "benchmarking unloads the model, which"):
+        return 1
     sizes = [int(x) for x in a.sizes.split(",") if x.strip()]
     return bench.run(s, a.profiles, sizes, a.max_tokens)
 
@@ -359,7 +360,7 @@ def cmd_eval(a, s: Settings) -> int:
         if a.eval_cmd == "clean":
             return evals.clean(root, a.runs, force=a.force, assume_yes=a.yes)
         if a.eval_cmd == "analyze":
-            return evals.analyze(root, a.run, model=a.model or "", force=a.force)
+            return evals.analyze(root, a.run, model=a.model or "", force=a.allow_secrets)
     except evals.EvalError as exc:
         ui.fail(str(exc))
         return 1
@@ -395,6 +396,13 @@ class _Parser(argparse.ArgumentParser):
     def print_help(self, file=None):
         for line in help_lines(self):
             ui.say(line)
+
+
+# Options several commands share, described the same way everywhere
+PROFILE_HELP = "local profile (default: {key} in config.json, normally `{default}`)"
+MODEL_HELP = "any Kilo model instead of a local profile (see `kilo models`)"
+VARIANT_HELP = "reasoning effort, e.g. low, medium or high (default high)"
+UNSAFE_HELP = "run without Kilo's sandbox and the check sandbox (only in a VM or a throwaway account)"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -433,7 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = add("code", cmd_code, "Open the Kilo TUI on the local model.")
     sp.add_argument("dir", nargs="?", default=".", help="project directory (default: current)")
-    sp.add_argument("-p", "--profile", help="profile to use (default from config, normally `lite`)")
+    sp.add_argument("-p", "--profile", help=PROFILE_HELP.format(key="default_profile", default="lite"))
     sp.set_defaults(kilo_args=[])
     sp.epilog = "extra Kilo arguments go after --, e.g. bonsai code -- --continue"
 
@@ -444,20 +452,22 @@ def build_parser() -> argparse.ArgumentParser:
              formatter_class=argparse.RawDescriptionHelpFormatter)
     sp.add_argument("goal", nargs="*", help="what to build and how to verify it (omit to resume)")
     sp.add_argument("--restart", action="store_true", help="archive the existing plan and start a new one")
-    sp.add_argument("-p", "--profile", help="local profile (default `long`, 96K)")
-    sp.add_argument("-m", "--model", help="any Kilo model instead of a local profile (see `kilo models`)")
+    sp.add_argument("-p", "--profile", help=PROFILE_HELP.format(key="task_profile", default="long"))
+    sp.add_argument("-m", "--model", help=MODEL_HELP)
     sp.add_argument("-d", "--dir", default=".", help="project directory (default: current)")
     sp.add_argument("--max-iter", type=int, default=30, help="stop after N sessions (default 30)")
     sp.add_argument("--max-minutes", type=float, default=cfg.TASK_MAX_MINUTES,
                     help="time limit for this call (a resumed run gets a new one); a session still "
                          f"running then is stopped (default {cfg.TASK_MAX_MINUTES:g} = 12 h)")
     sp.add_argument("--commit", action="store_true", help="git commit after every session")
-    sp.add_argument("--variant", default="high", help="reasoning effort: low, medium, high (default)")
+    sp.add_argument("--variant", default="high", help=VARIANT_HELP)
     sp.add_argument("-v", "--verbose", action="store_true", help="show all assistant text and raw output")
     sp.add_argument("--keep-failed", action="store_true", help="keep Kilo sessions of failed runs")
     sp.add_argument("--no-daemon", action="store_true", help="do not use the shared Kilo daemon")
+    sp.add_argument("-y", "--yes", action="store_true",
+                    help="start even if another task uses the model server")
     sp.add_argument("--unsafe-no-sandbox", action="store_true",
-                    help="run even if Kilo's sandbox is off (only in a VM or throwaway account)")
+                    help="run even if Kilo's sandbox is off (only in a VM or a throwaway account)")
 
     sp = add("watch", cmd_watch, "Follow the running task from any directory (terminal view, or Kilo with --tui).")
     sp.add_argument("-d", "--dir", help="project to watch (default: the running task, else this directory)")
@@ -491,7 +501,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("bench", cmd_bench, "Measure load time, prefill/decode speed and memory per profile.")
     sp.add_argument("profiles", nargs="*", help="profiles to test (default: all)")
     sp.add_argument("--sizes", default="4000,24000", help="prompt sizes in tokens (default 4000,24000)")
-    sp.add_argument("--max-tokens", type=int, default=64, help="tokens to generate per request")
+    sp.add_argument("--max-tokens", type=int, default=64, help="tokens to generate per request (default 64)")
+    sp.add_argument("-y", "--yes", action="store_true", help="run even if a task uses the model server")
 
     sp = add("autostart", cmd_autostart, "Start the model server at login (macOS launchd).")
     sp.add_argument("state", nargs="?", default="status", choices=("on", "off", "status"),
@@ -512,28 +523,26 @@ def build_parser() -> argparse.ArgumentParser:
     e = esub.add_parser("check", help="run a problem's checks on its baseline or on a solution")
     e.add_argument("problem", help="problem name (see `bonsai eval list`)")
     e.add_argument("--against", metavar="DIR", help="a working copy to check instead of the baseline")
-    e.add_argument("--unsafe-no-sandbox", action="store_true", help="run checks without a sandbox (VM only)")
+    e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("run", help="start a run of a problem")
     e.add_argument("problem", help="problem name (see `bonsai eval list`)")
     e.add_argument("--mode", choices=("multi", "single"), default="multi",
                    help="multi: bonsai task loop (default); single: one Kilo session")
-    e.add_argument("-p", "--profile", help="local profile (default from problem.json, else `long`)")
-    e.add_argument("-m", "--model", help="any Kilo model instead, e.g. anthropic/claude-sonnet-4-5 (see `kilo models`)")
-    e.add_argument("--variant", default="high", help="reasoning effort variant (default high)")
+    e.add_argument("-p", "--profile", help="local profile (default: problem.json's, else task_profile)")
+    e.add_argument("-m", "--model", help=MODEL_HELP)
+    e.add_argument("--variant", default="high", help=VARIANT_HELP)
     e.add_argument("--max-minutes", type=float,
                    help="time limit for the whole run, both modes "
                         f"(default from problem.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
     e.add_argument("--dry-run", action="store_true", help="show what the run would do; start nothing")
-    e.add_argument("--unsafe-no-sandbox", action="store_true",
-                   help="run without Kilo's sandbox and without the check sandbox (VM only)")
+    e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("suite", help="work through a list of runs in evals/suites/ (resumable)",
                         description="Run every entry of evals/suites/<name>.txt that has no finished run yet, "
                                     "one after another. Ctrl-C stops; the same command continues.")
     e.add_argument("name", nargs="?", help="suite name; `list` or nothing lists the suites")
     e.add_argument("--list", action="store_true", help="show the entries and their runs; start nothing")
     e.add_argument("-y", "--yes", action="store_true", help="start without asking")
-    e.add_argument("--unsafe-no-sandbox", action="store_true",
-                   help="run without Kilo's sandbox and without the check sandbox (VM only)")
+    e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("report", help="rerun the checks and rewrite report.md",
                         epilog="examples:\n  bonsai eval report 1411-parson     # one run, always rewritten\n"
                                "  bonsai eval report --all          # every finished run without report.md\n"
@@ -543,7 +552,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--all", action="store_true",
                    help="every finished run that has no report.md yet (runs still marked running are skipped)")
     e.add_argument("--force", action="store_true", help="with --all: also rewrite reports that exist")
-    e.add_argument("--unsafe-no-sandbox", action="store_true", help="run checks without a sandbox (VM only)")
+    e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("clean", help="delete failed and interrupted runs (asks first)",
                         epilog="examples:\n  bonsai eval clean               # failed and interrupted runs, "
                                "leftover folders\n  bonsai eval clean 1353-parson   # this run, whatever its status",
@@ -556,7 +565,7 @@ def build_parser() -> argparse.ArgumentParser:
     e = esub.add_parser("analyze", help="write an AI analysis bundle; with --model, run it through Kilo")
     e.add_argument("run", help="run id (or a unique part of it)")
     e.add_argument("-m", "--model", help="Kilo model for the analysis, e.g. anthropic/claude-sonnet-4-5")
-    e.add_argument("--force", action="store_true", help="send it even if it may contain secrets")
+    e.add_argument("--allow-secrets", action="store_true", help="send it even if it may contain secrets")
 
     sp = add("completion", cmd_completion, "Print the tab-completion script for zsh or bash.",
              epilog="examples:\n  bonsai setup                         # offers to install it\n"
@@ -677,6 +686,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = Settings.load()
         return int(args.func(args, settings) or 0)
+    except cfg.ConfigError as exc:
+        ui.fail(str(exc))
+        if "profile" in str(exc):
+            ui.hint("see them with: bonsai profiles")
+        return 2
     except KeyboardInterrupt:
         ui.say("")
         return 130
