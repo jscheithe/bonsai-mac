@@ -201,6 +201,20 @@ The model's chat template accepts `low`, `medium` and `xhigh` effort, but Kilo
 sends `high`. The bundled `chat_template.jinja` maps `high` to `xhigh`; the stock
 template returns HTTP 400 instead.
 
+Effort changes one sentence at the top of the system prompt. `xhigh` asks the
+model to think carefully, validate assumptions and consider alternatives. `low`
+asks for brief thinking. `medium` adds nothing. `bonsai task` and eval runs pass
+`--variant high`, so they run at `xhigh`. `bonsai code` opens Kilo without a
+variant, so unless you pick one there, the request carries no effort and
+llama-server's `--reasoning-effort medium` applies.
+
+How much it matters: in the 13.9-hour `parson-json-pointer` run, reasoning was
+392K of the 594K characters the model generated, about two thirds. Most steps
+think briefly (median 331 characters), but the 27 steps (11%) that ran into the
+2,048-token budget hold half of all reasoning. Decode took 11.9 of the 13.9
+hours, so reasoning took roughly half the run's time. Whether `medium` saves that
+without costing quality is what the `debug` suite's `--variant medium` run tests.
+
 ## Compaction
 
 Kilo compacts a session when the next request would exceed roughly

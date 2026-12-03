@@ -1,6 +1,6 @@
 # Data to choose profiles from: speed and memory per window and KV cache type,
 # then how the candidates hold up in overnight task runs. About 7 h of
-# benchmarks, then 3-4 days of runs; stop and continue whenever you like.
+# benchmarks, then 4-5 days of runs; stop and continue whenever you like.
 #
 # Start or continue:  bonsai eval suite debug
 # Progress:           bonsai eval suite debug --list
@@ -29,13 +29,19 @@ bench -p max-ub256 --sizes 4000,32000,120000
 #    before them, under 8 h on older sampling settings).
 parson-json-pointer -p long
 
-# 3. 128K and f16: both sat at the wired-memory edge. Was that the edge, or the
-#    swap the caches caused?
-parson-json-pointer -p max
-parson-json-pointer -p fast
+# 3. Medium reasoning effort instead of high (which the template turns into
+#    xhigh). Reasoning was two thirds of the generated text in the 13.9 h run.
+#    Is medium faster without costing quality? The repeat below shows how much
+#    two identical runs differ, to judge the difference against.
+parson-json-pointer -p long --variant medium
 
 # 4. The reference job again: how much two identical runs differ.
 parson-json-pointer -p long
 
-# 5. One 128K session for the whole job.
+# 5. 128K and f16: both sat at the wired-memory edge. Was that the edge, or the
+#    swap the caches caused?
+parson-json-pointer -p max
+parson-json-pointer -p fast
+
+# 6. One 128K session for the whole job.
 parson-json-pointer --mode single -p max
