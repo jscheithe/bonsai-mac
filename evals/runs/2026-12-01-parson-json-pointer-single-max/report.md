@@ -1,6 +1,6 @@
 # 2026-12-01-parson-json-pointer-single-max
 
-- task: `parson-json-pointer` (single-session), model `bonsai/bonsai-max` (128K, q4_0 KV, variant high)
+- problem: `parson-json-pointer` (single-session), model `bonsai/bonsai-max` (128K, q4_0 KV, variant high)
 - source: https://github.com/kgabis/parson.git @ `ec53fb6`
 - status: **complete**
 - bonsai 1.0, Apple M1 Pro · 16 GB

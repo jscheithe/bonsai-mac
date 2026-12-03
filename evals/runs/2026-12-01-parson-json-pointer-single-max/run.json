@@ -1,6 +1,6 @@
 {
   "id": "2026-12-01-parson-json-pointer-single-max",
-  "task": "parson-json-pointer",
+  "problem": "parson-json-pointer",
   "mode": "single",
   "profile": "max",
   "model": "bonsai/bonsai-max",
@@ -32,7 +32,15 @@
     "output_tokens": 0,
     "peak_context": 0,
     "compactions": 0,
-    "tasks_done": null
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 0,
+    "tasks_done": null,
+    "avg_tok_per_s": null,
+    "peak_wired_gb": null,
+    "min_available_gb": null,
+    "swap_growth_gb": null,
+    "memory_pressure": null
   },
   "checks": [
     {
@@ -40,17 +48,21 @@
       "passed": true,
       "exit": 0,
       "summary": "Tests passed: 406",
-      "seconds": 0.4,
-      "output": "checks/make-test.txt"
+      "seconds": 1.0,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
     },
     {
       "name": "hidden pointer tests",
       "passed": true,
       "exit": 0,
       "summary": "pointer tests: 44 passed, 0 failed",
-      "seconds": 0.2,
-      "output": "checks/hidden-pointer-tests.txt"
+      "seconds": 0.5,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
     }
   ],
-  "outside_allowed": []
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
 }

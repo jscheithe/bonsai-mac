@@ -1,0 +1,72 @@
+{
+  "id": "2026-12-02-1411-parson-array-find-multi-long",
+  "problem": "parson-array-find",
+  "mode": "multi",
+  "profile": "long",
+  "model": "bonsai/bonsai-long",
+  "local": true,
+  "context": 98304,
+  "kv": "q4_0",
+  "variant": "high",
+  "max_minutes": 1440.0,
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-02T14:11:53",
+  "status": "complete",
+  "bonsai": "0.2.0",
+  "kilo": "7.8.32",
+  "machine": "Apple M1 Pro · 16 GB",
+  "suite": "local",
+  "suite_entry": "parson-array-find --mode multi -p long",
+  "finished": "2026-12-02T16:35:57",
+  "seconds": 8643,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 9,
+    "failed_sessions": 1,
+    "seconds": 8623,
+    "tools": 114,
+    "tool_errors": 2,
+    "input_tokens": 76226,
+    "output_tokens": 38828,
+    "peak_context": 40495,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 399,
+    "tasks_done": "9/9",
+    "avg_tok_per_s": 5.83,
+    "peak_wired_gb": 12.16,
+    "min_available_gb": 0.68,
+    "swap_growth_gb": 3.28,
+    "memory_pressure": "warn"
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 390",
+      "seconds": 0.6,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden find tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "find tests: 15 passed, 0 failed",
+      "seconds": 0.5,
+      "output": "checks/hidden-find-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
+}

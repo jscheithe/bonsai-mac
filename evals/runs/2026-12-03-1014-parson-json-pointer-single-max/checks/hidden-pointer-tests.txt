@@ -1,0 +1,11 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+FAIL: parson.c does not compile as strict C89
+parson.c:1886:16: error: returning 'const JSON_Value *' (aka 'const struct json_value_t *') from a function with result type 'JSON_Value *' (aka 'struct json_value_t *') discards qualifiers [-Werror,-Wincompatible-pointer-types-discards-qualifiers]
+ 1886 |         return root;
+      |                ^~~~
+parson.c:1891:13: error: assigning to 'JSON_Value *' (aka 'struct json_value_t *') from 'const JSON_Value *' (aka 'const struct json_value_t *') discards qualifiers [-Werror,-Wincompatible-pointer-types-discards-qualifiers]
+ 1891 |     current = root;
+      |             ^ ~~~~
+2 errors generated.

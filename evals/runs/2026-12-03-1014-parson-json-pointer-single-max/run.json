@@ -1,0 +1,73 @@
+{
+  "id": "2026-12-03-1014-parson-json-pointer-single-max",
+  "problem": "parson-json-pointer",
+  "mode": "single",
+  "profile": "max",
+  "model": "bonsai/bonsai-max",
+  "local": true,
+  "context": 131072,
+  "kv": "q4_0",
+  "variant": "high",
+  "max_minutes": 1440.0,
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-03T10:14:05",
+  "status": "interrupted",
+  "bonsai": "0.2.0",
+  "kilo": "7.8.32",
+  "machine": "Apple M1 Pro · 16 GB",
+  "suite": "local",
+  "suite_entry": "parson-json-pointer --mode single -p max",
+  "finished": "2026-12-03T11:36:03",
+  "seconds": 4917,
+  "changed_files": [
+    "parson.c",
+    "parson.h"
+  ],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 1,
+    "seconds": 4911,
+    "tools": 23,
+    "tool_errors": 0,
+    "input_tokens": 47669,
+    "cache_read_tokens": 591840,
+    "output_tokens": 14951,
+    "cost": 0,
+    "peak_context": 60356,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 296,
+    "tasks_done": null,
+    "avg_tok_per_s": 4.85,
+    "peak_wired_gb": 13.36,
+    "min_available_gb": 0.45,
+    "swap_growth_gb": 6.34,
+    "memory_pressure": "warn"
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": false,
+      "exit": 2,
+      "summary": "make: *** [test] Error 1",
+      "seconds": 0.3,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": false,
+      "exit": 1,
+      "summary": "FAIL: parson.c does not compile as strict C89",
+      "seconds": 0.1,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
+}
