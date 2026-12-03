@@ -19,9 +19,24 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
   (12.8 GB) and `max` (13.4 GB), and `long`'s measured decode speed (6.5 tok/s
   at 15K tokens down to 3.1 at 85K).
 - Sessions record peak swap in use, memory held compressed, and the model
-  server's footprint outside wired memory (`peak_server_footprint_gb`, from
-  `proc_pid_rusage`; RSS leaves out compressed and swapped pages). Session
-  summaries and eval reports show the model server's share.
+  server's footprint (`peak_server_footprint_gb`, from `proc_pid_rusage`; RSS
+  leaves out compressed and swapped pages). Session summaries and eval reports
+  show it.
+
+### Evals
+
+- Suites take `bench -p <profile> --sizes 4000,32000` lines: the measurement of
+  `bonsai bench` for one profile, saved to `evals/benches/<suite>/`. Suite
+  profiles can set `ubatch` (llama-server `-ub`).
+- The `debug` suite: benchmarks of every window and KV cache type, then
+  overnight runs of the candidates and a repeat of one, to choose the profiles
+  from.
+- Local runs keep a memory reading a minute (`logs/memory-NN.jsonl`) and the
+  model server's log for the run (`logs/server.log`: per request how much of the
+  prompt was reused, prefill and decode timings, cache warnings).
+- `bonsai bench` records the decode token count, peak swap, compressed memory
+  and the model server's footprint, and asks for a longer answer, so decode
+  speed is timed over all `--max-tokens`.
 
 ### Task runs
 

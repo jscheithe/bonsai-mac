@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .. import __version__, runners, ui
+from .. import __version__, runners, server, ui
 from .. import config as cfg
 from ..config import Settings
 from ..preflight import ensure_target, require_kilo_setup, require_sandbox, resolve_target
@@ -85,6 +85,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
 
     start = time.monotonic()
     status = "complete"
+    log_mark = server_log_mark() if target.profile is not None else None
     try:
         if mode == "multi":
             opts = TaskOptions(directory=repo, goal=prompt, variant=variant,
@@ -111,7 +112,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             caffeinate = keep_awake()
             try:
                 result = run_kilo(argv, log, root=str(repo), context_limit=target.context, label="single session",
-                                  deadline=start + limit * 60, status_every=status_interval(settings))
+                                  deadline=start + limit * 60, status_every=status_interval(settings),
+                                  memory_log=log.with_name("memory-01.jsonl"))
             finally:
                 if caffeinate:
                     caffeinate.terminate()
@@ -133,6 +135,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         ui.hint("if you moved the evals folder, run `bonsai eval report <run>` from its new location")
         return 1
     _write_info(rdir, info)
+    if log_mark is not None:
+        save_server_log(rdir / "logs" / "server.log", log_mark)
     try:
         finalize(rdir, root, unsafe)
     except (OSError, EvalError) as exc:
@@ -163,6 +167,50 @@ def clone_problem(spec: dict, pdir: Path, dest: Path) -> str:
         sha = git(dest, "rev-parse", "HEAD").strip()
         sp.update(text=f"baseline {sha[:7]}")
     return sha
+
+
+# What the model server logged during a run, for later analysis: llama-server's own lines
+# (per request: how much of the prompt it reused, prefill and decode timings; cache and
+# checkpoint warnings) and llama-swap's warnings. Not its per-request access lines, and
+# not the decode progress lines, which make up most of the log.
+SERVER_LINE = re.compile(r"^\d+\.\d\d\.\d{3}\.\d{3} [IWE] ")
+SERVER_NOISE = re.compile(r"graphs reused|graph reallocs|n_gen =")
+SWAP_LINE = re.compile(r"^\[(WARN|ERROR)\]|Health check|exited|^=== bonsai")
+
+
+def server_log_mark() -> tuple[int, int]:
+    """Where the server log ends now: (inode, size), to copy what a run adds to it."""
+    try:
+        st = server.log_file().stat()
+        return st.st_ino, st.st_size
+    except OSError:
+        return 0, 0
+
+
+def save_server_log(dest: Path, mark: tuple[int, int]) -> None:
+    """Write the server log's lines since `mark`, filtered, to `dest` (home folder as ~)."""
+    path = server.log_file()
+    try:
+        st = path.stat()
+        text = ""
+        if st.st_size < mark[1]:     # trimmed during the run (server.trim_log): the rest is in .1
+            old = path.with_name(path.name + ".1")
+            with open(old, "rb") as fh:
+                fh.seek(mark[1] if old.stat().st_size >= mark[1] else 0)
+                text = fh.read().decode("utf-8", "replace")
+            mark = (st.st_ino, 0)
+        with open(path, "rb") as fh:
+            fh.seek(mark[1])
+            text += fh.read().decode("utf-8", "replace")
+    except OSError:
+        return
+    home = str(Path.home())
+    keep = [ui.strip_ansi(line).replace(home, "~") for line in text.splitlines()]
+    keep = [line for line in keep if (SERVER_LINE.match(line) and not SERVER_NOISE.search(line))
+            or SWAP_LINE.search(line)]
+    if keep:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("\n".join(keep) + "\n")
 
 
 def _machine() -> str:

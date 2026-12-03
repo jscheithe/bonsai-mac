@@ -644,6 +644,69 @@ class SuiteTests(_EvalBase):
         run.assert_not_called()
         self.assertIn("perhaps an earlier start of this suite", out)
 
+    def test_bench_lines(self):
+        from bonsai import bench
+        (self.root / "suites" / "speed.txt").write_text(
+            "# Speed\n"
+            'profile wide {"context": 65536, "kv": "q8_0", "ubatch": 256}\n'
+            "bench -p wide --sizes 32000,4000\n"
+            "bench -p lite --sizes 100000          # does not fit 48K\n"
+            "bench -p nope\n"
+            "bench --sizes 4000\n"
+            "hello --mode single -p long\n")
+        suite = self.suites.parse(self.root, "speed", Settings.load())
+        first = suite.entries[0]
+        self.assertEqual((first.kind, first.profile, first.size_list, first.error), ("bench", "wide", [4000, 32000], ""))
+        self.assertEqual(first.key, "bench -p wide --sizes 4000,32000 --max-tokens 128")
+        self.assertIn("no size fits", suite.entries[1].error)
+        self.assertIn("unknown profile `nope`", suite.entries[2].error)
+        self.assertIn("bench line", suite.entries[3].error)
+
+        def fake_bench(settings, profile, sizes, max_tokens):
+            self.assertEqual((profile.name, profile.ubatch, sizes, max_tokens), ("wide", 256, [4000, 32000], 128))
+            return [bench.Sample("wide", 65536, "q8_0", s, prompt_tokens=s, decode_tps=6.0 - s / 10000,
+                                 peak_wired_gb=12.1) for s in sizes]
+
+        with mock.patch.object(bench, "bench_profile", side_effect=fake_bench), \
+                mock.patch("bonsai.preflight.ensure_server") as ensure, \
+                mock.patch.object(evals.run, "run", return_value=0) as run:
+            rc, out = self.capture(self.suites.run, self.root, "speed", Settings.load())
+        self.assertEqual(rc, 0, out)
+        ensure.assert_called_once()
+        self.assertEqual(run.call_count, 1)                    # the eval run line, after the bench
+        files = list((self.root / "benches" / "speed").glob("*-wide.json"))
+        self.assertEqual(len(files), 1)
+        info = json.loads(files[0].read_text())
+        self.assertEqual((info["kind"], info["status"], info["suite_entry"]), ("bench", "complete", first.key))
+        self.assertEqual([r["target_tokens"] for r in info["results"]], [4000, 32000])
+        self.assertIn("--cache-ram", info["server_flags"])
+        # finished: shown as done, not run again
+        suite = self.suites.parse(self.root, "speed", Settings.load())
+        self.assertEqual(len(suite.entries[0].runs), 1)
+        self.assertNotIn(suite.entries[0], suite.todo)
+        rc, out = self.capture(self.suites.show, suite)
+        self.assertIn("2 sizes · decode 5.6–2.8 tok/s · wired ≤ 12.1 GB", out)
+
+    def test_server_log_of_a_run(self):
+        log = self.tmp / "server.log"
+        log.write_text("before the run\n")
+        with mock.patch.object(evals.run.server, "log_file", return_value=log):
+            mark = evals.run.server_log_mark()
+            with open(log, "a") as fh:
+                fh.write('[INFO] Request 127.0.0.1 "POST /v1/chat/completions HTTP/1.1" 200\n'
+                         "5.30.188.777 I slot print_timing: id  0 | task 3 | n_gen =    100, tg =   6.13 t/s\n"
+                         "5.38.850.056 I slot print_timing: id  0 | task 3 |    graphs reused =        151\n"
+                         "5.38.850.000 I slot print_timing: id  0 | task 3 | prompt eval time =  1.0 ms\n"
+                         f"0.00.176.344 I srv    load_model: loading model '{Path.home()}/m.gguf'\n"
+                         "[WARN] group: starting bonsai-long failed: upstream command exited prematurely\n")
+            dest = self.tmp / "out" / "server.log"
+            evals.run.save_server_log(dest, mark)
+        lines = dest.read_text().splitlines()
+        self.assertEqual(len(lines), 3, lines)
+        self.assertIn("prompt eval time", lines[0])
+        self.assertIn("'~/m.gguf'", lines[1])
+        self.assertIn("exited prematurely", lines[2])
+
     def test_shipped_suites_are_valid(self):
         """The suites in this repository's evals/ must run without extra setup."""
         repo_evals = Path(__file__).resolve().parents[1] / "evals"

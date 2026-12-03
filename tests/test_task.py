@@ -610,6 +610,9 @@ class TaskLoopTests(IsolatedTest):
         self.assertIn("6.5 t/s average", out)                          # after the session
         self.assertIn("wired peak 12.6 GB", out)
         self.assertIn("swap +0.5 GB", out)
+        memlog = [json.loads(l) for l in (self.project / ".bonsai/logs/memory-01.jsonl").read_text().splitlines()]
+        self.assertGreaterEqual(len(memlog), 1)                         # a reading a minute, the first at once
+        self.assertEqual((memlog[0]["s"], memlog[0]["wired_gb"]), (0, 11.0))
         rec = json.loads((self.project / ".bonsai" / "logs" / "iterations.jsonl").read_text().splitlines()[-1])
         self.assertEqual((rec["peak_wired_gb"], rec["min_available_gb"], rec["swap_growth_gb"],
                           rec["memory_pressure"], rec["avg_tok_per_s"]), (12.6, 0.8, 0.5, "warn", 6.5))

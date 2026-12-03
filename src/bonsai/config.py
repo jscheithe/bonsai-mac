@@ -87,6 +87,8 @@ class Profile:
     decode: str             # measured decode speed, short → long context
     use: str
     experimental: bool = False   # works, but not reliably on a 16 GB Mac: never a default, warned about
+    ubatch: int = 0              # llama-server -ub (tokens per GPU batch); 0 = its default, 512.
+                                 # Smaller shrinks the wired compute buffers and slows prefill.
     # Sampling: the model card's recommendation for thinking mode
     # (huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF). Kilo sends none of
     # these, so the server's values are what the model uses.

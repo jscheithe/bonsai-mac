@@ -6,9 +6,6 @@ from datetime import datetime, timedelta
 
 from . import events, ui
 
-SERVER_HEAVY = 3 * 2**30   # model server memory outside wired that crowds a 16 GB Mac
-
-
 def memory_bits(stats: events.Stats) -> list[str]:
     """'wired peak 12.9 GB', 'available ≥ 1.1 GB', 'swap +0.4 GB', 'model server 1.2 GB',
     'pressure warn' (macOS only)."""
@@ -18,8 +15,7 @@ def memory_bits(stats: events.Stats) -> list[str]:
     if stats.swap_growth > 64 * 2**20:
         bits.append(ui.warn_text(f"swap +{ui.gib(stats.swap_growth)}"))
     if stats.peak_server:
-        text = f"model server {ui.gib(stats.peak_server)}"
-        bits.append(ui.warn_text(text) if stats.peak_server >= SERVER_HEAVY else text)
+        bits.append(f"model server {ui.gib(stats.peak_server)}")
     if stats.pressure and stats.pressure != "normal":
         bits.append(ui.warn_text(f"pressure {stats.pressure}"))
     return bits
@@ -135,8 +131,7 @@ def run_summary(records: list[dict], window: int, seconds: float | None = None) 
             mem.append(ui.warn_text(f"swap +{swap:.1f} GB"))
         srv = max((r.get("peak_server_footprint_gb") or 0 for r in records), default=0)
         if srv:
-            text = f"model server {srv:.1f} GB"
-            mem.append(ui.warn_text(text) if srv * 2**30 >= SERVER_HEAVY else text)
+            mem.append(f"model server {srv:.1f} GB")
         worst = {r.get("memory_pressure") for r in records}
         for level in ("critical", "warn"):
             if level in worst:

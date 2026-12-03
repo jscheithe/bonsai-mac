@@ -84,7 +84,7 @@ class Stats:
     pressure: str = ""         # worst kernel memory pressure seen: normal | warn | critical
     peak_swap: int = 0         # bytes of swap in use, system-wide
     peak_stored: int = 0       # bytes held compressed (in RAM or swap), system-wide
-    peak_server: int = 0       # bytes the model server's processes hold outside wired memory
+    peak_server: int = 0       # bytes: the model server's footprint (server.model_footprint)
 
     @property
     def avg_tok_per_s(self) -> float:

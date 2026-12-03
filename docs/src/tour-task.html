@@ -130,7 +130,7 @@ Eval reports get the same sessions table.</p>
     message isn't printed ([[events.is_abort]]).</li>
   <li>Every [[session.MEMORY_SAMPLE_SECS]] seconds it reads memory ([[server.memory]], macOS) into the statistics
     ([[events.Stats.add_memory]]: peak wired, lowest available, swap growth and peak, worst pressure, memory held
-    compressed, and the model server's footprint outside wired memory, [[server.model_footprint]]: RSS would leave
+    compressed, and the model server's footprint, [[server.model_footprint]]: RSS would leave
     out what is compressed or swapped). Every
     <code>status_minutes</code> ([[session.status_interval]]) it prints a [[session.status_line]] that stays in the output,
     in a terminal or a log file alike.</li>

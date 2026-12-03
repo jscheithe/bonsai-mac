@@ -49,6 +49,8 @@ def server_command(settings: Settings, profile: Profile, llama_server: Path, mod
         *profile.sampling_args,
         "--chat-template-file", str(template or cfg.chat_template_path()),
     ]
+    if profile.ubatch > 0:
+        args += ["-ub", str(profile.ubatch)]
     if profile.reasoning_budget > 0:
         args += ["--reasoning-budget", str(profile.reasoning_budget),
                  "--reasoning-budget-message", cfg.REASONING_BUDGET_MESSAGE]
@@ -515,7 +517,9 @@ def process_footprint(pid: int) -> int:
 
 
 def model_footprint() -> int:
-    """Bytes the model processes bonsai started hold outside wired memory (their caches)."""
+    """The footprint of the model processes bonsai started, in bytes. Their caches in
+    ordinary memory count; whether the GPU buffers (KV cache, compute) do as well is
+    for the debug suite's benchmarks to show. The mapped weights don't."""
     return sum(process_footprint(pid) for pid, _, _ in model_processes())
 
 

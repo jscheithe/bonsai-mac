@@ -119,6 +119,10 @@ Kilo's read-only <code>ask</code> agent; the answer becomes <code>analysis.md</c
     ([[config.profile_override]] with <code>strict</code>, so a typo is an error rather than a silently different
     experiment). Built-in names can't be redefined. The suite's runs get a copy of the settings with these profiles
     added; your config is never changed.</li>
+  <li><strong>Benchmarks.</strong> A line <code>bench -p long --sizes 4000,32000</code> runs [[bench.bench_profile]] for
+    that profile ([[evals.suites.run_bench]]): one cold prompt per size, timed by llama-server, with memory sampled every
+    second. The result goes to <code>benches/&lt;suite&gt;/</code> as JSON, with the server flags and idle memory, and
+    counts as that line's finished run.</li>
   <li><strong>Validation up front.</strong> Each run line is parsed with a small argument parser; an unknown problem or
     profile, or a model Kilo doesn't list ([[evals.suites._kilo_models]], one <code>kilo models</code> call), marks the line
     invalid instead of failing hours later.</li>

@@ -12,10 +12,13 @@ evals/
     PROMPT.md            the prompt (the goal, for multi-session runs)
     check/               hidden tests the agent never sees, and reference.patch
   suites/<name>.txt      a queue of runs (`bonsai eval suite`)
+  benches/<suite>/       results of a suite's `bench` lines, one JSON file each
   runs/<run-id>/         one run: <date>-<problem>-<mode>-<profile>
     run.json, report.md  settings, versions, status, metrics, check results
     changes.patch        everything the agent changed; commits.txt, one commit per session
     logs/, plan/         every Kilo event; the final .bonsai/ plan and journal
+                         (local runs: memory once a minute, memory-NN.jsonl, and
+                         the model server's log, server.log)
     checks/              the output of every check
     analysis.md          an AI interpretation (`bonsai eval analyze`)
     repo/                the working copy (not tracked)
@@ -82,6 +85,7 @@ bonsai eval suite local           # start or continue (asks once; -y skips that)
 
 | suite | what it compares |
 |---|---|
+| `debug` | data to choose profiles from: benchmarks of every window and KV type (~7 h), then overnight runs of the candidates and a repeat of one. About 4 days. |
 | `local` | Bonsai on this Mac: task setup vs one session, and window vs speed (`fast`, a 36K `fast36`). About 2–4 days. |
 | `qwen3.8-27b` | the full-precision model Bonsai 2.5 compresses, so the cost of ternary compression shows |
 | `ternary-bonsai-2-27b` | Bonsai 2, the previous release |
@@ -94,6 +98,16 @@ model for the cost estimate:
 ```
 profile fast36 {"context": 36864, "kv": "f16", "wired_gb": 12.5}
 price kilo/deepseek/deepseek-v4.1-flash-1017 {"input": 0.30, "output": 1.20, "cache_read": 0.006}
+```
+
+A `bench` line measures a profile instead of running the agent, like `bonsai
+bench`: one cold prompt per size, prefill and decode speed at that context
+length, wired memory, swap and the model server's footprint. Minutes per profile
+rather than hours per run, and repeatable, so it is the better instrument for
+speed and memory; agent runs differ a lot from one run to the next.
+
+```
+bench -p long --sizes 4000,32000,90000      # --max-tokens 128 by default
 ```
 
 **What cloud runs cost.** An agent resends the conversation with every request,

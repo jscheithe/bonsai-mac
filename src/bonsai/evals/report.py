@@ -194,7 +194,7 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
             if m.get("peak_swap_gb") is not None:
                 mem += f" (peak {m['peak_swap_gb']:.1f} GB in use)"
             if m.get("peak_server_footprint_gb"):
-                mem += f", model server {m['peak_server_footprint_gb']:.1f} GB outside wired"
+                mem += f", model server footprint {m['peak_server_footprint_gb']:.1f} GB"
             if m.get("memory_pressure"):
                 mem += f", worst pressure {m['memory_pressure']}"
             lines.append(mem)

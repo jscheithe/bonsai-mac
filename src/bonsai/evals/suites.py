@@ -10,6 +10,13 @@ gives a cloud model's price in US dollars per million tokens; with it, the suite
 estimates what its runs will cost from earlier runs of the same problem and mode. The comment lines at the top describe the suite; they are shown
 before it starts.
 
+A line `bench -p <profile> --sizes 4000,32000` measures that profile the way
+`bonsai bench` does: one cold prompt per size, prefill and decode speed, wired
+memory, swap and the model server's footprint. Its result goes to
+benches/<suite>/<date>-<profile>.json beside runs/. Minutes per profile instead
+of hours per run, and no agent in the loop: the numbers to choose a window and a
+KV cache type from.
+
 A suite run skips entries that already have a finished run from this suite, so
 it can be stopped (Ctrl-C) and started again; it continues with the next entry.
 Listing a line twice asks for two runs of it.
@@ -22,11 +29,12 @@ import json
 import shlex
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from pathlib import Path
 
+from .. import __version__, bench, kilo, server, ui
 from .. import config as cfg
-from .. import kilo, ui
 from ..config import Settings
 from ..preflight import require_kilo_setup, require_sandbox
 from ..proc import keep_awake
@@ -41,6 +49,18 @@ QUICK_FAIL_SECONDS = 120   # a run failing this fast points at the setup, not th
 class _LineParser(argparse.ArgumentParser):
     def error(self, message):
         raise EvalError(message)
+
+
+BENCH_SIZES = "4000,16000,32000"
+BENCH_MAX_TOKENS = 128
+
+
+def _bench_parser() -> argparse.ArgumentParser:
+    p = _LineParser(prog="suite bench line", add_help=False)
+    p.add_argument("-p", "--profile", required=True)
+    p.add_argument("--sizes", default=BENCH_SIZES)
+    p.add_argument("--max-tokens", type=int, default=BENCH_MAX_TOKENS)
+    return p
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -65,12 +85,17 @@ class Entry:
     variant: str = "high"
     max_minutes: float = 0
     error: str = ""                            # why this line can't run
+    kind: str = "run"                          # "run" (an eval run) or "bench"
+    sizes: str = ""                            # bench: prompt sizes in tokens
+    max_tokens: int = 0                        # bench: tokens generated per prompt
     runs: list = field(default_factory=list)   # finished runs that count for this entry
     attempts: list = field(default_factory=list)
 
     @property
     def key(self) -> str:
         """Canonical form; how runs are matched to entries."""
+        if self.kind == "bench":
+            return f"bench -p {self.profile} --sizes {self.sizes} --max-tokens {self.max_tokens}"
         parts = [self.problem, "--mode", self.mode]
         if self.model:
             parts += ["-m", self.model]
@@ -85,6 +110,10 @@ class Entry:
     @property
     def who(self) -> str:
         return self.model or self.profile or "default"
+
+    @property
+    def size_list(self) -> list[int]:
+        return [int(x) for x in self.sizes.split(",") if x.strip()]
 
 
 def suites_dir(root: Path) -> Path:
@@ -163,7 +192,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
     lines = path.read_text().splitlines()
     suite = Suite(name, [], copy.copy(settings), _about(lines))
     suite.settings.profiles = dict(settings.profiles)
-    parser = _parser()
+    parser, bench_parser = _parser(), _bench_parser()
     # Profiles and prices first, so a line may use one defined further down.
     for n, raw in enumerate(lines, 1):
         text = raw.split("#", 1)[0].strip()
@@ -192,6 +221,10 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
         if not text or text.startswith(("profile ", "price ")):
             continue
         e = Entry(line=n, text=text)
+        if text.split()[0] == "bench":
+            _parse_bench(e, bench_parser, text, suite)
+            suite.entries.append(e)
+            continue
         try:
             a = parser.parse_args(shlex.split(text))
             e.problem, e.mode, e.profile, e.model = a.problem, a.mode, a.profile, a.model
@@ -214,6 +247,28 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
         suite.entries.append(e)
     _match_runs(root, name, suite.entries)
     return suite
+
+
+def _parse_bench(e: Entry, parser: argparse.ArgumentParser, text: str, suite: Suite) -> None:
+    e.kind, e.problem, e.mode = "bench", "bench", ""
+    try:
+        a = parser.parse_args(shlex.split(text)[1:])
+        e.profile, e.max_tokens = a.profile, a.max_tokens
+        sizes = sorted({int(x) for x in a.sizes.split(",") if x.strip()})
+        e.sizes = ",".join(str(x) for x in sizes)
+    except (EvalError, ValueError) as exc:
+        e.error = f"bench line: {exc}"
+        return
+    if e.profile not in suite.settings.profiles:
+        e.error = f"unknown profile `{e.profile}`: define it in the suite with `profile {e.profile} {{...}}`"
+    elif not sizes or sizes[0] < 100 or e.max_tokens < 1:
+        e.error = "bench line: --sizes needs token counts of 100 or more, --max-tokens at least 1"
+    elif not any(s <= bench.usable(suite.settings.profiles[e.profile], e.max_tokens) for s in sizes):
+        e.error = f"bench line: no size fits in {e.profile}'s window"
+
+
+def benches_dir(root: Path, suite: str) -> Path:
+    return root / "benches" / suite
 
 
 def _about(lines: list[str]) -> list[str]:
@@ -239,6 +294,15 @@ def _match_runs(root: Path, name: str, entries: list[Entry]) -> None:
                 continue
             if info.get("suite") == name:
                 infos.append((r.name, info))
+    bdir = benches_dir(root, name)
+    if bdir.is_dir():
+        for r in sorted(bdir.glob("*.json")):
+            try:
+                info = json.loads(r.read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(info, dict):
+                infos.append((r.stem, info))
     for e in entries:   # duplicates: the first entry takes the first finished run, and so on
         for rid, info in infos:
             if info.get("suite_entry") != e.key or any(rid == x for x, _ in e.runs):
@@ -277,7 +341,8 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
             rid, info = e.runs[0]
             secs = (info.get("metrics") or {}).get("seconds") or info.get("seconds")
             state = ui.leaf(info.get("status", "done"))
-            detail = f"{_checks(info)}  {ui.duration(secs) if secs else ''}  {ui.muted(rid)}"
+            what = _bench_detail(info) if e.kind == "bench" else _checks(info)
+            detail = f"{what}  {ui.duration(secs) if secs else ''}  {ui.muted(rid)}"
         else:
             tried = len(e.attempts)
             state = ui.muted("pending")
@@ -288,12 +353,34 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
                 detail = (detail + "  " if detail else "") + ui.warn_text("≈ " + money(est[e.line]))
         if e.error and not e.problem:
             rows.append([str(i), e.text, "", "", state, detail])
+        elif e.kind == "bench":
+            sz = e.size_list
+            sizes = (f"{ui.tokens(sz[0])}–{ui.tokens(sz[-1])}, {len(sz)} sizes" if len(sz) > 1
+                     else ui.tokens(sz[0]) if sz else "")
+            rows.append([str(i), ui.accent("bench"), sizes, e.who, state, detail])
         else:
             rows.append([str(i), ui.accent(e.problem), e.mode, e.who, state, detail])
     ui.table(["#", "problem", "mode", "model", "state", ""], rows, align="rlllll", indent=4)
     for error in suite.errors:
         ui.warn(error)
     ui.say("")
+
+
+def _bench_detail(info: dict) -> str:
+    """'3 sizes · decode 6.5–4.0 tok/s · wired ≤ 12.4 GB' for a finished bench line."""
+    res = [r for r in info.get("results") or [] if not r.get("error")]
+    failed = len(info.get("results") or []) - len(res)
+    if not res:
+        return ui.error_text("failed")
+    decode = [r["decode_tps"] for r in res if r.get("decode_tps")]
+    wired = max((r.get("peak_wired_gb") or 0 for r in res), default=0)
+    bits = [f"{len(res)} size" + ("s" if len(res) != 1 else "")]
+    if decode:
+        bits.append(f"decode {decode[0]:.1f}" + (f"–{decode[-1]:.1f}" if len(decode) > 1 else "") + " tok/s")
+    if wired:
+        bits.append(f"wired ≤ {wired:.1f} GB")
+    text = f" {ui.DOT} ".join(bits)
+    return text + (ui.error_text(f" {ui.DOT} {failed} failed") if failed else "")
 
 
 def list_all(root: Path, settings: Settings) -> int:
@@ -427,21 +514,81 @@ def cost_lines(suite: Suite, est: dict) -> list[str]:
 def plan_summary(root: Path, suite: Suite, est: dict | None = None) -> list[str]:
     """What starting the suite will do, in a few lines (shown before it starts)."""
     todo = suite.todo
-    cloud = [e for e in todo if is_cloud(suite, e)]
-    local = [e for e in todo if e not in cloud]
-    limits = sorted({_limit_minutes(root, e) for e in todo})
-    lines = [f"{len(todo)} run{'s' if len(todo) != 1 else ''} to go, one after another"
-             + (f" ({len(local)} on this Mac, {len(cloud)} on cloud models)" if local and cloud else "")]
+    benches = [e for e in todo if e.kind == "bench"]
+    runs = [e for e in todo if e.kind != "bench"]
+    cloud = [e for e in runs if is_cloud(suite, e)]
+    local = [e for e in runs if e not in cloud]
+    limits = sorted({_limit_minutes(root, e) for e in runs})
+    lines = []
+    if benches:
+        hours = sum(bench_minutes(suite, e) for e in benches) / 60
+        lines.append(f"{len(benches)} benchmark{'s' if len(benches) != 1 else ''} (about {hours:.1f} h; "
+                     "one cold prompt per size, no agent)")
+    if runs:
+        lines.append(f"{len(runs)} run{'s' if len(runs) != 1 else ''} to go, one after another"
+                     + (f" ({len(local)} on this Mac, {len(cloud)} on cloud models)" if local and cloud else ""))
     if limits:
         each = " or ".join(f"{m / 60:.3g} h" if m >= 60 else f"{m:g} min" for m in limits)
         lines.append(f"each run stops when the agent is done, or at its time limit ({each})")
-    if local:
+    if local or benches:
         lines.append("local runs use the model server; close big apps (profiles wire 10-13 GB)")
     if cloud:
         lines.append("cloud runs send prompts, code and command output to the provider, and cost money")
         lines += cost_lines(suite, estimates(root, suite) if est is None else est)
     lines.append("Ctrl-C stops; the same command continues with the next unfinished run")
     return lines
+
+
+PREFILL_TPS = 50   # for time estimates: cold prefill on an M1 Pro, slower past 60K tokens
+
+
+def bench_minutes(suite: Suite, e: Entry) -> float:
+    profile = suite.settings.profiles.get(e.profile)
+    if profile is None:
+        return 0.0
+    tokens = sum(s for s in e.size_list if s <= bench.usable(profile, e.max_tokens))
+    return 1 + tokens / PREFILL_TPS / 60
+
+
+def run_bench(root: Path, suite: Suite, e: Entry) -> int:
+    """One `bench` line: measure the profile, write benches/<suite>/<date>-<profile>.json."""
+    from ..preflight import ensure_server
+    profile = suite.settings.profile(e.profile)
+    ensure_server(suite.settings, profile, load=False)   # serves a profile defined in the suite too
+    idle = server.memory()
+    started = datetime.now()
+    t0 = time.monotonic()
+    results = bench.bench_profile(suite.settings, profile, e.size_list, e.max_tokens)
+    server.unload_all(suite.settings)
+    out = benches_dir(root, suite.name)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{started:%Y-%m-%d-%H%M}-{profile.name}.json"
+    n = 2
+    while path.exists():
+        path = out / f"{started:%Y-%m-%d-%H%M}-{profile.name}-{n}.json"
+        n += 1
+    ok = bool(results) and not all(r.error for r in results)
+    chip, mem = cfg.machine_summary()
+    info = {
+        "kind": "bench", "suite": suite.name, "suite_entry": e.key, "status": "complete" if ok else "failed",
+        "profile": profile.name, "context": profile.context, "kv": profile.kv, "ubatch": profile.ubatch,
+        "sizes": e.size_list, "max_tokens": e.max_tokens,
+        "started": started.isoformat(timespec="seconds"), "seconds": round(time.monotonic() - t0),
+        "bonsai": __version__, "machine": f"{chip} · {mem:.0f} GB" if mem else str(chip),
+        "server_flags": cfg.SERVER_FLAGS,
+        "idle_wired_gb": round(idle.wired / 2**30, 2) if idle else None,
+        "idle_swap_gb": round(idle.swap_used / 2**30, 2) if idle else None,
+        "results": [asdict(r) for r in results],
+    }
+    path.write_text(json.dumps(info, indent=2) + "\n")
+    rows = [[ui.tokens(r.prompt_tokens or r.target_tokens), f"{r.prefill_tps:.0f}", f"{r.decode_tps:.1f}",
+             f"{r.peak_wired_gb:.1f} GB", f"{r.peak_server_footprint_gb:.1f} GB", f"{r.peak_swap_gb:.1f} GB",
+             ui.error_text(ui.shorten(r.error, 40)) if r.error else (r.pressure or "")] for r in results]
+    if rows:
+        ui.table(["prompt", "prefill t/s", "decode t/s", "wired", "server", "swap", ""], rows,
+                 align="rrrrrrl", indent=4)
+    ui.hint(f"saved {ui.home_path(path)}")
+    return 0 if ok else 1
 
 
 def run(root: Path, name: str, settings: Settings, list_only: bool = False, assume_yes: bool = False,
@@ -498,9 +645,12 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
             ui.say("")
             ui.say(ui.rule(f"{ui.style(f'suite {name}', 'leaf', 'bold')}  {i}/{len(todo)}  {e.key}"))
             try:
-                rc = eval_run.run(root, e.problem, suite.settings, mode=e.mode, profile_name=e.profile, variant=e.variant,
-                                  model=e.model, max_minutes=e.max_minutes, suite=name, suite_entry=e.key,
-                                  unsafe=unsafe)
+                if e.kind == "bench":
+                    rc = run_bench(root, suite, e)
+                else:
+                    rc = eval_run.run(root, e.problem, suite.settings, mode=e.mode, profile_name=e.profile,
+                                      variant=e.variant, model=e.model, max_minutes=e.max_minutes, suite=name,
+                                      suite_entry=e.key, unsafe=unsafe)
             except (EvalError, cfg.ConfigError) as exc:
                 ui.fail(str(exc))
                 rc = 1

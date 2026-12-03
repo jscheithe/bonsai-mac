@@ -1,0 +1,41 @@
+# Data to choose profiles from: speed and memory per window and KV cache type,
+# then how the candidates hold up in overnight task runs. About 7 h of
+# benchmarks, then 3-4 days of runs; stop and continue whenever you like.
+#
+# Start or continue:  bonsai eval suite debug
+# Progress:           bonsai eval suite debug --list
+#
+# Reboot first and keep other apps closed: swap and compressed memory carry over
+# between runs, and a browser changes the numbers. Every line here records memory
+# once a minute (logs/memory-NN.jsonl) and the model server's log (logs/server.log);
+# the benchmarks go to evals/benches/debug/.
+
+# Profiles that exist only in this suite. q8-64k: q8_0 KV decoded 22% slower than
+# q4_0 in an older measurement; is that the KV type or the context? max-ub256:
+# half the GPU batch, so smaller wired compute buffers, at some prefill speed.
+profile q8-64k {"context": 65536, "kv": "q8_0", "output": 8192, "reasoning_budget": 2048, "wired_gb": 12.0}
+profile max-ub256 {"context": 131072, "kv": "q4_0", "output": 8192, "reasoning_budget": 2048, "wired_gb": 13.0, "ubatch": 256, "experimental": true}
+
+# 1. Benchmarks (~7 h): one cold prompt per size, so decode speed is measured at
+#    that context length. Same sizes across profiles where the window allows.
+bench -p lite --sizes 4000,16000,32000,46000
+bench -p fast --sizes 4000,16000,32000,46000
+bench -p q8-64k --sizes 4000,16000,32000,46000,62000
+bench -p long --sizes 4000,16000,32000,46000,62000,90000
+bench -p max --sizes 4000,16000,32000,46000,62000,90000,120000
+bench -p max-ub256 --sizes 4000,32000,120000
+
+# 2. The reference job on the task default, now without the host caches (13.9 h
+#    before them, under 8 h on older sampling settings).
+parson-json-pointer -p long
+
+# 3. 128K and f16: both sat at the wired-memory edge. Was that the edge, or the
+#    swap the caches caused?
+parson-json-pointer -p max
+parson-json-pointer -p fast
+
+# 4. The reference job again: how much two identical runs differ.
+parson-json-pointer -p long
+
+# 5. One 128K session for the whole job.
+parson-json-pointer --mode single -p max

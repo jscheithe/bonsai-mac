@@ -8,6 +8,7 @@ is not a failure (RunResult.ended_early).
 """
 from __future__ import annotations
 
+import json
 import os
 import queue
 import signal
@@ -22,6 +23,7 @@ from .config import Settings
 from .plan import ensure_dir, open_for_write
 
 MEMORY_SAMPLE_SECS = 15   # how often run_kilo reads memory (macOS: vm_stat, sysctl and ps, a few ms)
+MEMORY_LOG_EVERY = 4      # every 4th reading (a minute) also goes to the session's memory log
 TIME_LIMIT = "the time limit was reached"
 
 
@@ -71,7 +73,8 @@ def _terminate(proc: subprocess.Popen) -> None:
 def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: str = "",
              context_limit: int = 0, verbose: bool = False, label: str = "working",
              should_end=None, abort=None, deadline: float | None = None,
-             log_root: Path | None = None, status_every: float | None = None) -> RunResult:
+             log_root: Path | None = None, status_every: float | None = None,
+             memory_log: Path | None = None) -> RunResult:
     """Run kilo with --format json, tee raw events to `log_path`, render a live view.
 
     `should_end(event)` may return a reason to end the session early (the
@@ -83,6 +86,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
     `status_every`: seconds between status lines (speed, context, memory) that stay in
     the output, in a terminal too; default status_interval(), 0 = none.
     Memory is sampled every MEMORY_SAMPLE_SECS for the session's peaks (macOS).
+    `memory_log`: also write a reading a minute there (JSON lines), to see memory grow
+    over a session, not just its peak.
     """
     if status_every is None:
         status_every = status_interval()
@@ -114,9 +119,24 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
         last_beat = last_mem = time.monotonic()
         mem = server.memory()
         baseline_swap = mem.swap_used if mem else 0
+        memlog = open_for_write(memory_log, trusted) if mem is not None and memory_log is not None else None
+        readings = 0
+
+        def sample(m) -> None:
+            nonlocal readings
+            footprint = server.model_footprint()
+            stats.add_memory(m.wired, m.free, m.swap_used, m.pressure, baseline_swap, m.stored, footprint)
+            if memlog is not None and readings % MEMORY_LOG_EVERY == 0:
+                gb = lambda b: round(b / 2**30, 2)
+                memlog.write(json.dumps({
+                    "s": round(time.monotonic() - start), "step": stats.steps, "context": stats.context,
+                    "wired_gb": gb(m.wired), "available_gb": gb(m.free), "swap_gb": gb(m.swap_used),
+                    "compressed_gb": gb(m.stored), "server_gb": gb(footprint), "pressure": m.pressure}) + "\n")
+                memlog.flush()
+            readings += 1
+
         if mem:
-            stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap,
-                             mem.stored, server.model_footprint())
+            sample(mem)
         interrupted = False
         ended = ""
         try:
@@ -158,8 +178,7 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                 if mem is not None and now - last_mem >= MEMORY_SAMPLE_SECS:
                     last_mem = now
                     mem = server.memory() or mem
-                    stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap,
-                                     mem.stored, server.model_footprint())
+                    sample(mem)
                 if status_every and now - last_beat >= status_every:
                     last_beat = now
                     ui.say(status_line(spinner.elapsed, stats, context_limit, mem, baseline_swap))
@@ -177,6 +196,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                 signal.signal(signal.SIGINT, previous)
         finally:
             spinner.stop()
+            if memlog is not None:
+                memlog.close()
             if proc.poll() is None:  # never leave kilo behind, whatever happened above
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
