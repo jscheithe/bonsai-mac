@@ -44,19 +44,44 @@ load. GPU buffers are wired on the first request, so measure after sending one.
 
 The four profiles sit on the useful frontier:
 
-- f16 KV is the fastest at long context. q4_0 KV saves memory but decodes ~25%
-  slower past 20K tokens. q8_0 is slower than both, so it is not offered.
+- f16 KV is the fastest at long context. q4_0 KV saves memory but decodes 20%
+  slower at 15K tokens and 35% slower at 43K. q8_0 is slower than both, so it is
+  not offered (see the table below).
 - 48K is the smallest window that works with Kilo: its prompt plus tool
   definitions take ~15K tokens, and the output reserve takes 4-8K.
 - Above ~13.3 GB wired the machine slows down sharply, so `fast` is the most
   aggressive setting. Everything else stays at or below ~12.3 GB.
 
 A 14-hour task run on `long` (December 2026) answered the open question about
-its memory: wired peaked at 12.0-12.8 GB per session. Decode speed depends on how
-full the context is, not on how long the server has run: 6.5 tok/s at 15K tokens,
-5.0 at 35K, 4.0 at 55K and 3.1 at 85K, the same in the first hour and the
+its memory: wired peaked at 12.0-12.8 GB per session. Its decode speed depended
+on how full the context was, not on how long the server had run: 6.5 tok/s at 15K
+tokens, 5.0 at 35K, 4.0 at 55K and 3.1 at 85K, the same in the first hour and the
 fourteenth. `max` reached 13.4 GB wired, at the cliff, so it is marked
 experimental.
+
+### Decode speed by KV type (debug suite)
+
+The `debug` suite's benchmarks (`evals/benches/debug/`, December 2026, with the
+host caches off) show that the slowdown with context comes mostly from the
+quantized KV cache. f16 hardly slows down; q8_0 slows down the most. Prefill
+speed is the same for all three.
+
+| prompt tokens | f16 (`fast`) | q4_0 (`lite`) | q8_0 (64K) |
+|---:|---:|---:|---:|
+| 3,800 | 8.97 | 8.36 | 7.22 |
+| 15,000 | 8.29 | 6.58 | 4.74 |
+| 30,000 | 7.61 | 5.36 | 3.21 |
+| 43,000 | 7.07 | 4.53 | 2.50 |
+| 58,000 | – | – | 2.01 |
+
+Decode tok/s, 128 tokens after one cold prompt. Wired memory peaked at 12.9 GB
+(`fast`), 10.6 GB (`lite`) and 11.6 GB (q8_0 64K). Swap stayed under 0.1 GB in
+all three, but `fast` ran at "warn" pressure throughout, with 0.5-0.75 GB
+available.
+
+The model server's footprint was the KV cache plus about 0.6 GiB: 1.5 GiB for
+`lite`, 3.6 for `fast`, 2.8 for q8_0 64K. So that figure counts the GPU-side KV
+cache. In a task run, add up to 0.9 GiB of context checkpoints.
 
 ## Memory, swap and the crash
 
@@ -112,10 +137,24 @@ its KV (18 KiB per token at q4_0) and one live state, is a whole number of
 | 5,528 MiB | T2 | 42,021 | 31 |
 | 5,872 MiB | T3 | 61,602 | 31 |
 
-`ps` and RSS cannot show this: RSS leaves out compressed and swapped pages. Use
-`top -o cmprs -stats pid,command,mem,cmprs` or Activity Monitor's Memory column
-(both report the footprint, compressed pages included). Task runs record the
-model process's footprint per session as `peak_server_footprint_gb`.
+### Checking memory yourself
+
+`ps` and RSS cannot show this: RSS leaves out compressed and swapped pages, so a
+process whose memory went to swap looks small. These do show it:
+
+- `top -l 1 -o cmprs -n 12 -stats pid,command,mem,cmprs`, or Activity Monitor's
+  Memory tab with the Compressed Memory column. MEM is the footprint, compressed
+  pages included.
+- `vm_stat | grep 'stored in compressor'` (16 KiB pages) and
+  `sysctl vm.swapusage` for the whole system.
+- To find who holds it: note both, stop one suspect (`kilo daemon stop`, then
+  `bonsai stop`), wait 30 seconds and look again. What stays belongs to other apps.
+
+Task runs record the model server's footprint per session as
+`peak_server_footprint_gb`, and eval runs keep a reading a minute in
+`logs/memory-NN.jsonl`. A model server footprint that keeps growing within a
+session would point at a leak; in a healthy run it levels off at the KV cache
+plus ~0.6 GiB, plus up to 0.9 GiB of checkpoints.
 
 ## The date in Kilo's prompt
 
@@ -125,6 +164,18 @@ prompt. With no checkpoint that early, the whole session is processed again: 22
 minutes for 62K tokens in one run. `bonsai task` ends a session at the first step
 after the date changes, if it already holds more than 32K tokens. The next session
 resumes the task from its checkpoint.
+
+## Sampling
+
+The profiles use the model card's thinking-mode settings: temperature 1.0,
+top_p 0.95, top_k 20, min_p 0, no presence or repetition penalty. Until
+2 December 2026 they used 0.7 / 0.8 / 20 / 0, the card's non-thinking set
+without its presence penalty of 1.5. A `parson-json-pointer` multi run took under
+8 hours on the old settings and 13.9 hours on the new ones. Two of its tasks took
+9.6 of those hours: one fixed a bug the task before had left, the other needed two
+sessions near full context. One run against one can't tell sampling from luck.
+The `debug` suite runs that job twice on the same settings to show how much
+identical runs differ.
 
 ## Reasoning budget and output limits
 
