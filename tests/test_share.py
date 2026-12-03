@@ -45,6 +45,7 @@ class ShareTests(unittest.TestCase):
         # your clone, with one finished run and one still running
         self.clone = self.tmp / "clone"
         git(self.tmp, "clone", "-q", str(self.upstream), str(self.clone))
+        (self.clone / ".gitignore").write_text("evals/runs/*/repo/\nevals/runs/*/analysis.log.jsonl\n")
         self.root = self.clone / "evals"
         self.done = self.run_folder("2026-12-03-1014-m1pro-16g-hello-multi-long", "complete")
         (self.done / "logs" / "iter-01.jsonl").write_text(
@@ -74,6 +75,7 @@ class ShareTests(unittest.TestCase):
                                                     "profile": "long", "status": status, "seconds": 7200,
                                                     "machine": "Apple M1 Pro · 16 GB", "machine_tag": "m1pro-16g"}))
         (rdir / "report.md").write_text("# report\n")
+        (rdir / "analysis.log.jsonl").write_text("{}\n")      # ignored: left out, not an error
         return rdir
 
     def test_dry_run_changes_nothing(self):
@@ -102,6 +104,7 @@ class ShareTests(unittest.TestCase):
         self.assertIn("evals/problems/.keep", files)                       # on top of upstream main
         self.assertFalse(any("1100" in f for f in files))                  # still running: not shared
         self.assertFalse(any("/repo/" in f for f in files))                # working copies never
+        self.assertFalse(any("analysis.log" in f for f in files))          # nor what .gitignore keeps out
         message = git(self.clone, "log", "-1", "--format=%B", branch)
         self.assertIn("Results from m1pro-16g: 1 run, 1 benchmark", message)
         self.assertIn("| hello (multi) | long | complete | 2.0 h |", message)

@@ -44,13 +44,15 @@ PUSH_ROLES = ("ADMIN", "MAINTAIN", "WRITE")
 # --------------------------------------------------------------------------
 # What to share
 
-def _git(repo: Path, *args: str, env: dict | None = None, check: bool = True) -> str:
+def _git(repo: Path, *args: str, env: dict | None = None, check: bool = True, stdin: str | None = None) -> str:
     """git in your own clone of bonsai-mac (not an agent's working copy: no gitsafe here,
     since pushing needs your credential helper)."""
     res = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=300,
-                         env={**os.environ, **(env or {})})
+                         env={**os.environ, **(env or {})}, input=stdin)
     if check and res.returncode != 0:
-        raise EvalError(f"git {' '.join(args[:2])}: {(res.stderr or res.stdout).strip()}")
+        # git's own "hint:" lines suggest git flags (like -f), which would read as bonsai's
+        msg = "\n".join(l for l in (res.stderr or res.stdout).splitlines() if not l.startswith("hint:"))
+        raise EvalError(f"git {' '.join(args[:2])}: {msg.strip()}")
     return res.stdout
 
 
@@ -250,11 +252,19 @@ def _url(repo: str) -> str:
 def _commit(top: Path, paths: list[Path], base: str, message: str) -> str:
     """A commit of `paths` on top of `base`, made with a temporary index: the working
     copy, the real index and the current branch stay as they are."""
+    # The files one by one, never a run's working copy (repo/), and none that .gitignore
+    # keeps out: naming an ignored path makes `git add` fail.
+    top = top.resolve()
+    rels = [str(f.resolve().relative_to(top)) for p in paths for f in _files(p)]
+    ignored = set(_git(top, "check-ignore", "--no-index", "--stdin", stdin="\n".join(rels) + "\n",
+                       check=False).splitlines())
+    rels = [r for r in rels if r not in ignored]
+    if not rels:
+        raise EvalError("nothing to add: every file of these runs is ignored by .gitignore")
     with tempfile.TemporaryDirectory() as tmp:
         env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
         _git(top, "read-tree", base, env=env)
-        specs = [str(p) for p in paths] + [f":(exclude){p / 'repo'}" for p in paths if p.is_dir()]
-        _git(top, "add", "--", *specs, env=env)    # never a run's working copy, even without .gitignore
+        _git(top, "add", "--pathspec-from-file=-", "--pathspec-file-nul", env=env, stdin="\0".join(rels))
         tree = _git(top, "write-tree", env=env).strip()
     if tree == _git(top, "rev-parse", f"{base}^{{tree}}").strip():
         raise EvalError("the repository already has all of these files")
