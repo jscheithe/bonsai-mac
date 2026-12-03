@@ -292,21 +292,23 @@ def task_header(task: Task, n: int) -> str:
 
 def print_banner(plan: Plan, state: dict, target: preflight.Target, daemon: kilo.Daemon | None, opts: TaskOptions) -> None:
     done, total = Plan.counts(state)
-    goal = ui.shorten(state.get("goal", ""), ui.width() - ui.TREE_WIDTH - 16)
+    room = ui.width() - ui.TREE_WIDTH - 8        # beside the tree
+    goal = ui.shorten(state.get("goal", ""), room - 8)
     status = ui.muted(f"· status {state.get('status')}")
+    logs = plan.logs.relative_to(plan.project) if plan.logs.is_relative_to(plan.project) else plan.logs
     lines = [
-        f"{ui.style('bonsai task', 'leaf', 'bold')}  {ui.muted(ui.home_path(plan.project))}",
+        f"{ui.style('bonsai task', 'leaf', 'bold')}  {ui.muted(ui.short_path(plan.project, room - 13))}",
         "",
         f"{ui.muted('goal    ')}{goal}",
-        f"{ui.muted('model   ')}{target.label}",
+        f"{ui.muted('model   ')}{ui.shorten(target.label, room - 8)}",
         f"{ui.muted('plan    ')}{ui.num(done)}/{ui.num(total)} tasks done {status}",
         f"{ui.muted('limit   ')}{ui.time_limit(opts.max_minutes)}"
         + ui.muted(f"   (--max-minutes; {opts.max_iter} sessions max)"),
-        f"{ui.muted('logs    ')}{ui.home_path(plan.logs)}",
+        f"{ui.muted('logs    ')}{ui.short_path(logs, room - 8)}" + (ui.muted("  in the project") if logs != plan.logs else ""),
         f"{ui.muted('watch   ')}bonsai watch" + (" [--tui]" if daemon else "")
         + ui.muted("   (from any other terminal)"),
     ]
-    ui.logo(lines)
+    ui.logo([ui.clip(line, room) for line in lines])
 
 
 def record_iteration(plan: Plan, record: dict) -> None:

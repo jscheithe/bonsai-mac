@@ -43,6 +43,8 @@ def resolve_target(settings: Settings, k: Path, profile: str = "", model: str = 
     if settings.profile_for_model(model):
         return Target.local(settings.profile_for_model(model))
     known = kilo.list_models(k)
+    if known and model not in known:      # the list may be an hour old: ask Kilo again
+        known = kilo.list_models(k, fresh=True)
     if known and model not in known:
         ui.fail(f"Kilo has no model '{model}'")
         close = [m for m in sorted(known) if model.split("/")[-1] in m][:5]
@@ -186,7 +188,8 @@ def require_sandbox(k: Path, project: Path, unsafe: bool = False, quiet: bool = 
 
     Returns True if it is safe to continue. With `unsafe`, problems are only warned about.
     """
-    sb = kilo.sandbox_config(k, project)
+    data = kilo.resolved_config(k, project)     # one `kilo debug config`: it takes a while
+    sb = None if data is None else (data.get("sandbox") if isinstance(data.get("sandbox"), dict) else {})
     problems = []
     if sb is None:
         problems.append("could not read Kilo's configuration (`kilo debug config`)")
@@ -200,7 +203,7 @@ def require_sandbox(k: Path, project: Path, unsafe: bool = False, quiet: bool = 
         extra = sb.get("writable_paths") or []
         ui.ok("Kilo sandbox on: no network, writes only inside the project"
               + (f" and {', '.join(map(str, extra))}" if extra else ""))
-        if kilo.remote_enabled(k, project):
+        if kilo.remote_enabled(k, project, data):
             ui.info("Kilo remote mode is on: these sessions are relayed to the Kilo app, and anyone "
                     "signed in to your Kilo account can message this agent")
         return True

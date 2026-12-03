@@ -43,8 +43,7 @@ def _problem_choices(parser) -> list[str]:
 def _run_choices(parser, newest: int = 6) -> list[str]:
     from .evals import collection
     root = _evals_root()
-    runs = sorted((p for p in (root / "runs").iterdir() if (p / "run.json").exists()), reverse=True) \
-        if root and (root / "runs").is_dir() else []
+    runs = collection.run_dirs(root) if root else []
     if not runs:
         return []
     rows = []
@@ -65,6 +64,9 @@ def _run_choices(parser, newest: int = 6) -> list[str]:
               f"  {ui.muted('(any unique part of a run id)')}"]
     if parser.prog.endswith(" report"):
         lines.append(f"    {ui.muted('or every run without a report:')} {ui.accent(f'{parser.prog} --all')}")
+    if parser.prog.endswith(" analyze"):
+        lines.append(f"    {ui.muted('or several:')} {ui.accent(f'{parser.prog} <part> <part> …')}  "
+                     f"{ui.muted('or every finished run:')} {ui.accent(f'{parser.prog} --all')}")
     return lines
 
 

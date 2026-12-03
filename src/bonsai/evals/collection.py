@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import textwrap
 from pathlib import Path
 
 from .. import gitsafe, ui
@@ -70,19 +71,58 @@ def read_info(rdir: Path) -> dict:
     return json.loads((rdir / "run.json").read_text())
 
 
-def resolve_run(root: Path, ref: str) -> Path:
+def run_dirs(root: Path) -> list[Path]:
+    """Every run folder with a run.json, newest first. Run ids start with the date and time
+    they started (YYYY-MM-DD-HHMM), so their names sort by age."""
+    d = root / "runs"
+    return sorted((p for p in d.iterdir() if (p / "run.json").exists()), key=lambda p: p.name,
+                  reverse=True) if d.is_dir() else []
+
+
+def _match(root: Path, ref: str) -> list[Path]:
+    """The runs `ref` names: a run folder, a run id, or any part of run ids (newest first)."""
     p = Path(ref)
     if p.is_dir() and (p / "run.json").exists():
-        return p.resolve()
+        return [p.resolve()]
     cand = root / "runs" / ref
     if (cand / "run.json").exists():
-        return cand
-    matches = sorted(d for d in (root / "runs").glob(f"*{ref}*") if (d / "run.json").exists())
+        return [cand]
+    return [d for d in run_dirs(root) if ref in d.name]
+
+
+def resolve_run(root: Path, ref: str) -> Path:
+    matches = _match(root, ref)
     if len(matches) == 1:
         return matches[0]
     if not matches:
         raise EvalError(f"no run matches '{ref}'; see `bonsai eval list`")
     raise EvalError(f"'{ref}' matches {len(matches)} runs: {', '.join(m.name for m in matches[:5])}")
+
+
+def resolve_runs(root: Path, refs: list[str]) -> list[Path]:
+    """Every run any of `refs` matches, each once, newest first."""
+    found, missing = {}, []
+    for ref in refs:
+        matches = _match(root, ref)
+        if not matches:
+            missing.append(ref)
+        for m in matches:
+            found[m.resolve()] = m
+    if missing:
+        raise EvalError(f"no run matches {', '.join(repr(m) for m in missing)}; see `bonsai eval list`")
+    return sorted(found.values(), key=lambda p: p.name, reverse=True)
+
+
+STAMP = re.compile(r"\d{4}-\d{2}-\d{2}(-\d{4})?")
+
+
+def short_ref(name: str, names: list[str]) -> str:
+    """The shortest way to name a run: its date and time if no other run shares them, else its id.
+    (The rest of a run id repeats its problem, mode and model.)"""
+    m = STAMP.match(name)
+    if m and sum(1 for n in names if m.group(0) in n) == 1:
+        return m.group(0)
+    return name
 
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
@@ -129,34 +169,50 @@ def overview(root: Path, settings: Settings) -> int:
     """`bonsai eval` without a subcommand: what is here and how to start."""
     from . import suites
     problems = problem_names(root)
-    runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) \
-        if (root / "runs").is_dir() else []
+    runs = run_dirs(root)
     ui.title(f"Evals  {ui.muted(ui.home_path(root))}")
-    ui.say("    An eval runs one problem (a repository at a pinned commit, a prompt and hidden checks) on one")
-    ui.say("    model, then checks the result in a sandbox and writes a report, so setups can be compared.")
-    rows = [["problems", str(len(problems)), ", ".join(problems) or ui.muted("none yet"), "bonsai eval list"]]
+    for line in textwrap.wrap("An eval runs one problem (a repository at a pinned commit, a prompt and hidden checks) "
+                              "on one model, then checks the result in a sandbox and writes a report, so setups can "
+                              "be compared.", min(96, ui.width() - 6)):
+        ui.say("    " + line)
     suite_bits = []
     for name in suites.names(root):
         try:
             suite = suites.parse(root, name, settings, check_models=False)
             done = sum(1 for e in suite.entries if e.runs)
-            suite_bits.append(f"{name} {done}/{len(suite.entries)}")
+            suite_bits.append(f"{name} {ui.muted(f'{done}/{len(suite.entries)}')}")
         except EvalError:
             suite_bits.append(name)
-    rows.append(["suites", str(len(suite_bits)), ", ".join(suite_bits) or ui.muted("none"), "bonsai eval suite list"])
     newest = ""
     if runs:
         try:
-            info = read_info(runs[-1])
-            newest = f"newest {runs[-1].name} ({info.get('status', '?')})"
+            status = read_info(runs[0]).get("status", "?")
         except (OSError, ValueError):
-            newest = f"newest {runs[-1].name}"
-    rows.append(["runs", str(len(runs)), newest or ui.muted("none yet"), "bonsai eval list"])
+            status = ""
+        newest = (runs[0].name, f" {ui.muted(f'({status})')}" if status else "")
+    rows = [["problems", str(len(problems)), problems, "bonsai eval list"],
+            ["suites", str(len(suite_bits)), suite_bits, "bonsai eval suite list"],
+            ["runs", str(len(runs)), newest, "bonsai eval list"]]
     ui.say("")
-    w = [max(len(ui.strip_ansi(r[i])) for r in rows) for i in range(3)]
-    for label, count, what, cmd in rows:
-        pad = " " * (w[2] - len(ui.strip_ansi(what)))
-        ui.say(f"    {label.ljust(w[0])}  {count.rjust(w[1])}  {what}{pad}  {ui.accent(cmd)}")
+    w0 = max(len(r[0]) for r in rows)
+    w1 = max(len(r[1]) for r in rows)
+    wcmd = max(len(r[3]) for r in rows)
+    # what's there gets the room the terminal has left; lists end in "+N more"
+    room = max(24, min(ui.width(), 104) - 4 - w0 - 2 - w1 - 2 - 2 - wcmd)
+    fitted = []
+    for label, count, items, cmd in rows:
+        if not items:
+            what = ui.muted("none yet" if label != "suites" else "none")
+        elif label == "runs":
+            name, status = items
+            what = "newest " + ui.middle(name, max(15, room - 7 - ui.visible_len(status)), 15) + status
+        else:
+            what = ui.fit_list(items, room)
+        fitted.append((label, count, what, cmd))
+    wwhat = max(ui.visible_len(f[2]) for f in fitted)
+    for label, count, what, cmd in fitted:
+        pad = " " * (wwhat - ui.visible_len(what))
+        ui.say(f"    {label.ljust(w0)}  {count.rjust(w1)}  {what}{pad}  {ui.accent(cmd)}")
     ui.heading("Getting started")
     first = problems[0] if problems else ""
     if "parson-array-find" in problems:
@@ -199,27 +255,34 @@ def list_runs(root: Path) -> int:
         found = suites.names(root)
         if found:
             ui.hint(f"suites ({', '.join(found)}):  bonsai eval suite list")
-    runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) if (root / "runs").exists() else []
-    ui.heading("Runs")
+    runs = run_dirs(root)
+    ui.heading("Runs" + (f"  {ui.muted('newest first')}" if len(runs) > 1 else ""))
     if not runs:
         ui.hint("none yet: bonsai eval run <problem>")
         return 0
     rows = []
     for r in runs:
-        info = read_info(r)
+        try:
+            info = read_info(r)
+        except (OSError, ValueError):
+            rows.append([ui.accent(r.name), ui.error_text("unreadable run.json")])
+            continue
         checks = info.get("checks") or []
         passed = sum(1 for c in checks if c.get("passed"))
         verdict = (ui.leaf(f"{passed}/{len(checks)} pass") if checks and passed == len(checks)
                    else ui.error_text(f"{passed}/{len(checks)} pass") if checks else ui.muted("not checked"))
         m = info.get("metrics") or {}
-        who = info.get("profile") or info.get("model", "?")
-        rows.append([ui.accent(r.name), info.get("mode", "?"), who, info.get("status", "?"),
+        # The run id already names the machine, problem, mode and model: <date>-<time>-<machine>-<problem>-<mode>-<model>
+        rows.append([ui.accent(r.name), info.get("status", "?"),
                      verdict, ui.duration(m["seconds"]) if m.get("seconds") else "–", str(m.get("sessions", "")),
                      str(m.get("compactions", "")), f"${m['cost']:.2f}" if m.get("cost") else ""])
-    headers = ["run", "mode", "model", "status", "checks", "time", "sessions", "compactions", "cost"]
-    if not any(row[-1] for row in rows):   # only local runs: no cost column
-        headers, rows = headers[:-1], [row[:-1] for row in rows]
-    ui.table(headers, rows, align="lllllrrrr", indent=4)
+    headers = ["run", "status", "checks", "time", "sessions", "compactions", "cost"]
+    if not any(len(row) > 6 and row[-1] for row in rows):   # only local runs: no cost column
+        headers, rows = headers[:-1], [row[:6] for row in rows]
+    ui.table(headers, rows, align="lllrrrr", indent=4, shrink=[0], keep_start=15)
+    example = short_ref(runs[0].name, [r.name for r in runs])
+    ui.hint("a run id is date-time-machine-problem-mode-model; any unique part of it names the run")
+    ui.hint(f"for example:  bonsai eval analyze {example}")
     ui.say("")
     return 0
 

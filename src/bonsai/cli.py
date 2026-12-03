@@ -266,9 +266,8 @@ TASK_LOOKALIKES = {"list", "ls", "status", "resume", "continue", "watch", "clean
 
 
 def cmd_watch(a, s: Settings) -> int:
-    from .runners import resolve_task_dir
-    from .watch import watch
-    return watch(resolve_task_dir(a.dir), s, tui=a.tui, replay=a.lines)
+    from .watch import watch, watch_target
+    return watch(watch_target(a.dir), s, tui=a.tui, replay=a.lines, follow=not a.dir)
 
 
 def cmd_clean(a, s: Settings) -> int:
@@ -366,7 +365,12 @@ def cmd_eval(a, s: Settings) -> int:
         if a.eval_cmd == "clean":
             return clean.clean(root, a.runs, force=a.force, assume_yes=a.yes)
         if a.eval_cmd == "analyze":
-            return analyze.analyze(root, a.run, model=a.model or "", force=a.allow_secrets)
+            if not a.all and not a.runs:
+                for line in incomplete_lines(_subparser("eval", "analyze")):
+                    ui.say(line)
+                return 2
+            return analyze.analyze_many(root, a.runs, model=a.model or "", allow_secrets=a.allow_secrets,
+                                        every=a.all, redo=a.force, assume_yes=a.yes)
         if a.eval_cmd == "share":
             return share.share(root, a.runs, dry_run=a.dry_run, assume_yes=a.yes, force=a.force)
     except EvalError as exc:
@@ -478,7 +482,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="run even if Kilo's sandbox is off (only in a VM or a throwaway account)")
 
     sp = add("watch", cmd_watch, "Follow the running task from any directory (terminal view, or Kilo with --tui).")
-    sp.add_argument("-d", "--dir", help="project to watch (default: the running task, else this directory)")
+    sp.add_argument("-d", "--dir", help="project or eval run to watch (default: the running task or eval run, "
+                                        "and the ones after it; else this directory)")
     sp.add_argument("--tui", action="store_true", help="attach the Kilo TUI to the shared daemon instead")
     sp.add_argument("-n", "--lines", type=int, default=30, help="lines of history to replay (default 30)")
 
@@ -570,9 +575,20 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("-y", "--yes", action="store_true", help="delete without asking")
     e.add_argument("--force", action="store_true",
                    help="also delete a named run marked running (one that stopped without finishing)")
-    e = esub.add_parser("analyze", help="write an AI analysis bundle; with --model, run it through Kilo")
-    e.add_argument("run", help="run id (or a unique part of it)")
+    e = esub.add_parser("analyze", help="write AI analysis bundles; with --model, run them through Kilo",
+                        epilog="examples:\n  bonsai eval analyze 2026-12-03-1014        # one run\n"
+                               "  bonsai eval analyze json-pointer-single    # every run whose id contains it\n"
+                               "  bonsai eval analyze 1943 2019              # several\n"
+                               "  bonsai eval analyze --all -m <provider/model>  # every finished run "
+                               "without analysis.md",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    e.add_argument("runs", nargs="*", metavar="run",
+                   help="run ids, or parts of them: each names every run whose id contains it (newest first)")
+    e.add_argument("--all", action="store_true", help="every finished run (runs still marked running are skipped)")
     e.add_argument("-m", "--model", help="Kilo model for the analysis, e.g. anthropic/claude-sonnet-4-5")
+    e.add_argument("--force", action="store_true",
+                   help="with --model and several runs: also analyze runs that have analysis.md")
+    e.add_argument("-y", "--yes", action="store_true", help="with --model and several runs: start without asking")
     e.add_argument("--allow-secrets", action="store_true", help="send it even if it may contain secrets")
     e = esub.add_parser("share", help="offer finished runs and benchmarks as a pull request to bonsai-mac",
                         description="Check finished runs and benchmark results for personal details and keys, "

@@ -44,7 +44,8 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
 <h2 id="run">A run, step by step</h2>
 <ol class="steps">
   <li><strong>Name and folder.</strong> [[evals.run.run]] picks the target like <code>bonsai task</code> does and names the
-    run <code>&lt;date-time&gt;-&lt;problem&gt;-&lt;mode&gt;-&lt;model&gt;</code>.</li>
+    run <code>&lt;date-time&gt;-&lt;machine&gt;-&lt;problem&gt;-&lt;mode&gt;-&lt;model&gt;</code>; the model part
+    is cut to 28 characters.</li>
   <li><strong>Sandbox required.</strong> Kilo's sandbox must be on ([[preflight.require_sandbox]]).</li>
   <li><strong>The local model to itself.</strong> [[runners.local_model_free]] refuses to start while another run uses
     the local model ([[runners.running_tasks]]): two profiles would be loaded in turn, each load ending the other run's

@@ -1,4 +1,6 @@
-"""`bonsai eval analyze`: a bundle for a stronger model to interpret a run, or its answer."""
+"""`bonsai eval analyze`: a bundle for a stronger model to interpret a run, or its answer.
+
+One run, several (every run a name part matches, or several names), or --all; newest first."""
 from __future__ import annotations
 
 import json
@@ -9,7 +11,7 @@ from .. import events, kilo, ui
 from ..secretscan import scan_tree
 from ..session import run_kilo
 from .checks import hidden_access
-from .collection import load_problem, read_info, resolve_run
+from .collection import EvalError, load_problem, read_info, resolve_run, resolve_runs, run_dirs
 from .report import PATCH_LIMIT
 
 
@@ -51,8 +53,72 @@ def condensed_transcript(rdir: Path) -> str:
     return "\n".join(out)
 
 
-def analyze(root: Path, run_ref: str, model: str = "", force: bool = False) -> int:
-    rdir = resolve_run(root, run_ref)
+def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bool = False,
+                 every: bool = False, redo: bool = False, assume_yes: bool = False) -> int:
+    """`bonsai eval analyze`: the runs `refs` match (each a run id or any part of one), or with
+    `every` all finished runs; newest first. With a model, runs that already have analysis.md
+    are skipped unless `redo`."""
+    if every and refs:
+        raise EvalError("name runs, or --all for every finished run")
+    if not every and not refs:
+        raise EvalError("name a run (any unique part of its id), several, or --all; see `bonsai eval list`")
+    runs = run_dirs(root) if every else resolve_runs(root, refs)
+    todo, skipped = [], []
+    for rdir in runs:
+        try:
+            status = read_info(rdir).get("status")
+        except (OSError, ValueError):
+            skipped.append((rdir.name, "unreadable run.json"))
+            continue
+        if status == "running" and (every or len(runs) > 1):
+            skipped.append((rdir.name, "still running"))
+        elif model and not redo and (rdir / "analysis.md").exists() and (every or len(runs) > 1):
+            skipped.append((rdir.name, "has analysis.md (--force writes it again)"))
+        else:
+            todo.append(rdir)
+    if len(runs) > 1:
+        ui.title(f"analyze {len(todo)} of {len(runs)} runs" if skipped else f"analyze {len(todo)} runs")
+        for name, why in skipped:
+            ui.say(f"    {ui.muted(ui.middle(name, ui.width() - len(why) - 8, 15))}  {ui.muted(why)}")
+        for rdir in todo:
+            ui.say(f"    {ui.accent(ui.middle(rdir.name, ui.width() - 6, 15))}")
+    if not todo:
+        ui.ok("nothing to analyze")
+        return 0
+    if model and len(todo) > 1:
+        ui.hint(f"each run is sent to {model} on its own (a bundle of up to about 100K characters)")
+        if not ui.confirm(f"Analyze {len(todo)} runs with {model}?", default=True, assume_yes=assume_yes):
+            ui.info("nothing sent")
+            return 0
+    failed = 0
+    for i, rdir in enumerate(todo, 1):
+        if len(todo) > 1:
+            ui.say("")
+            ui.say(ui.rule(f"{ui.accent(ui.middle(rdir.name, ui.width() - 24, 15))}  {ui.muted(f'{i}/{len(todo)}')}"))
+        try:
+            rc = analyze(root, rdir, model=model, force=allow_secrets, hint=len(todo) == 1)
+        except EvalError as exc:
+            ui.fail(str(exc))
+            rc = 1
+        except KeyboardInterrupt:
+            ui.warn(f"stopped after {i - 1} of {len(todo)} runs")
+            return 130
+        failed += rc != 0
+    if len(todo) > 1:
+        ui.say("")
+        done = len(todo) - failed
+        (ui.ok if not failed else ui.warn)(
+            f"{'analyses' if model else 'bundles'} for {done} of {len(todo)} runs"
+            + (f"; {failed} failed (see above)" if failed else ""))
+        if not model:
+            ui.hint("each is analysis-prompt.md in its run folder; paste one into any capable model, or:")
+            ui.hint("let Kilo run them:  bonsai eval analyze … --model <provider/model>")
+    return 1 if failed else 0
+
+
+def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False, hint: bool = True) -> int:
+    """One run (a folder, or a run id or unique part of one). `force`: send it despite possible secrets."""
+    rdir = run if isinstance(run, Path) else resolve_run(root, run)
     info = read_info(rdir)
     findings = [f for f in scan_tree(rdir) if f["file"] not in ("run.json", "report.md", "analysis-prompt.md")]
     if findings:
@@ -94,8 +160,9 @@ def analyze(root: Path, run_ref: str, model: str = "", force: bool = False) -> i
     prompt_path.write_text(bundle)
     ui.ok(f"analysis bundle {ui.muted(ui.home_path(prompt_path))} ({len(bundle) // 1000}K chars)")
     if not model:
-        ui.hint("paste it into any capable model, or let Kilo run it:")
-        ui.hint(f"bonsai eval analyze {rdir.name} --model <provider/model>   (e.g. a cloud model you use in Kilo)")
+        if hint:
+            ui.hint("paste it into any capable model, or let Kilo run it:")
+            ui.hint(f"bonsai eval analyze {rdir.name} --model <provider/model>   (e.g. a cloud model you use in Kilo)")
         return 0
     k = kilo.require_kilo()
     argv = [str(k), "run", "--format", "json", "--agent", "ask", "--model", model, "--dir", str(rdir),

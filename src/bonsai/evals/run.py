@@ -25,6 +25,9 @@ from .collection import BUILD_NOISE, EvalError, _write_info, git, load_problem
 from .report import finalize
 
 
+MODEL_SLUG_MAX = 28   # run ids stay readable: <date>-<time>-<machine>-<problem>-<mode>-<model>
+
+
 def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profile_name: str = "",
         variant: str = "high", dry_run: bool = False, model: str = "", max_minutes: float = 0,
         suite: str = "", suite_entry: str = "", unsafe: bool = False) -> int:
@@ -37,6 +40,9 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
                             default_profile=spec.get("profile") or settings.task_profile)
     prompt = (pdir / spec.get("prompt", "PROMPT.md")).read_text()
     slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower()).strip("-")
+    if len(slug) > MODEL_SLUG_MAX:     # e.g. openrouter/vendor/model-…: the model's own name is enough
+        slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower().rsplit("/", 1)[-1]).strip("-")
+        slug = slug[:MODEL_SLUG_MAX].rstrip("-.")
     tag = cfg.machine_tag()
     run_id = f"{datetime.now():%Y-%m-%d-%H%M}-{tag}-{problem}-{mode}-{slug}"
     rdir = root / "runs" / run_id
@@ -102,7 +108,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             if rc == 2 and time.monotonic() - start >= limit * 60:
                 status = "timeout"
         else:
-            if not require_sandbox(k, repo, unsafe):
+            if not require_sandbox(k, repo, unsafe, quiet=True):   # the clone's own kilo.json too
                 raise EvalError("Kilo's sandbox is required for auto-approved runs")
             runners.register(repo, local=target.profile is not None,
                              profile=target.profile.name if target.profile else "", kind="single")

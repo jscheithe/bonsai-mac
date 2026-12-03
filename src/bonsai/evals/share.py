@@ -277,7 +277,8 @@ def share(root: Path, refs: list[str], dry_run: bool = False, assume_yes: bool =
     if refs:
         paths = _resolve(root, refs)
     else:
-        paths = sorted(p for p in _unshared(root, top) if _info(p).get("status") in DONE)
+        paths = sorted((p for p in _unshared(root, top) if _info(p).get("status") in DONE),
+                       key=lambda p: p.name, reverse=True)      # newest first, like every list of runs
     if not paths:
         ui.ok("nothing to share: every finished run and benchmark is in git already")
         ui.hint("name runs to share them anyway: bonsai eval share <run> …")

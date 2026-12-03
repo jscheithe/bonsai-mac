@@ -178,14 +178,35 @@ def kv(rows: Sequence[tuple[str, str]], indent: int = 4) -> None:
         _emit(" " * indent + muted(k.ljust(pad)) + "  " + v)
 
 
-def table(headers: Sequence[str], rows: Iterable[Sequence[str]], align: str = "", indent: int = 2) -> None:
-    """Simple table; `align` holds one of l/r per column (default left)."""
+def table(headers: Sequence[str], rows: Iterable[Sequence[str]], align: str = "", indent: int = 2,
+          shrink: Sequence[int] = (), keep_start: int = 0) -> None:
+    """Simple table; `align` holds one of l/r per column (default left).
+
+    If it is wider than the terminal, the columns in `shrink` (in that order) give up width:
+    their cells lose their middle, keeping at least `keep_start` characters at the start
+    (e.g. a run name's date and time). Whatever still doesn't fit is cut at the end."""
     rows = [list(map(str, r)) for r in rows]
     cols = len(headers)
+    rows = [r + [""] * (cols - len(r)) for r in rows]
     widths = [visible_len(h) for h in headers]
     for r in rows:
         for i, cell in enumerate(r):
             widths[i] = max(widths[i], visible_len(cell))
+    total = indent + sum(widths) + 2 * (cols - 1)
+    for col in shrink:
+        over = total - width()
+        if over <= 0:
+            break
+        floor = max(visible_len(headers[col]), min(widths[col], max(keep_start + 4, 12)))
+        new = max(floor, widths[col] - over)
+        if new < widths[col]:
+            for r in rows:
+                if visible_len(r[col]) > new:
+                    plain = strip_ansi(r[col])
+                    cut = middle(plain, new, keep_start)
+                    r[col] = r[col].replace(plain, cut) if plain in r[col] else cut
+            total -= widths[col] - new
+            widths[col] = new
 
     def fmt(cells, head=False):
         out = []
@@ -195,11 +216,11 @@ def table(headers: Sequence[str], rows: Iterable[Sequence[str]], align: str = ""
             cell = (" " * gap + cell) if a == "r" else (cell + " " * gap)
             out.append(cell)
         line = "  ".join(out).rstrip()
-        return " " * indent + (muted(line) if head else line)
+        return clip(" " * indent + (muted(line) if head else line))
 
     _emit(fmt(headers, head=True))
     for r in rows:
-        _emit(fmt(r + [""] * (cols - len(r))))
+        _emit(fmt(r))
 
 
 def confirm(question: str, default: bool = False, assume_yes: bool = False) -> bool:
@@ -308,6 +329,72 @@ def size(n_bytes: float) -> str:
 def shorten(text: str, limit: int) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= limit else text[: max(1, limit - 1)] + "…"
+
+
+def middle(text: str, limit: int, keep_start: int = 0) -> str:
+    """Shorten by cutting out the middle: '2026-12-03-1014-pars…single-max'. The start (at
+    least `keep_start` characters, e.g. a run's date and time) and the end stay readable."""
+    text = str(text)
+    if len(text) <= limit:
+        return text
+    if limit <= 1:
+        return "…"[:limit]
+    head = max(min(keep_start, limit - 1), limit // 2)
+    tail = max(0, limit - 1 - head)
+    return text[:head] + "…" + (text[-tail:] if tail else "")
+
+
+def short_path(path, limit: int) -> str:
+    """A path shown under $HOME as ~/…, with its middle cut out if it is longer than `limit`."""
+    p = home_path(path)
+    if len(p) <= limit:
+        return p
+    # keep the last folder whole if possible, and as much of the start as fits
+    tail = p[p.rstrip("/").rfind("/", 0, len(p) - 1):] if "/" in p else ""
+    if tail and len(tail) < limit - 4:
+        return p[: limit - len(tail) - 1] + "…" + tail
+    return middle(p, limit)
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def clip(text: str, limit: int | None = None) -> str:
+    """Cut a (possibly coloured) line to `limit` visible characters (default: the terminal
+    width), ending in '…'. Escape codes are never cut in half."""
+    limit = width() if limit is None else limit
+    if visible_len(text) <= limit:
+        return text
+    out, seen, pos, coloured = [], 0, 0, False
+    for m in itertools.chain(_ANSI.finditer(text), [None]):
+        end = m.start() if m else len(text)
+        chunk = text[pos:end]
+        if seen + len(chunk) >= limit:
+            out.append(chunk[: max(0, limit - 1 - seen)])
+            seen = limit
+            break
+        out.append(chunk)
+        seen += len(chunk)
+        if m:
+            out.append(m.group(0))
+            coloured = True
+            pos = m.end()
+    return "".join(out) + "…" + ("\033[0m" if coloured and COLOR else "")
+
+
+def fit_list(items: Sequence[str], limit: int, sep: str = ", ") -> str:
+    """Join items while they fit in `limit` visible characters; the rest become '+N more'."""
+    items = list(items)
+    out = ""
+    for i, item in enumerate(items):
+        candidate = out + (sep if out else "") + item
+        rest = len(items) - i - 1
+        more = f"{sep}+{rest} more" if rest else ""
+        if visible_len(candidate) + len(strip_ansi(more)) > limit:
+            left = len(items) - i
+            return (out + sep if out else "") + muted(f"+{left} more")
+        out = candidate
+    return out
 
 
 def home_path(path) -> str:

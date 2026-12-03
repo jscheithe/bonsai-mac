@@ -605,7 +605,7 @@ class TaskLoopTests(IsolatedTest):
             rc, out = self.run_task("Build it")
         self.assertEqual(rc, 0, out)
         self.assertIn("⏱", out)                                       # periodic line, also without a TTY
-        self.assertIn("12.6 GB wired, 0.8 GB available", out)
+        self.assertIn("wired 12.6 GB, 0.8 GB free", out)                # the short form fits 120 columns
         self.assertIn("pressure warn", out)
         self.assertIn("6.5 t/s average", out)                          # after the session
         self.assertIn("wired peak 12.6 GB", out)
@@ -954,3 +954,82 @@ class ServeNewProfileTests(IsolatedTest):
             rc, _, restarted = self.run_ensure(["bonsai-long"], mode, other)
             self.assertEqual(rc, 1, (mode, other))
             self.assertFalse(restarted)
+
+
+class WatchTests(IsolatedTest):
+    def _log(self, logs: Path, n: int = 1, session: str = "ses_abc"):
+        logs.mkdir(parents=True, exist_ok=True)
+        lines = [{"type": "step_start", "sessionID": session, "part": {}},
+                 {"type": "text", "sessionID": session, "part": {"type": "text", "text": "Reading parson.c"}},
+                 {"type": "step_finish", "sessionID": session, "part": {"tokens": {"total": 10}}}]
+        path = logs / f"iter-{n:02d}.jsonl"
+        path.write_text("".join(json.dumps(l) + "\n" for l in lines))
+        return path
+
+    def test_nothing_running_shows_where_the_last_session_stopped(self):
+        from bonsai import watch
+        project = self.tmp / "proj"
+        Plan(project).create("g")
+        self._log(project / ".bonsai" / "logs")
+        (project / ".bonsai" / "logs" / "iterations.jsonl").write_text(
+            json.dumps({"n": 1, "task": "T0", "title": "Plan the work"}) + "\n")
+        rc, out = self.capture(watch.watch, project, Settings.load())
+        self.assertEqual(rc, 0, out)
+        self.assertIn("no bonsai task is running", out)
+        self.assertIn("session 1 · T0 Plan the work", out)
+        self.assertIn("Reading parson.c", out)
+        self.assertIn("ended", out)
+        self.assertIn("bonsai task", out)
+
+    def test_finds_a_single_session_eval_run(self):
+        from bonsai import watch
+        rdir = self.tmp / "evals" / "runs" / "2026-01-02-0304-demo-single-long"
+        (rdir / "repo").mkdir(parents=True)
+        (rdir / "run.json").write_text("{}")
+        log = self._log(rdir / "logs")
+        self.assertEqual(watch.newest_log(rdir / "repo"), log)      # the log is next to repo/
+        self.assertEqual(watch.newest_log(rdir), log)               # or the run folder itself
+        live = [{"project": str(rdir / "repo"), "pid": 1, "kind": "single", "started": "2026-01-02T03:04:00"}]
+        old = os.getcwd()
+        os.chdir(self.tmp)
+        try:
+            with mock.patch.object(runners, "running_tasks", return_value=live):
+                self.assertEqual(watch.watch_target(None), rdir / "repo")
+                self.assertIsNotNone(watch.runner_of(rdir))
+            self.assertEqual(watch.watch_target(str(rdir)), rdir.resolve())          # --dir wins
+        finally:
+            os.chdir(old)
+        self.assertEqual(watch.session_label(log, rdir / "repo", True), "single session")
+
+    def test_tui_opens_the_session_and_hides_kilos_abort_error(self):
+        from bonsai import watch
+        project = self.tmp / "proj"
+        Plan(project).create("g")
+        self._log(project / ".bonsai" / "logs", session="ses_live")
+        daemon = kilo.Daemon("http://127.0.0.1:4097", "kilo", "pw")
+
+        def fake_call(argv, env=None, stderr=None):
+            stderr.write("AbortError: The operation was aborted.\nDOMException {\n")
+            return 1
+
+        with mock.patch.object(preflight, "require_kilo_setup", return_value=Path("/bin/kilo")), \
+                mock.patch.object(kilo, "ensure_daemon", return_value=daemon), \
+                mock.patch.object(kilo, "list_sessions", return_value=[kilo.Session("ses_live", "t", "busy")]), \
+                mock.patch.object(watch, "_attach_has_session", return_value=True), \
+                mock.patch.object(watch.subprocess, "call", side_effect=fake_call) as call:
+            rc, out = self.capture(watch.watch_tui, project, Settings.load())
+        self.assertEqual(rc, 0, out)
+        argv = call.call_args.args[0]
+        self.assertEqual(argv[argv.index("--session") + 1], "ses_live")
+        self.assertIn("opening the last session 1", out)
+        self.assertNotIn("AbortError", out)
+        # a session Kilo doesn't have: the list, with a reason
+        with mock.patch.object(preflight, "require_kilo_setup", return_value=Path("/bin/kilo")), \
+                mock.patch.object(kilo, "ensure_daemon", return_value=daemon), \
+                mock.patch.object(kilo, "list_sessions", return_value=[kilo.Session("ses_other", "t", "idle")]), \
+                mock.patch.object(watch, "_attach_has_session", return_value=True), \
+                mock.patch.object(watch.subprocess, "call", return_value=0) as call:
+            rc, out = self.capture(watch.watch_tui, project, Settings.load())
+        self.assertNotIn("--session", call.call_args.args[0])
+        self.assertIn("ctrl+x l", out)
+        self.assertIn("Kilo doesn't have it", out)

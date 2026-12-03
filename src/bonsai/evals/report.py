@@ -11,7 +11,7 @@ from ..plan import Plan
 from ..secretscan import scan_tree
 from ..summary import session_table
 from .checks import hidden_access, run_checks
-from .collection import (NOISE_PATHSPEC, EvalError, NoSandbox, _write_info, git, load_problem, read_info,
+from .collection import (NOISE_PATHSPEC, EvalError, NoSandbox, _write_info, git, load_problem, read_info, run_dirs,
                          require_clean_git, resolve_run, scrub)
 
 
@@ -257,8 +257,7 @@ def report_all(root: Path, force: bool = False, unsafe: bool = False) -> int:
     or with `force` for every finished run. Runs still marked running are left alone.
 
     Returns 1 if a run could not be reported; failing checks are results, not errors."""
-    runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) \
-        if (root / "runs").is_dir() else []
+    runs = run_dirs(root)
     todo, have, running, broken = [], [], [], []
     for rdir in runs:
         try:

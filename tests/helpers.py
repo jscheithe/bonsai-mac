@@ -11,6 +11,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 os.environ["NO_COLOR"] = "1"
+os.environ["COLUMNS"] = "120"     # tables and lines fit the terminal; tests use the widest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from bonsai import ui  # noqa: E402

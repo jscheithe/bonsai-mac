@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import re
 import shlex
 import sys
 import time
@@ -39,7 +40,7 @@ from ..config import Settings
 from ..preflight import require_kilo_setup, require_sandbox
 from ..proc import keep_awake
 from . import run as eval_run
-from .collection import EvalError, load_problem, read_info
+from .collection import EvalError, load_problem, read_info, short_ref
 from .report import token_volume
 
 DONE = ("complete", "timeout", "stopped")
@@ -137,6 +138,7 @@ class Suite:
     profiles: dict = field(default_factory=dict)   # defined in the suite file
     errors: list = field(default_factory=list)     # bad `profile` and `price` lines
     prices: dict = field(default_factory=dict)     # model -> Price, from `price` lines
+    root: Path | None = None                         # the eval collection it belongs to
 
     @property
     def todo(self) -> list:
@@ -175,13 +177,20 @@ class Price:
 _KILO_MODELS: set | None = None
 
 
-def _kilo_models() -> set | None:
-    """Models Kilo knows (read once per process); None if Kilo can't be asked."""
+def _kilo_models(missing: str = "") -> set | None:
+    """Models Kilo knows (Kilo keeps the list for an hour; asked again once if `missing` isn't
+    in it); None if Kilo can't be asked."""
     global _KILO_MODELS
+    k = cfg.find_kilo()
     if _KILO_MODELS is None:
-        k = cfg.find_kilo()
         _KILO_MODELS = kilo.list_models(k) if k else set()
+    if k and missing and _KILO_MODELS and missing not in _KILO_MODELS and not _FRESH:
+        _FRESH.append(True)
+        _KILO_MODELS = kilo.list_models(k, fresh=True)
     return _KILO_MODELS or None
+
+
+_FRESH: list = []
 
 
 def parse(root: Path, name: str, settings: Settings, check_models: bool = True) -> Suite:
@@ -190,7 +199,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
         have = ", ".join(names(root)) or "none"
         raise EvalError(f"no suite `{name}` in {ui.home_path(suites_dir(root))} (have: {have})")
     lines = path.read_text().splitlines()
-    suite = Suite(name, [], copy.copy(settings), _about(lines))
+    suite = Suite(name, [], copy.copy(settings), _about(lines), root=root)
     suite.settings.profiles = dict(settings.profiles)
     parser, bench_parser = _parser(), _bench_parser()
     # Profiles and prices first, so a line may use one defined further down.
@@ -237,7 +246,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
                              f"`profile {e.profile} {{...}}`, or under \"profiles\" in "
                              f"{ui.home_path(Settings.path())}")
             elif e.model and check_models and not settings.profile_for_model(e.model):
-                known = _kilo_models()
+                known = _kilo_models(e.model)
                 if known is None:
                     e.error = "needs Kilo's model list (is Kilo installed? `bonsai setup`)"
                 elif e.model not in known:
@@ -325,24 +334,44 @@ def _checks(info: dict) -> str:
     return ui.leaf(text) if passed == len(checks) else ui.error_text(text)
 
 
+def _k(n: int) -> str:
+    """Prompt sizes as people say them: 4000 → 4K, 46000 → 46K, 1500 → 1.5K."""
+    return f"{n / 1000:g}K" if n >= 1000 else str(n)
+
+
 def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
     entries = suite.entries
     done = sum(1 for e in entries if e.runs)
     ui.title(f"suite {suite.name}  {ui.muted(f'{done}/{len(entries)} done')}")
     if about and suite.about:
-        for line in suite.about:
-            ui.say("    " + ui.muted(line))
+        # The suite file's own "Start or continue: bonsai eval suite …" lines: bonsai shows
+        # the command at the end, so they would only repeat it.
+        text = [l for l in suite.about if not re.match(r"(Start or continue|Progress):\s+bonsai eval suite\b", l)]
+        text = [l for i, l in enumerate(text) if l.strip() or (i and text[i - 1].strip())]
+        while text and not text[-1].strip():
+            text.pop()
+        for line in text:
+            ui.say(ui.clip("    " + ui.muted(line)))
         ui.say("")
+    # A finished entry's run, by the shortest unique part of its id: the columns already show
+    # its problem, mode and model.
+    names = {rid for e in entries for rid, _ in e.runs + e.attempts}
+    if suite.root is not None:
+        from .collection import run_dirs
+        names |= {r.name for r in run_dirs(suite.root)}
     rows = []
     for i, e in enumerate(entries, 1):
+        took = ""
         if e.error:
-            state, detail = ui.error_text("invalid"), e.error
+            state, detail = ui.error_text("invalid"), ui.muted("see below")
         elif e.runs:
             rid, info = e.runs[0]
             secs = (info.get("metrics") or {}).get("seconds") or info.get("seconds")
             state = ui.leaf(info.get("status", "done"))
-            what = _bench_detail(info) if e.kind == "bench" else _checks(info)
-            detail = f"{what}  {ui.duration(secs) if secs else ''}  {ui.muted(rid)}"
+            # a run's id after its checks (benchmarks are not runs: their results are the point)
+            detail = (_bench_detail(info, sizes=False) if e.kind == "bench"
+                      else f"{_checks(info)}  {ui.muted(short_ref(rid, sorted(names)))}")
+            took = ui.duration(secs) if secs else ""
         else:
             tried = len(e.attempts)
             state = ui.muted("pending")
@@ -352,31 +381,38 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
             if est and est.get(e.line):
                 detail = (detail + "  " if detail else "") + ui.warn_text("≈ " + money(est[e.line]))
         if e.error and not e.problem:
-            rows.append([str(i), e.text, "", "", state, detail])
+            rows.append([str(i), e.text, "", "", state, took, detail])
         elif e.kind == "bench":
             sz = e.size_list
-            sizes = (f"{ui.tokens(sz[0])}–{ui.tokens(sz[-1])}, {len(sz)} sizes" if len(sz) > 1
-                     else ui.tokens(sz[0]) if sz else "")
-            rows.append([str(i), ui.accent("bench"), sizes, e.who, state, detail])
+            sizes = (f"{_k(sz[0])}–{_k(sz[-1])}, {len(sz)} sizes" if len(sz) > 1 else _k(sz[0]) if sz else "")
+            rows.append([str(i), ui.accent("bench"), sizes, e.who, state, took, detail])
         else:
-            rows.append([str(i), ui.accent(e.problem), e.mode, e.who, state, detail])
-    ui.table(["#", "problem", "mode", "model", "state", ""], rows, align="rlllll", indent=4)
+            rows.append([str(i), ui.accent(e.problem), e.mode, e.who, state, took, detail])
+    headers = ["#", "problem", "mode", "model", "state", "time", "result"]
+    if not any(r[5] for r in rows):
+        del headers[5]
+        rows = [r[:5] + r[6:] for r in rows]
+    ui.table(headers, rows, align="rllllll", indent=4, shrink=[1])
+    for i, e in enumerate(entries, 1):
+        if e.error:
+            ui.warn(f"#{i}: {e.error}")
     for error in suite.errors:
         ui.warn(error)
     ui.say("")
 
 
-def _bench_detail(info: dict) -> str:
-    """'3 sizes · decode 6.5–4.0 tok/s · wired ≤ 12.4 GB' for a finished bench line."""
+def _bench_detail(info: dict, sizes: bool = True) -> str:
+    """'3 sizes · decode 6.5–4.0 tok/s · wired ≤ 12.4 GB' for a finished bench line (without
+    the sizes where they are shown next to it)."""
     res = [r for r in info.get("results") or [] if not r.get("error")]
     failed = len(info.get("results") or []) - len(res)
     if not res:
         return ui.error_text("failed")
     decode = [r["decode_tps"] for r in res if r.get("decode_tps")]
     wired = max((r.get("peak_wired_gb") or 0 for r in res), default=0)
-    bits = [f"{len(res)} size" + ("s" if len(res) != 1 else "")]
+    bits = [f"{len(res)} size" + ("s" if len(res) != 1 else "")] if sizes else []
     if decode:
-        bits.append(f"decode {decode[0]:.1f}" + (f"–{decode[-1]:.1f}" if len(decode) > 1 else "") + " tok/s")
+        bits.append(f"{decode[0]:.1f}" + (f"–{decode[-1]:.1f}" if len(decode) > 1 else "") + " t/s")
     if wired:
         bits.append(f"wired ≤ {wired:.1f} GB")
     text = f" {ui.DOT} ".join(bits)
@@ -446,6 +482,8 @@ def estimates(root: Path, suite: Suite) -> dict:
     """
     refs = []
     runs_dir = root / "runs"
+    if not any(is_cloud(suite, e) for e in suite.todo):
+        return {}
     if runs_dir.is_dir():
         for r in sorted(runs_dir.iterdir()):
             try:

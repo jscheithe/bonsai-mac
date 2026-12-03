@@ -294,7 +294,7 @@ class EvalTests(_EvalBase):
         preflight.ensure_server.assert_not_called()
         self.assertIn("model `cloud/big-model` (variant high)", (rdir / "report.md").read_text())
         rc, out = self.capture(evals.collection.list_runs, self.root)
-        self.assertIn("cloud/big-model", out)
+        self.assertIn("-single-cloud-big-model", out)     # the run id names the model
 
     def test_peeking_at_hidden_checks_is_flagged(self):
         check_file = self.root / "problems/hello/check/secret_test.c"
@@ -360,6 +360,65 @@ class EvalTests(_EvalBase):
         repo = self.tmp / "r"
         text = f"{repo}/a.c and {self.home}/x"
         self.assertEqual(evals.collection.scrub(text, repo), "<repo>/a.c and ~/x")
+
+
+class AnalyzeManyTests(_EvalBase):
+    def _run(self, name, status="complete"):
+        rdir = self.root / "runs" / name
+        (rdir / "logs").mkdir(parents=True)
+        (rdir / "run.json").write_text(json.dumps({"id": name, "problem": "hello", "status": status}))
+        (rdir / "prompt.md").write_text("Write hello.txt")
+        return rdir
+
+    def test_several_runs_newest_first(self):
+        old = self._run("2026-01-01-0900-hello-single-long")
+        new = self._run("2026-01-02-0900-hello-multi-long")
+        live = self._run("2026-01-03-0900-hello-multi-fast", status="running")
+        self.assertEqual([r.name for r in evals.collection.run_dirs(self.root)], [live.name, new.name, old.name])
+        # one part that matches several runs: all of them, newest first; a running one is skipped
+        rc, out = self.capture(evals.analyze.analyze_many, self.root, ["hello"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("analyze 2 of 3 runs", out)
+        self.assertIn("still running", out)
+        self.assertLess(out.index(new.name), out.index(old.name))
+        self.assertTrue((old / "analysis-prompt.md").exists() and (new / "analysis-prompt.md").exists())
+        self.assertFalse((live / "analysis-prompt.md").exists())
+        self.assertIn("bundles for 2 of 2 runs", out)
+        # several names, each once
+        (old / "analysis-prompt.md").unlink()
+        rc, out = self.capture(evals.analyze.analyze_many, self.root, ["0900-hello-single", old.name])
+        self.assertEqual(rc, 0, out)
+        self.assertTrue((old / "analysis-prompt.md").exists())
+        # --all
+        rc, out = self.capture(evals.analyze.analyze_many, self.root, [], every=True)
+        self.assertIn("analyze 2 of 3 runs", out)
+        with self.assertRaises(evals.collection.EvalError):
+            evals.analyze.analyze_many(self.root, ["no-such-run"])
+        with self.assertRaises(evals.collection.EvalError):
+            evals.analyze.analyze_many(self.root, ["hello"], every=True)
+        # one running run named on its own is still analyzed, as before
+        rc, out = self.capture(evals.analyze.analyze_many, self.root, ["0900-hello-multi-fast"])
+        self.assertTrue((live / "analysis-prompt.md").exists())
+
+    def test_with_a_model_skips_runs_already_analyzed(self):
+        a = self._run("2026-01-01-0900-hello-single-long")
+        b = self._run("2026-01-02-0900-hello-single-long")
+        (b / "analysis.md").write_text("done")
+        with mock.patch.object(evals.analyze, "analyze", return_value=0) as one:
+            rc, out = self.capture(evals.analyze.analyze_many, self.root, ["hello"], model="cloud/model",
+                                   assume_yes=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([c.args[1] for c in one.call_args_list], [a])
+        self.assertIn("has analysis.md", out)
+        with mock.patch.object(evals.analyze, "analyze", return_value=0) as one:
+            self.capture(evals.analyze.analyze_many, self.root, ["hello"], model="cloud/model", redo=True,
+                         assume_yes=True)
+        self.assertEqual(one.call_count, 2)
+
+    def test_short_ref(self):
+        names = ["2026-01-02-0900-a-single-long", "2026-01-02-0900-a-multi-long", "2026-01-03-1000-a-multi-long"]
+        self.assertEqual(evals.collection.short_ref(names[2], names), "2026-01-03-1000")
+        self.assertEqual(evals.collection.short_ref(names[0], names), names[0])     # shares its minute
 
 
 class AuthoringTests(_EvalBase):
@@ -685,7 +744,8 @@ class SuiteTests(_EvalBase):
         self.assertEqual(len(suite.entries[0].runs), 1)
         self.assertNotIn(suite.entries[0], suite.todo)
         rc, out = self.capture(self.suites.show, suite)
-        self.assertIn("2 sizes · decode 5.6–2.8 tok/s · wired ≤ 12.1 GB", out)
+        self.assertIn("4K–32K, 2 sizes", out)
+        self.assertIn("5.6–2.8 t/s · wired ≤ 12.1 GB", out)
 
     def test_server_log_of_a_run(self):
         log = self.tmp / "server.log"

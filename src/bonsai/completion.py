@@ -157,8 +157,7 @@ def _problems(words):
 def _runs(words):
     from .evals import collection
     root = _evals_root(words)
-    runs = sorted((p for p in (root / "runs").iterdir() if (p / "run.json").exists()), reverse=True) \
-        if root and (root / "runs").is_dir() else []
+    runs = collection.run_dirs(root) if root else []
     out = []
     for r in runs:
         try:

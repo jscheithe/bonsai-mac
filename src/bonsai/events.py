@@ -12,6 +12,7 @@ import os
 from dataclasses import dataclass, field
 
 from . import ui
+from .config import REASONING_BUDGET_MESSAGE
 
 COMPACTION_TEXT = "Continue if you have next steps"
 
@@ -223,7 +224,7 @@ def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
                 tail = [ui.safe(l) for l in str(state.get("output") or meta.get("output") or "").splitlines()
                         if ui.safe(l).strip()]
                 if tail:
-                    suffix += ui.muted(f"  {ui.shorten(tail[-1], 60)}")
+                    suffix += ui.muted(f"  {ui.shorten(tail[-1], 40)}")
     elif tool in ("edit", "write", "multiedit", "patch", "apply_patch"):
         detail = _rel(str(inp.get("filePath") or inp.get("path") or part.get("state", {}).get("title", "")), root)
     elif tool == "todowrite":
@@ -247,9 +248,15 @@ def head_tail(lines: list[str], head: int = 2, tail: int = 2) -> tuple[list[str]
     return lines[:head], len(lines) - head - tail, lines[-tail:]
 
 
+BUDGET_NOTE = "(reasoning budget reached: told to answer now)"
+
+
 def _block(text, bar: str, color, verbose: bool) -> list[str]:
     """Assistant text or thinking: first and last two lines, the middle elided."""
-    lines = [ui.safe(l).strip() for l in str(text or "").splitlines()]
+    text = str(text or "")
+    if REASONING_BUDGET_MESSAGE in text:     # llama.cpp appends it mid-sentence: its own line
+        text = text.replace(REASONING_BUDGET_MESSAGE, "\n" + BUDGET_NOTE + "\n")
+    lines = [ui.safe(l).strip() for l in text.splitlines()]
     lines = [l for l in lines if l]
     if not lines:
         return []
@@ -272,10 +279,16 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
         detail, suffix = tool_summary(part, root)
         icon = ICONS.get(tool, "•")
         name = {"todowrite": "todo", "multiedit": "edit", "apply_patch": "patch"}.get(tool, tool)
-        line = f"{pad}{ui.accent(icon)} {ui.muted(name.ljust(5))} {detail}"
-        if suffix:
-            line += f"  {suffix}"
-        return [line]
+        head = f"{pad}{ui.accent(icon)} {ui.muted(name.ljust(5))} "
+        tail = f"  {suffix}" if suffix else ""
+        room = ui.width() - ui.visible_len(head) - ui.visible_len(tail)
+        if ui.visible_len(detail) > room and tail and ui.visible_len(detail) > 24:
+            # a long command and its exit status: the command gives way first
+            if "\x1b" in detail:
+                detail = ui.clip(detail, max(24, room))
+            else:
+                detail = ui.shorten(detail, max(24, room))
+        return [ui.clip(head + detail + tail)]
     if kind == "text":
         if is_compaction(ev):
             return [f"{pad}{ui.warn_text('⟳')} {ui.warn_text('context compacted')} "

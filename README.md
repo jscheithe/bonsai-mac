@@ -69,10 +69,16 @@ checkpoint. Each session shows the model's thinking (`âˆ´`), its tool calls (`â”
 and a summary: how long it took and when, tool calls, peak context, speed and
 what comes next. At the end, a table lists every session with its start time.
 
+<img src="docs/images/task-end.svg" alt="The end of a bonsai task run: a table of its sessions, trends per session, and the plan-complete summary" width="820">
+
+<sub>An illustrative run: the numbers resemble overnight runs of the
+parson-json-pointer eval, and every line is bonsai's own output.</sub>
+
 - **Stop and resume** with Ctrl-C and `bonsai task`. Every project keeps its own
   plan; only one task should use the model at a time (bonsai asks first).
-- **Follow it** from any terminal with `bonsai watch` (`--tui` for Kilo's view),
-  or `bonsai status`.
+- **Follow it** from any terminal with `bonsai watch` (`--tui` opens the running
+  session in Kilo's view), or `bonsai status`. It finds the running task or eval
+  run from any folder and moves on to the next run of an eval suite.
 - **Limits.** A call runs for at most 12 hours (`--max-minutes`); the run stops
   when the plan is done or blocked, after repeated failures or no progress, and
   the last lines say why. The Mac stays awake, but closing the lid still sleeps it.

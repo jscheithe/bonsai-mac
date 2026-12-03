@@ -168,6 +168,20 @@ def running_models(settings: Settings) -> list[dict]:
         return []
 
 
+def error_detail(body: str) -> str:
+    """The message in an error response: llama-swap and llama-server wrap it in JSON, e.g.
+    {"src": "llama-swap", "error": {"message": "…", "type": "server_error", …}}."""
+    try:
+        data = json.loads(body)
+        err = data.get("error") if isinstance(data, dict) else None
+        msg = err.get("message") if isinstance(err, dict) else err if isinstance(err, str) else None
+        if msg:
+            return " ".join(str(msg).split())[:200]
+    except ValueError:
+        pass
+    return " ".join(body.split())[:200]
+
+
 def load_model(settings: Settings, model_id: str, timeout: float = 600) -> float:
     """Send a 1-token request so llama-swap loads `model_id`. Returns seconds taken."""
     start = time.monotonic()
@@ -175,8 +189,8 @@ def load_model(settings: Settings, model_id: str, timeout: float = 600) -> float
         call(settings, "/v1/chat/completions", {"model": model_id, "max_tokens": 1,
                                                "messages": [{"role": "user", "content": "ping"}]}, timeout=timeout)
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", "replace")[:300]
-        raise ServerError(f"loading {model_id} failed (HTTP {exc.code}): {detail.strip()}") from None
+        detail = error_detail(exc.read().decode("utf-8", "replace"))
+        raise ServerError(f"loading {model_id} failed (HTTP {exc.code}): {detail}") from None
     except (OSError, urllib.error.URLError) as exc:
         raise ServerError(f"loading {model_id} failed: {exc}") from None
     return time.monotonic() - start

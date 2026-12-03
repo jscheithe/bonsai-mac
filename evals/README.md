@@ -124,9 +124,16 @@ send prompts, code and command output to that provider.
 bonsai eval report <run>          # rerun the checks, rewrite report.md (--all: every run without one)
 bonsai eval analyze <run>         # write analysis-prompt.md, to paste into any model
 bonsai eval analyze <run> --model anthropic/claude-sonnet-4-5   # or let a Kilo model write analysis.md
+bonsai eval analyze json-pointer-single 1943   # several: every run whose id contains one of them
+bonsai eval analyze --all -m <provider/model>  # every finished run without analysis.md (--force: all)
 ```
 
-`<run>` can be any unique part of the run id. The analysis bundle holds the
+`<run>` can be any unique part of the run id. For `report` that part must name
+one run; for `analyze` it names every run that contains it, newest first. Run
+ids are `<date>-<time>-<machine>-<problem>-<mode>-<model>`, so the date and time alone
+usually name a run (`bonsai eval list` and `bonsai eval suite <name> --list`
+show the shortest one). With `--model` and several runs, bonsai asks once
+before sending them (`-y` skips that) and sends each run on its own. The analysis bundle holds the
 prompt, metrics, check output, integrity findings, patch, plan, journal and a
 condensed transcript, and asks for scores, a requirement-by-requirement review,
 a process review and concrete changes to bonsai. If the secret scanner finds

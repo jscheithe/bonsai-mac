@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -197,9 +198,10 @@ def safety_snapshot(kilo: Path, directory: Path) -> dict | None:
     return {"sandbox": sb if isinstance(sb, dict) else {}, "remote_control": bool(data.get("remote_control"))}
 
 
-def remote_enabled(kilo: Path, directory: Path) -> bool:
-    """Kilo's remote mode (session relay to the Kilo app/web) switched on by config or env."""
-    data = resolved_config(kilo, directory) or {}
+def remote_enabled(kilo: Path, directory: Path, data: dict | None = None) -> bool:
+    """Kilo's remote mode (session relay to the Kilo app/web) switched on by config or env.
+    `data`: the resolved config, if it was just read."""
+    data = (data if data is not None else resolved_config(kilo, directory)) or {}
     return bool(data.get("remote_control")) or os.environ.get("KILO_REMOTE") not in (None, "", "0")
 
 
@@ -331,13 +333,42 @@ def abort_session(daemon: Daemon, session_id: str, directory: str) -> bool:
 # --------------------------------------------------------------------------
 # Models and sessions
 
-def list_models(kilo: Path) -> set[str]:
-    """All `provider/model` ids Kilo knows (empty if the list cannot be read)."""
+MODELS_CACHE_SECONDS = 3600
+
+
+def _models_cache() -> Path:
+    return cfg.state_dir() / "kilo-models.json"
+
+
+def list_models(kilo: Path, fresh: bool = False) -> set[str]:
+    """All `provider/model` ids Kilo knows (empty if the list cannot be read).
+
+    `kilo models` takes seconds (it starts Kilo and may refresh the provider catalogue), so
+    the list is kept for an hour, and read again sooner when Kilo or its config changes."""
+    try:
+        key = [str(kilo), kilo.stat().st_mtime, config_mtime()]
+    except OSError:
+        key = None
+    cache = _models_cache()
+    if key and not fresh:
+        try:
+            data = json.loads(cache.read_text())
+            if data.get("key") == key and time.time() - float(data.get("time", 0)) < MODELS_CACHE_SECONDS:
+                return set(data["models"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
     try:
         out = subprocess.run([str(kilo), "models"], capture_output=True, text=True, timeout=60).stdout
     except (OSError, subprocess.SubprocessError):
         return set()
-    return {line.strip() for line in out.splitlines() if re.fullmatch(r"[\w.@-]+/\S+", line.strip())}
+    models = {line.strip() for line in out.splitlines() if re.fullmatch(r"[\w.@-]+/\S+", line.strip())}
+    if key and models:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps({"key": key, "time": time.time(), "models": sorted(models)}))
+        except OSError:
+            pass
+    return models
 
 
 RUNNING_STATUSES = {"busy", "running", "retry", "working", "streaming", "generating"}

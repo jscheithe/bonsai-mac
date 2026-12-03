@@ -6,10 +6,10 @@
     tools/termshot.py OUT.svg --animate --type "bonsai profiles" -- bonsai profiles
 
 --animate types the command (if --type is given), then shows the output line by
-line, holds, and loops. GitHub plays these SVG animations in a README.
+line, holds the finished picture (--hold, 12 s: time to read it), and loops. GitHub plays these SVG animations in a README.
 
-Block characters (▀ ▄ █) are drawn as rectangles so the bonsai logo tiles
-without gaps whatever the viewer's font.
+Block characters (▀ ▄ █, and ▁ … ▇ in sparklines) are drawn as rectangles, so the
+bonsai logo tiles without gaps and trends look the same whatever the viewer's font.
 """
 from __future__ import annotations
 
@@ -29,6 +29,8 @@ PAD = 16
 BAR = 30             # title bar
 BG, FG, BAR_BG = "#1e1f22", "#d4d4d4", "#2b2d31"
 BLOCKS = {"█": (0.0, 1.0), "▀": (0.0, 0.5), "▄": (0.5, 1.0)}
+# Sparklines (▁ … █ in a row): eighths of a cell, with room above and below so rows stay apart
+SPARK = {ch: (0.95 - (i + 1) / 8 * 0.85, 0.95) for i, ch in enumerate("▁▂▃▄▅▆▇█")}
 SGR = re.compile(r"\x1b\[([0-9;]*)m")
 OTHER_ESC = re.compile(r"\x1b\[[0-9;?]*[A-Za-ln-z]|\x1b\][^\x07]*\x07")
 
@@ -89,9 +91,10 @@ def line_svg(runs, y: float) -> tuple[str, int]:
     for text, fg, bold in runs:
         color = fg or FG
         buf, start = [], col
+        spark = any(c in SPARK and c not in BLOCKS for c in text)   # a sparkline, not the logo
         for ch in text:
-            if ch in BLOCKS:
-                top, bottom = BLOCKS[ch]
+            if ch in BLOCKS or (spark and ch in SPARK):
+                top, bottom = SPARK[ch] if spark else BLOCKS[ch]
                 out.append(f'<rect x="{PAD + col * CW:.1f}" y="{y + top * LH:.1f}" width="{CW + 0.6:.1f}" '
                            f'height="{(bottom - top) * LH + 0.6:.1f}" fill="{color}" shape-rendering="crispEdges"/>')
                 buf.append(" ")
@@ -133,8 +136,11 @@ def static_svg(lines: list[str], title: str, cols: int) -> str:
     return frame(w, h, title, "".join(parts))
 
 
+HOLD = 12.0   # seconds the finished picture stays before the loop starts again
+
+
 def animated_svg(lines: list[str], title: str, cols: int, typed: str = "", delay: float = 0.12,
-                 hold: float = 5.0) -> str:
+                 hold: float = HOLD) -> str:
     while lines and not lines[-1].strip():
         lines.pop()
     top = BAR + PAD / 2
@@ -179,6 +185,8 @@ def main(argv=None) -> int:
     ap.add_argument("--animate", action="store_true", help="show the output line by line, in a loop")
     ap.add_argument("--type", default="", help="with --animate: type this command first")
     ap.add_argument("--delay", type=float, default=0.12, help="with --animate: seconds per line (default 0.12)")
+    ap.add_argument("--hold", type=float, default=HOLD,
+                    help=f"with --animate: seconds the finished output stays (default {HOLD:g})")
     argv = list(sys.argv[1:] if argv is None else argv)
     cmd = argv[argv.index("--") + 1:] if "--" in argv else []
     a = ap.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
@@ -193,7 +201,7 @@ def main(argv=None) -> int:
     else:
         ap.error("give '-' (stdin) or a command after --")
     if a.animate:
-        svg = animated_svg(text.splitlines(), title, a.cols, a.type, a.delay)
+        svg = animated_svg(text.splitlines(), title, a.cols, a.type, a.delay, a.hold)
     else:
         svg = static_svg(text.splitlines(), title, a.cols)
     with open(a.out, "w", encoding="utf-8") as fh:

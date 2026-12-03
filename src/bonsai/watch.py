@@ -1,62 +1,134 @@
-"""`bonsai watch`: follow the running task from any terminal, in bonsai's view or Kilo's TUI."""
+"""`bonsai watch`: follow the running task from any terminal, in bonsai's view or Kilo's TUI.
+
+What it follows: a `bonsai task` loop, or a single-session eval run (its log is in the run
+folder, next to repo/). With nothing running, it shows where the last session stopped.
+"""
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
-from . import events, kilo, preflight, ui
+from . import config as cfg
+from . import events, kilo, preflight, runners, ui
 from .config import Settings
-from .plan import Plan
-
-def newest_log(plan: Plan) -> Path | None:
-    logs = sorted(plan.logs.glob("iter-*.jsonl"), key=lambda p: p.stat().st_mtime)
-    return logs[-1] if logs else None
+from .plan import Plan, PlanError
 
 
-def watch(directory: Path, settings: Settings, tui: bool = False, replay: int = 30) -> int:
-    plan = Plan(directory)
+def log_dirs(project: Path) -> list[Path]:
+    """Where a project's session logs can be: its .bonsai/logs, or for an eval run (project =
+    the run's repo/, or the run folder itself) the run folder's logs/."""
+    out = [project / ".bonsai" / "logs"]
+    if (project.parent / "run.json").exists():
+        out.append(project.parent / "logs")
+    if (project / "run.json").exists():
+        out += [project / "repo" / ".bonsai" / "logs", project / "logs"]
+    return out
+
+
+def newest_log(project: Path) -> Path | None:
+    logs = [p for d in log_dirs(project) if d.is_dir() for p in d.glob("iter-*.jsonl")]
+    return max(logs, key=lambda p: p.stat().st_mtime) if logs else None
+
+
+def runner_of(project: Path) -> dict | None:
+    """The live bonsai run working in `project` (a task loop or a single-session eval run)."""
+    want = {project.resolve(), (project / "repo").resolve()}
+    for r in runners.running_tasks():
+        if Path(r["project"]).resolve() in want:
+            return r
+    pid = Plan(project).lock_owner()
+    return {"project": str(project), "pid": pid, "kind": "task"} if pid else None
+
+
+def watch_target(directory: str | None) -> Path:
+    """--dir if given; else this directory if a run is going on here; else the newest run going on
+    anywhere on this Mac (task loops and single-session eval runs); else this directory."""
+    if directory:
+        return Path(directory).expanduser().resolve()
+    here = Path.cwd().resolve()
+    if runner_of(here):
+        return here
+    live = runners.running_tasks()
+    newest = max(live, key=lambda r: str(r.get("started", "")), default=None)
+    return Path(newest["project"]) if newest else here
+
+
+def session_label(path: Path, project: Path, running: bool) -> str:
+    """'session 3 · T2 Parse the pointer' for iter-03.jsonl (or 'single session' in an eval run)."""
+    m = re.search(r"iter-(\d+)", path.stem)
+    n = int(m.group(1)) if m else 0
+    task = title = ""
+    try:
+        for line in (path.parent / "iterations.jsonl").read_text().splitlines():
+            rec = json.loads(line)
+            if rec.get("n") == n:
+                task, title = str(rec.get("task") or ""), str(rec.get("title") or "")
+    except (OSError, ValueError):
+        pass
+    if not task and running:
+        try:
+            nxt = Plan.next_task(Plan(project).load())
+            task, title = (nxt.id, nxt.title) if nxt else ("", "")
+        except PlanError:
+            pass
+    if task == "single" or (not task and path.parent.name == "logs" and path.parent.parent.joinpath("run.json").exists()):
+        return "single session" + (f" {n}" if n > 1 else "")
+    return f"session {n}" + (f" {ui.DOT} {task}" if task else "") + (f" {title}" if title else "")
+
+
+def _header(path: Path, project: Path, running: bool) -> None:
+    label = session_label(path, project, running)
+    ui.say("")
+    ui.say(ui.clip(f"  {ui.style(label, 'trunk')}"))
+
+
+NEXT_RUN_WAIT = 15 * 60    # an eval suite's next run starts after the checks and report of the last
+
+
+def watch(directory: Path, settings: Settings, tui: bool = False, replay: int = 30, follow: bool = False) -> int:
+    """`follow`: when the run ends, wait for the next one (e.g. in an eval suite) and watch that."""
+    project = Path(directory).resolve()
     if tui:
-        return watch_tui(plan, settings)
-    if not plan.logs.exists():
-        ui.fail(f"no task logs in {ui.home_path(plan.dir)}")
-        ui.hint("start a task with: bonsai task \"…\"")
-        return 1
-    current = newest_log(plan)
+        return watch_tui(project, settings)
+    current = newest_log(project)
     if current is None:
-        ui.fail("no iteration logs yet")
+        ui.fail(f"no bonsai sessions in {ui.home_path(project)}")
+        ui.hint("start a task here with: bonsai task \"…\"")
+        ui.hint("or watch another folder: bonsai watch --dir <project>")
         return 1
-    root = str(plan.project)
-    ui.say(ui.rule(ui.style("watching", "leaf", "bold") + " " + ui.muted(ui.home_path(plan.project)),
+    root = str(project if not (project / "run.json").exists() else project / "repo")
+    running = runner_of(project) is not None
+    if not running:
+        return show_last(project, current, root, replay)
+
+    ui.say(ui.rule(ui.style("watching", "leaf", "bold") + " " + ui.muted(ui.short_path(project, ui.width() - 40)),
                    ui.muted("Ctrl-C to stop")))
     stats = events.Stats()
-    pos = 0
-
-    def show_header(path: Path):
-        ui.say("")
-        ui.say(f"  {ui.style(path.stem, 'trunk')}")
 
     def replay_lines(path: Path) -> int:
-        evs, st = events.read_log(path)
         nonlocal stats
-        stats = st
+        evs, stats = events.read_log(path)
         shown = [line for ev in evs for line in events.render(ev, root)]
+        if len(shown) > replay:
+            ui.say(f"    {ui.faint(f'… {len(shown) - replay} earlier lines')}")
         for line in shown[-replay:]:
             ui.say(line)
         return path.stat().st_size
 
-    if not plan.lock_owner():
-        ui.hint("no task is running; showing the latest session of this project")
-    show_header(current)
+    _header(current, project, True)
     pos = replay_lines(current)
     sp = ui.Spinner(current.stem).begin()
     try:
         while True:
             time.sleep(0.5)
-            newest = newest_log(plan)
+            newest = newest_log(project)
             if newest and newest != current:
                 current, pos, stats = newest, 0, events.Stats()
-                show_header(current)
+                _header(current, project, True)
             try:
                 size = current.stat().st_size
             except OSError:
@@ -74,21 +146,128 @@ def watch(directory: Path, settings: Settings, tui: bool = False, replay: int = 
                         stats.add(ev)
                         for out in events.render(ev, root):
                             ui.say(out)
-            running = plan.lock_owner()
-            sp.update(text=f"{current.stem}" + ("" if running else " (runner not active)"),
-                      detail=events.live_detail(stats))
+            if runner_of(project) is None:
+                sp.stop()
+                ui.say("")
+                ui.info(f"the run in {ui.short_path(project, ui.width() - 30)} ended")
+                if not follow:
+                    return 0
+                nxt = wait_for_next_run(project)
+                if nxt is None:
+                    return 0
+                return watch(nxt, settings, replay=replay, follow=True)
+            sp.update(text=current.stem, detail=events.live_detail(stats))
     except KeyboardInterrupt:
         sp.stop()
         ui.say("")
         return 0
 
 
-def watch_tui(plan: Plan, settings: Settings) -> int:
+def wait_for_next_run(previous: Path) -> Path | None:
+    """The project of the next bonsai run to start (within NEXT_RUN_WAIT), else None."""
+    sp = ui.Spinner("waiting for the next run (an eval suite goes on with its next line)").begin()
+    end = time.monotonic() + NEXT_RUN_WAIT
+    try:
+        while time.monotonic() < end:
+            live = runners.running_tasks()
+            if live:
+                sp.stop()
+                return Path(max(live, key=lambda r: str(r.get("started", "")))["project"])
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    sp.stop()
+    return None
+
+
+def show_last(project: Path, log: Path, root: str, replay: int) -> int:
+    """Nothing runs: say so, and show the end of the last session."""
+    ui.say(ui.rule(ui.style("last session", "leaf", "bold") + " " + ui.muted(ui.short_path(project, ui.width() - 30))))
+    ui.hint("no bonsai task is running here or anywhere else on this Mac; this is where the last one stopped")
+    _header(log, project, False)
+    evs, stats = events.read_log(log)
+    shown = [line for ev in evs for line in events.render(ev, root)]
+    if not shown:
+        ui.say(f"    {ui.faint('(nothing was logged in this session)')}")
+    else:
+        if len(shown) > replay:
+            ui.say(f"    {ui.faint(f'… {len(shown) - replay} earlier lines')}")
+        for line in shown[-replay:]:
+            ui.say(line)
+    try:
+        ended = datetime.fromtimestamp(log.stat().st_mtime)
+        ago = ui.duration((datetime.now() - ended).total_seconds())
+        ui.say("")
+        steps = f"{stats.steps} step" + ("" if stats.steps == 1 else "s")
+        ui.say(f"  {ui.muted('ended')} {ui.clock(ended)} {ui.muted(f'({ago} ago) · {steps}')}")
+    except OSError:
+        pass
+    if Plan(project).exists():
+        ui.hint("the plan and its progress:  bonsai status        resume it:  bonsai task")
+    ui.say("")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# Kilo's TUI
+
+def _attach_has_session(k: Path) -> bool:
+    try:
+        res = subprocess.run([str(k), "attach", "--help"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "--session" in res.stdout + res.stderr
+
+
+def watch_tui(project: Path, settings: Settings) -> int:
     k = preflight.require_kilo_setup()
     daemon = kilo.ensure_daemon(k)
     if not daemon:
         ui.fail("could not start the Kilo daemon (`kilo daemon start`)")
         return 1
-    ui.info(f"attaching Kilo to the shared daemon {daemon.url}")
-    ui.hint("task sessions appear live in the session list (ctrl+x l); closing the TUI does not stop the task")
-    return subprocess.call([str(k), "attach", daemon.url, "--dir", str(plan.project)], env=daemon.env())
+    workdir = project / "repo" if (project / "run.json").exists() else project
+    argv = [str(k), "attach", daemon.url, "--dir", str(workdir)]
+    log = newest_log(project)
+    running = runner_of(project) is not None
+    label = session_label(log, project, running) if log else ""
+    sid = events.read_log(log)[1].session_id if log else ""
+    known = {s.id for s in kilo.list_sessions(k) or []} if sid else set()
+    if sid and sid in known and _attach_has_session(k):
+        argv += ["--session", sid]
+        ui.info(f"opening {'the running' if running else 'the last'} {label} in Kilo's TUI "
+                f"{ui.muted(f'(attached to the daemon at {daemon.url})')}")
+        if running:
+            ui.hint("the task's next session appears in the session list (ctrl+x l); closing the TUI doesn't stop it")
+    else:
+        ui.info(f"opening Kilo's TUI {ui.muted(f'(attached to the daemon at {daemon.url})')}")
+        if not log:
+            ui.hint(f"no bonsai session in {ui.home_path(project)}; pick one in the session list (ctrl+x l)")
+        else:
+            why = ("Kilo doesn't have it (failed sessions are deleted)" if sid and known
+                   else "the log names no session yet" if not sid
+                   else "this Kilo can't open a session directly (kilo attach has no --session)")
+            ui.hint(f"couldn't open {label} by itself: {why}")
+            ui.hint("pick it in the session list: ctrl+x l")
+        if running:
+            ui.hint("closing the TUI doesn't stop the task")
+    # Kilo prints an AbortError and its stack when the TUI is closed with Ctrl-D: keep its
+    # stderr in a file and show it only if something else went wrong.
+    err_path = cfg.log_dir() / "kilo-attach.log"
+    try:
+        err_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(err_path, "w") as err:
+            rc = subprocess.call(argv, env=daemon.env(), stderr=err)
+    except KeyboardInterrupt:
+        return 130
+    try:
+        text = err_path.read_text(errors="replace")
+    except OSError:
+        text = ""
+    noise = not text.strip() or "AbortError" in text or "The operation was aborted" in text
+    if rc not in (0, 130) and not noise:
+        tail = [ui.safe(l) for l in text.splitlines() if l.strip()][-3:]
+        ui.warn(f"Kilo's TUI ended with exit code {rc}")
+        for line in tail:
+            ui.hint(ui.shorten(line, ui.width() - 8))
+        ui.hint(f"all of it: {ui.home_path(err_path)}")
+    return 0 if noise else rc

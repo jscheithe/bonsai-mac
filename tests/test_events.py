@@ -2,7 +2,7 @@ import unittest
 
 from helpers import FIXTURES
 
-from bonsai import events
+from bonsai import events, ui
 
 
 class EventTests(unittest.TestCase):
@@ -175,3 +175,52 @@ class MemoryStatsTests(unittest.TestCase):
         quiet.add_memory(12 * gb, gb, 0, "normal", 0)
         self.assertIsNone(quiet.as_dict()["peak_server_footprint_gb"])
         self.assertFalse(any("model server" in b for b in summary.memory_bits(quiet)))
+
+
+class FitTests(unittest.TestCase):
+    """Output fits the terminal (COLUMNS is 120 in the tests)."""
+
+    def test_helpers(self):
+        name = "2026-12-03-1014-parson-json-pointer-single-max"
+        short = ui.middle(name, 30, 15)
+        self.assertEqual(len(short), 30)
+        self.assertTrue(short.startswith("2026-12-03-1014"))
+        self.assertTrue(short.endswith("single-max"))
+        self.assertEqual(ui.middle("short", 30), "short")
+        self.assertEqual(ui.clip("x" * 200), "x" * 119 + "…")
+        coloured = "\033[1mbold\033[0m and more text"
+        cut = ui.clip(coloured, 8)
+        self.assertEqual(ui.strip_ansi(cut), "bold an…")
+        self.assertEqual(ui.fit_list(["aaaa", "bbbb", "cccc", "dddd"], 20), "aaaa, bbbb, +2 more")
+        self.assertEqual(ui.fit_list(["aa", "bb"], 20), "aa, bb")
+
+    def test_table_shrinks_the_named_column(self):
+        import io
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        long = "2026-12-03-1014-" + "very-long-problem-name-" * 4 + "single-max"
+        with redirect_stdout(out):
+            ui.table(["run", "status"], [[long, "complete"]], indent=4, shrink=[0], keep_start=15)
+        lines = out.getvalue().splitlines()
+        self.assertTrue(all(len(line) <= 120 for line in lines), lines)
+        self.assertIn("2026-12-03-1014", lines[1])
+        self.assertIn("complete", lines[1])
+
+    def test_log_lines_fit(self):
+        from types import SimpleNamespace as N
+        from bonsai import events, session
+        from bonsai.config import REASONING_BUDGET_MESSAGE
+        st = N(steps=8, context=33000, peak_context=50000, tok_per_s=5.1, avg_tok_per_s=5.6, compactions=1)
+        mem = N(wired=int(11.9 * 2**30), free=int(0.8 * 2**30), swap_used=2**30, pressure="warn")
+        line = session.status_line(1200, st, 98304, mem, 0)
+        self.assertLessEqual(len(line), 120)
+        self.assertIn("compacted ×1", line)        # before the memory figures, so it survives
+        ev = {"type": "tool_use", "part": {"tool": "bash", "state": {
+            "status": "completed", "input": {"command": "gcc " + "-Wall " * 40},
+            "metadata": {"exit": 1}, "output": "1 error generated."}}}
+        [line] = events.render(ev)
+        self.assertLessEqual(len(line), 120)
+        self.assertIn("exit 1  1 error generated.", line)
+        ev = {"type": "reasoning", "part": {"text": "next = json_get" + REASONING_BUDGET_MESSAGE}}
+        self.assertEqual([l.strip() for l in events.render(ev)],
+                         ["∴ next = json_get", "∴ " + events.BUDGET_NOTE])

@@ -218,24 +218,31 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
 
 
 def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_swap: int = 0) -> str:
-    """The periodic line during a session: time, progress, context, speed and memory now."""
-    bits = [f"step {stats.steps}"]
-    if stats.context:
-        ctx = f"ctx {ui.tokens(stats.context)}"
-        if window:
-            ctx += f"/{ui.ctx(window)} ({stats.context * 100 // window}%)"
-        if stats.peak_context > stats.context + 1024:
-            ctx += f", peak {ui.tokens(stats.peak_context)}"
-        bits.append(ctx)
-    if stats.tok_per_s:
-        bits.append(f"{stats.tok_per_s:.1f} t/s (avg {stats.avg_tok_per_s:.1f})")
-    if mem is not None:
-        bits.append(f"{ui.gib(mem.wired)} wired, {ui.gib(mem.free)} available")
-        if mem.swap_used - baseline_swap > 64 * 2**20:
-            bits.append(ui.warn_text(f"swap +{ui.gib(mem.swap_used - baseline_swap)}"))
-        if mem.pressure and mem.pressure != "normal":
-            bits.append(ui.warn_text(f"pressure {mem.pressure}"))
-    if stats.compactions:
-        bits.append(ui.warn_text(f"compacted ×{stats.compactions}"))
-    return f"    {ui.faint('⏱ ' + ui.duration(elapsed))}  " + ui.muted(f" {ui.DOT} ").join(
-        ui.muted(b) if "\x1b" not in b else b for b in bits)
+    """The periodic line during a session: time, progress, context, speed and memory now.
+    It fits the terminal: the least useful details ("peak", "avg") go first."""
+    def build(full: bool) -> str:
+        bits = [f"step {stats.steps}"]
+        if stats.context:
+            ctx = f"ctx {ui.tokens(stats.context)}"
+            if window:
+                ctx += f"/{ui.ctx(window)} ({stats.context * 100 // window}%)"
+            if full and stats.peak_context > stats.context + 1024:
+                ctx += f", peak {ui.tokens(stats.peak_context)}"
+            bits.append(ctx)
+        if stats.tok_per_s:
+            bits.append(f"{stats.tok_per_s:.1f} t/s" + (f" (avg {stats.avg_tok_per_s:.1f})" if full else ""))
+        if stats.compactions:
+            bits.append(ui.warn_text(f"compacted ×{stats.compactions}"))
+        if mem is not None:
+            bits.append(f"{ui.gib(mem.wired)} wired, {ui.gib(mem.free)} available" if full
+                        else f"wired {ui.gib(mem.wired)}, {ui.gib(mem.free)} free")
+            if mem.swap_used - baseline_swap > 64 * 2**20:
+                bits.append(ui.warn_text(f"swap +{ui.gib(mem.swap_used - baseline_swap)}"))
+            if mem.pressure and mem.pressure != "normal":
+                bits.append(ui.warn_text(f"pressure {mem.pressure}"))
+        return f"    {ui.faint('⏱ ' + ui.duration(elapsed))}  " + ui.muted(f" {ui.DOT} ").join(
+            ui.muted(b) if "\x1b" not in b else b for b in bits)
+    line = build(full=True)
+    if ui.visible_len(line) > ui.width():
+        line = build(full=False)
+    return ui.clip(line)

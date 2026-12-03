@@ -109,9 +109,10 @@ class CliTests(IsolatedTest):
                               (["check"], ["Problems", "bonsai eval check demo"]),
                               (["analyze"], ["Recent runs", run.name, "bonsai eval analyze 2026-01-02-0304"]),
                               (["report"], ["Recent runs", "bonsai eval report --all"])):
-            with self.assertRaises(SystemExit) if words != ["report"] else contextlib.nullcontext():
+            given = words in (["report"], ["analyze"])     # optional run names: the command shows these itself
+            with self.assertRaises(SystemExit) if not given else contextlib.nullcontext():
                 rc, out = self.capture(cli.main, ["eval", "--evals", str(root), *words])
-            out = "\n".join(clihelp.incomplete_lines(self._parser(["eval", *words]))) if words != ["report"] else out
+            out = "\n".join(clihelp.incomplete_lines(self._parser(["eval", *words]))) if not given else out
             for text in expect:
                 self.assertIn(text, out, words)
             self.assertNotIn("required", out, words)

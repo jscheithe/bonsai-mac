@@ -55,6 +55,47 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
   again (22 minutes at 62K tokens in one run). These sessions show as
   "midnight" and don't count towards the full-context stop.
 
+### Command line
+
+- `bonsai eval analyze` takes several runs: each name part stands for every run
+  whose id contains it, and `--all` takes every finished run. Runs that are
+  still going are skipped. With `--model`, bonsai asks once before it sends
+  them (`-y` skips the question), skips runs that already have `analysis.md`
+  (`--force` analyzes them again), and sends each run on its own.
+- Runs are listed newest first everywhere: `eval list`, `eval clean`,
+  `eval report --all`, `eval analyze`, `eval share` and tab completion.
+- Output fits the terminal width. The `bonsai eval` overview ends long lists
+  with "+N more". Tables shorten run ids in the middle, so the date and time
+  stay visible. Log lines and the periodic ⏱ line drop their least useful
+  details first. The task banner shortens long paths.
+- `eval list` no longer has mode and model columns, because the run id already
+  names them (`<date>-<time>-<machine>-<problem>-<mode>-<model>`). New run ids
+  cut the model part to 28 characters. The suite view gives each finished run
+  by the shortest part of its id that names it (usually its date and time). It
+  also shows benchmark sizes as 4K–46K.
+- `bonsai watch` with nothing running says so, and shows where the last session
+  stopped and when. It also follows single-session eval runs, and moves on to
+  the next run of an eval suite. Session headers name the task
+  (`session 3 · T2 …`).
+- `bonsai watch --tui` opens the task's session in Kilo directly. If Kilo no
+  longer has that session, `watch` says why and points to the session list.
+  Closing the TUI with Ctrl-D no longer prints Kilo's `AbortError` dump.
+- A failed model load shows the server's error message, not its JSON. The
+  reasoning budget's "Enough planning" message gets a line of its own in
+  logs. Single-session eval runs report the sandbox check once.
+- Faster: Kilo's model list is kept for an hour, and is read again when Kilo or
+  its config changes, or when a model is missing from it. Each sandbox check
+  runs `kilo debug config` once, not twice. Suites without cloud runs skip the
+  cost estimate.
+
+### Docs
+
+- The README animations hold their last frame longer (12 s, 15 s for the
+  task), so there is time to read them. A new picture shows the end of a task
+  run: the sessions table, the trends and the "plan complete" summary. The run
+  is made up (`tools/example_end.py`), but bonsai's own code renders it.
+  Screenshots draw sparklines as bars, so they don't depend on the font.
+
 ## 0.3.0
 
 A review release: security hardening, a clearer command line and code layout,

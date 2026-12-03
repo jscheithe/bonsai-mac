@@ -107,5 +107,7 @@ and download again.</p>
 
 <h2 id="screenshots">Refresh the README pictures</h2>
 <p><code>sh tools/screenshots.sh</code> renders <code>docs/images/*.svg</code> from bonsai-mac's real output with
-<code>tools/termshot.py</code>; the <code>bonsai task</code> animation is a made-up session
-(<code>tools/example_task.py</code>) drawn with the real renderer.</p>
+<code>tools/termshot.py</code>. The <code>bonsai task</code> pictures are made up but drawn with the
+real renderer: one session in the animation (<code>tools/example_task.py</code>), and the end of a
+twelve-session run (<code>tools/example_end.py</code>). Animations hold their last frame for 12 seconds
+(<code>--hold</code>), so there is time to read it.</p>

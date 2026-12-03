@@ -64,7 +64,7 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
                                 "(it stopped without finishing), delete it with --force")
             found.append((rdir, status))
     elif runs_dir.is_dir():
-        for folder in sorted(runs_dir.iterdir()):
+        for folder in sorted(runs_dir.iterdir(), key=lambda f: f.name, reverse=True):   # newest first
             if not folder.is_dir() or folder.is_symlink():
                 continue
             if not (folder / "run.json").exists():
