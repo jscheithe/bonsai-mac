@@ -38,9 +38,13 @@ compdef _bonsai bonsai
 
 BASH = r"""# bonsai tab completion for bash (written by `bonsai setup`; `bonsai completion bash` prints it)
 _bonsai() {
-  local cur="${COMP_WORDS[COMP_CWORD]}" IFS=$'\n' first
-  local -a lines
-  lines=($(bonsai __complete "$COMP_CWORD" "${COMP_WORDS[@]:1}" 2>/dev/null | cut -f1))
+  local cur="${COMP_WORDS[COMP_CWORD]}" out first i
+  local -a args lines
+  # copied word by word: bash 3.2 (macOS) mangles "${COMP_WORDS[@]:1}"
+  for ((i = 1; i < ${#COMP_WORDS[@]}; i++)); do args+=("${COMP_WORDS[i]}"); done
+  out=$(bonsai __complete "$COMP_CWORD" "${args[@]}" 2>/dev/null | cut -f1)
+  local IFS=$'\n'
+  lines=($out)
   first="${lines[0]}"
   case "$first" in
     __files__) COMPREPLY=($(compgen -f -- "$cur")); return ;;

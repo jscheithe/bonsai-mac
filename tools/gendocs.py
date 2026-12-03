@@ -918,8 +918,9 @@ def main(argv=None) -> int:
             build(Path(tmp) / "html")
         print("the docs build: every reference and link resolves")
         return 0
-    build(a.out)
-    shown = a.out.relative_to(ROOT) if a.out.resolve().is_relative_to(ROOT) else a.out
+    out = a.out.resolve()
+    build(out)
+    shown = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
     print(f"wrote {shown}; open {shown}/index.html")
     return 0
 
