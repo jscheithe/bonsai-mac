@@ -111,7 +111,7 @@ Eval reports get the same sessions table.</p>
     ([[events.Stats.add]]: steps, tool calls, context size, tokens per second, compactions) and prints the rendered
     lines ([[events.render]]) above a live spinner.</li>
   <li>After each event, <code>should_end</code> is asked whether to stop. For task runs that is
-    [[task.first_of]] combining two guards:
+    [[task.first_of]] combining three guards:
     <ul>
       <li>[[task.OneTaskGuard]]: once the session's task is <code>done</code> or <code>blocked</code> in
         <code>state.json</code>, the agent gets two more steps for its summary; a checkpoint for a different task
@@ -119,13 +119,19 @@ Eval reports get the same sessions table.</p>
       <li>[[task.ContextGuard]]: ends the session when a step's total tokens reach the profile's context minus the
         output reserve minus [[task.CONTEXT_MARGIN]], a little before Kilo would compact. A compaction that happens
         anyway ends the session too.</li>
+      <li>[[task.DateGuard]] (local profiles only): Kilo's prompt carries today's date, so the first request after
+        midnight no longer matches the server's cached prompt and the whole session is processed again (22 minutes
+        at 62K tokens). A session holding [[task.DATE_CHANGE_MIN_CONTEXT]] tokens or more ends at its first step
+        after midnight instead, and the next one resumes the task.</li>
     </ul></li>
   <li>The <code>deadline</code> (the <code>--max-minutes</code> limit) is checked on every pass, events or not.</li>
   <li>Once the runner has ended a session, the daemon reports the abort as an error, and a tool call it cut off as
     failed. [[events.Stats.add]] gets <code>after_end</code> then, so neither counts as a failure, and the abort
     message isn't printed ([[events.is_abort]]).</li>
   <li>Every [[session.MEMORY_SAMPLE_SECS]] seconds it reads memory ([[server.memory]], macOS) into the statistics
-    ([[events.Stats.add_memory]]: peak wired, lowest available, swap growth, worst pressure). Every
+    ([[events.Stats.add_memory]]: peak wired, lowest available, swap growth and peak, worst pressure, memory held
+    compressed, and the model server's footprint outside wired memory, [[server.model_footprint]]: RSS would leave
+    out what is compressed or swapped). Every
     <code>status_minutes</code> ([[session.status_interval]]) it prints a [[session.status_line]] that stays in the output,
     in a terminal or a log file alike.</li>
   <li>Ending a session: if it runs in the daemon, [[kilo.abort_session]] asks the daemon to abort it first (otherwise

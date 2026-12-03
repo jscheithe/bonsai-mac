@@ -4,8 +4,9 @@ Each iteration starts a new `kilo run` with the bonsai-task agent and names
 exactly one task from .bonsai/state.json. The plan, journal and git diff carry
 everything between sessions, so no session ever needs the whole history.
 
-The loop (_loop) ends a session when its task is done (OneTaskGuard) or its
-context is nearly full (ContextGuard), and stops the run when the plan is done
+The loop (_loop) ends a session when its task is done (OneTaskGuard), its
+context is nearly full (ContextGuard) or a long session would cross midnight
+(DateGuard), and stops the run when the plan is done
 or blocked, on limits, repeated failures, no progress, or anything that looks
 like the agent reaching past its sandbox (gitsafe, kilo.safety_snapshot).
 """
@@ -18,7 +19,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from . import config as cfg
@@ -28,6 +29,7 @@ from .plan import MAX_PCT, Plan, PlanError, Task, ensure_dir, open_for_write
 
 CONTEXT_MARGIN = 2048   # end sessions this many tokens before Kilo would compact
 CONTEXT_FULL_STOP = 3   # the same task filling the context this often in a row stops the run
+DATE_CHANGE_MIN_CONTEXT = 32768   # past this, a fresh session is cheaper than processing the old one again
 
 # What a session reports when the Kilo daemon it runs in went away (restarted or stopped)
 DAEMON_LOST = ("ECONNRESET", "ECONNREFUSED", "socket connection was closed", "Session not found",
@@ -61,7 +63,15 @@ class TaskOptions:
     label: str = ""                 # names the sessions in Kilo (default: the project folder's name)
 
 
-def session_message(task: Task, context_full: bool = False) -> str:
+RESUME_NOTE = {
+    "context": "filled its context and was ended",
+    "date": "was ended at midnight",
+}
+
+
+def session_message(task: Task, resumed: str = "") -> str:
+    """The prompt of a session. `resumed`: why the last session on this task was ended
+    early, "context" (ContextGuard) or "date" (DateGuard)."""
     if task.id == "T0":
         return ("Continue the plan in .bonsai/. This session's task: T0 — break the goal into small "
                 "tasks (typically 8-20, each one function, one test group or one fix, with its own "
@@ -72,10 +82,11 @@ def session_message(task: Task, context_full: bool = False) -> str:
             "Read state.json, PLAN.md and the last 20 lines of JOURNAL.jsonl, then do only "
             f"{task.id}. Checkpoint with `bonsai checkpoint` as you go; mark it done only after its "
             "verify command passes, then stop."
-            + (f" The previous session on {task.id} filled its context and was ended. Its file edits "
-               "are kept: continue from the newest checkpoint, look at the current code with grep and "
-               "small reads (or `git diff`), checkpoint after every step, and split the task if it "
-               "still does not fit." if context_full else ""))
+            + (f" The previous session on {task.id} {RESUME_NOTE.get(resumed, RESUME_NOTE['context'])}. "
+               "Its file edits are kept: continue from the newest checkpoint, look at the current code "
+               "with grep and small reads (or `git diff`), checkpoint after every step"
+               + (", and split the task if it still does not fit." if resumed == "context" else ".")
+               if resumed else ""))
 
 
 class OneTaskGuard:
@@ -154,6 +165,43 @@ class ContextGuard:
             self.fired = True
             return reason + "; the next session resumes from the checkpoint"
         return ""
+
+
+def _today() -> date:
+    return date.today()   # Kilo puts the local date in its prompt
+
+
+class DateGuard:
+    """Ends a long session at its first step after midnight.
+
+    Kilo's system prompt carries today's date. The first request of a new day
+    therefore differs from the server's cached prompt right after Kilo's prompt
+    (~15K tokens in), and llama-server processes the whole session again: 22
+    minutes at 62K tokens in one run, ~45 near 128K. A new session costs Kilo's
+    prompt and some re-reading, so the guard ends sessions that hold at least
+    `min_context` tokens. It fires at the step whose request went out the day
+    before: the next request would be the first with the new date. After a request
+    that already carried the new date, there is nothing left to save.
+    """
+
+    def __init__(self, min_context: int = DATE_CHANGE_MIN_CONTEXT, today=None):
+        self.min_context, self.today = min_context, today or _today
+        self.sent_on = self.today()     # the day the current step's request went out
+        self.fired = False
+
+    def __call__(self, ev: dict) -> str:
+        kind = ev.get("type")
+        if kind == "step_start":
+            self.sent_on = self.today()
+            return ""
+        if kind != "step_finish" or self.today() == self.sent_on:
+            return ""
+        total = int(((ev.get("part") or {}).get("tokens") or {}).get("total") or 0)
+        if total < self.min_context:
+            return ""
+        self.fired = True
+        return (f"a new day began: Kilo's prompt carries the date, so the next request would process "
+                f"all {ui.tokens(total)} tokens again; the next session resumes from the checkpoint")
 
 
 def first_of(*guards):
@@ -461,6 +509,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
     identity = folder_identity(plan.project)
     iterations = stalls = fails = lost = 0
     full_task, full_count = "", 0   # the same task filling the context session after session
+    resume_task, resume_why = "", ""   # the last session on this task was ended early, and why
     exit_code, reason = 1, ""
     env = daemon.env() if daemon else None
     # The agent can edit the project's kilo.json and .git/config. Remember how they were
@@ -524,14 +573,17 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                 "--title", title]
         if daemon:
             argv += ["--attach", daemon.url]
-        argv.append(session_message(task, context_full=full_task == task.id))
+        argv.append(session_message(task, resumed=resume_why if resume_task == task.id else ""))
 
         before = plan.fingerprint()
         log_path = plan.logs / f"iter-{n:02d}.jsonl"
         cguard = ContextGuard.for_profile(target.profile)
+        # Only the local server re-processes a changed prompt at prefill speed.
+        dguard = DateGuard() if target.profile is not None else None
+        guards = [OneTaskGuard(plan, task.id), cguard] + ([dguard] if dguard else [])
         result = session.run_kilo(argv, log_path, env=env, root=str(plan.project), context_limit=target.context,
                           verbose=opts.verbose, label=f"{task.id} · {ui.shorten(task.title, 40)}",
-                          should_end=first_of(OneTaskGuard(plan, task.id), cguard),
+                          should_end=first_of(*guards),
                           deadline=started + opts.max_minutes * 60,
                           abort=(lambda sid: kilo.abort_session(daemon, sid, str(plan.project))) if daemon else None,
                           log_root=plan.project, status_every=session.status_interval(settings))
@@ -563,6 +615,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - result.seconds)),
             "seconds": round(result.seconds, 1), "rc": result.rc, "interrupted": result.interrupted,
             "ended_early": result.ended_early, "timed_out": result.timed_out, "context_full": cguard.fired,
+            "date_changed": bool(dguard and dguard.fired),
             "task_status": after_task.status if after_task else "split",
             "plan_status": after_state.get("status"), "next": nxt.id if nxt else None,
             **s.as_dict(),
@@ -576,7 +629,8 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             ui.hint("resume with: bonsai task")
             return 130
 
-        took = summary.session_summary(result.seconds, s.compactions, cguard.fired, ended=datetime.now())
+        took = summary.session_summary(result.seconds, s.compactions, cguard.fired, ended=datetime.now(),
+                                       midnight=bool(dguard and dguard.fired))
 
         if result.failed and daemon and lost_daemon(s, result) and lost < DAEMON_RETRIES:
             lost += 1
@@ -628,8 +682,12 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                 exit_code, reason = 1, (f"{task.id} filled the context {full_count} sessions in a row: split it "
                                         "in .bonsai/state.json or use a profile with a larger window")
                 break
-        else:
+        elif not (dguard and dguard.fired):   # a midnight end neither counts nor breaks the streak
             full_task, full_count = "", 0
+        if (cguard.fired or (dguard and dguard.fired)) and not done_now and after_task is not None:
+            resume_task, resume_why = task.id, "context" if cguard.fired else "date"
+        else:
+            resume_task, resume_why = "", ""
 
         if plan.fingerprint() == before:
             stalls += 1

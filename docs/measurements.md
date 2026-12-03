@@ -15,8 +15,8 @@ it includes ~2 GB that macOS wires anyway. Numbers vary from run to run. Run
 | lite | 48K | q4_0 | 3,995 | 64.5 | 8.33 | 10.1 GB | 31% | yes |
 | lite | 48K | q4_0 | 20,399 | 56.4 | 5.83 | 10.3 GB | 27% | yes |
 | lite, browser open | 48K | q4_0 | 23,865 | 54.5 | 5.69 | 11.2 GB peak | 0.01 GB free, 5.2 GB swap | yes |
-| max | 128K | q4_0 | 23,878 | 57.4 | 5.79 | 12.1-12.3 GB | 14-19% | yes |
-| long | 96K | q4_0 | – | ~56 (est.) | ~5.8 (est.) | ~11.6 GB (est.) | – | yes, not yet measured |
+| max | 128K | q4_0 | 23,878 | 57.4 | 5.79 | 12.1-12.3 GB (13.4 GB in a 1.5 h run) | 14-19% | experimental |
+| long | 96K | q4_0 | 15-85K (overnight run) | ~46-56 | 6.5 → 3.1 | 12.0-12.8 GB | – | yes |
 | 64K | 64K | q4_0 | – | – | – | ~11.1 GB (est.) | – | removed (see compaction) |
 | 192K | 192K | q4_0 | 3,995 | 63.9 | 5.03 | 13.8 GB | 7% | no |
 | 128K, K q8 / V q4 | 128K | q8_0/q4_0 | 3,995 | 32.6 | 6.43 | 13.1 GB | 13% | no |
@@ -51,8 +51,12 @@ The four profiles sit on the useful frontier:
 - Above ~13.3 GB wired the machine slows down sharply, so `fast` is the most
   aggressive setting. Everything else stays at or below ~12.3 GB.
 
-Open questions that `bonsai bench long max` would answer: the real wired memory
-of `long`, and whether `max` still decodes at ~5.8 tok/s beyond 60K tokens.
+A 14-hour task run on `long` (December 2026) answered the open question about
+its memory: wired peaked at 12.0-12.8 GB per session. Decode speed depends on how
+full the context is, not on how long the server has run: 6.5 tok/s at 15K tokens,
+5.0 at 35K, 4.0 at 55K and 3.1 at 85K, the same in the first hour and the
+fourteenth. `max` reached 13.4 GB wired, at the cliff, so it is marked
+experimental.
 
 ## Memory, swap and the crash
 
@@ -72,6 +76,55 @@ Practical rules:
   baseline before you judge a profile.
 - macOS keeps "Pages free" near zero by design. `bonsai status` reports
   available memory (free + inactive + purgeable) and the kernel's pressure level.
+
+## Host memory: prompt cache and context checkpoints
+
+Wired memory is only half of it. llama-server also keeps two caches in ordinary
+memory, which macOS compresses and swaps:
+
+- **Context checkpoints.** The model's 48 linear-attention layers keep a fixed
+  state (f32, 48 × 128 × 128 per layer) that cannot be rolled back like a KV
+  cache. To step back, for example when Kilo drops the previous turn's reasoning,
+  llama-server copies the whole state, 149.6 MiB, 1-3 times per request. The
+  default keeps 32 per slot: 4.7 GiB.
+- **The prompt cache** (`--cache-ram`, 8 GiB by default). When a request keeps
+  less than half of the slot, as every new bonsai session does, the server saves
+  the slot first: its KV plus all its checkpoints, 4.4-6.3 GiB per session.
+
+With ~13 GB wired, about 3 GB is left for everything else. Overnight, llama-server
+held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping the server
+freed 8.3 GB of it. Stopping both Kilo daemons freed 0.6 GB. The cache never paid
+off: in 250 requests over 12 sessions it saved 11 finished sessions and served
+none of them again. A new session shares only Kilo's prompt with the last one,
+and the live slot already holds that.
+
+bonsai-mac therefore runs llama-server with `--cache-ram 0` and
+`--ctx-checkpoints 6` (0.9 GiB). Six checkpoints are enough to step back a turn;
+a longer jump back means a new prefill.
+
+The sizes in the server log match this exactly. Each evicted cache entry, less
+its KV (18 KiB per token at q4_0) and one live state, is a whole number of
+149.6 MiB checkpoints:
+
+| evicted entry | session | tokens | checkpoints |
+|---:|---|---:|---:|
+| 4,521 MiB | T0 | 35,850 | 25 |
+| 5,528 MiB | T2 | 42,021 | 31 |
+| 5,872 MiB | T3 | 61,602 | 31 |
+
+`ps` and RSS cannot show this: RSS leaves out compressed and swapped pages. Use
+`top -o cmprs -stats pid,command,mem,cmprs` or Activity Monitor's Memory column
+(both report the footprint, compressed pages included). Task runs record the
+model process's footprint per session as `peak_server_footprint_gb`.
+
+## The date in Kilo's prompt
+
+Kilo's system prompt includes today's date. The first request after midnight
+therefore differs from the cached prompt about 15K tokens in, at the end of Kilo's
+prompt. With no checkpoint that early, the whole session is processed again: 22
+minutes for 62K tokens in one run. `bonsai task` ends a session at the first step
+after the date changes, if it already holds more than 32K tokens. The next session
+resumes the task from its checkpoint.
 
 ## Reasoning budget and output limits
 

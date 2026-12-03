@@ -217,8 +217,9 @@ def cmd_profiles(a, s: Settings) -> int:
         if p.name == s.task_profile:
             tags.append("task")
         tag = ui.leaf(" ← " + ", ".join(tags)) if tags else ""
+        use = (ui.warn_text("experimental") + "; " + p.use) if p.experimental else p.use
         rows.append([ui.accent(p.name), ui.ctx(p.context), p.kv, f"~{p.wired_gb:.1f} GB", p.decode,
-                     ui.tokens(p.conversation_budget), p.use + tag])
+                     ui.tokens(p.conversation_budget), use + tag])
     ui.table(["name", "context", "KV", "wired", "decode", "room", "use"], rows, align="lrlrlrl", indent=4)
     ui.say("")
     ui.hint("wired = system wired memory with the model loaded (16 GB M1 Pro); keep it under ~13 GB.")

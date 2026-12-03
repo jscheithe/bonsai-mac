@@ -104,8 +104,12 @@ Every command has `--help`, and an incomplete one shows what it needs.
 |---|---:|---|---:|---|
 | `fast` | 48K | f16 | ~13.3 GB | fastest; close browsers and other big apps |
 | `lite` | 48K | q4_0 | ~10.6 GB | default for `bonsai code`; leaves room for a browser |
-| `long` | 96K | q4_0 | ~11.6 GB | default for `bonsai task` |
-| `max` | 128K | q4_0 | ~12.2 GB | the largest window, for single long Kilo sessions |
+| `long` | 96K | q4_0 | ~12.8 GB | default for `bonsai task` |
+| `max` | 128K | q4_0 | ~13.4 GB | experimental: the largest window, at the edge of 16 GB |
+
+Wired memory here is the peak of an overnight task run, not a short benchmark.
+`max` works, but leaves too little for macOS and the agent to run reliably on
+16 GB; bonsai warns when you pick it.
 
 One profile is loaded at a time; switching takes about 6 seconds. In Kilo they
 appear as `bonsai/bonsai-fast`, `bonsai/bonsai-lite`, …. Defaults, sampling and
@@ -114,7 +118,6 @@ your own profiles go in `~/.config/bonsai/config.json`:
 ```json
 {
   "default_profile": "fast",
-  "task_profile": "max",
   "idle_unload_minutes": 30,
   "profiles": { "fast36": { "context": 36864, "kv": "f16", "wired_gb": 12.5 } }
 }

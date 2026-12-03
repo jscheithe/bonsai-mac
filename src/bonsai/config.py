@@ -86,6 +86,7 @@ class Profile:
     wired_gb: float         # measured or estimated system wired memory, 16 GB M1 Pro
     decode: str             # measured decode speed, short → long context
     use: str
+    experimental: bool = False   # works, but not reliably on a 16 GB Mac: never a default, warned about
     # Sampling: the model card's recommendation for thinking mode
     # (huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF). Kilo sends none of
     # these, so the server's values are what the model uses.
@@ -122,7 +123,8 @@ class Profile:
 
 DOT = "·"
 
-# Numbers from the measurements in docs/measurements.md (16 GB M1 Pro).
+# Numbers from the measurements in docs/measurements.md (16 GB M1 Pro). `long` and
+# `max`: wired peaks seen in overnight task runs, which run higher than a short benchmark.
 PROFILES: dict[str, Profile] = {
     p.name: p
     for p in (
@@ -130,10 +132,10 @@ PROFILES: dict[str, Profile] = {
                 "fastest; close browsers and other big apps"),
         Profile("lite", 49152, "q4_0", 4096, 1024, 10.6, "8.3 → 5.8 tok/s",
                 "everyday default; leaves ~4 GB for a browser"),
-        Profile("long", 98304, "q4_0", 8192, 2048, 11.6, "≈ 5.8 tok/s (est.)",
+        Profile("long", 98304, "q4_0", 8192, 2048, 12.8, "6.5 → 3.1 tok/s",
                 "long tasks (default for `bonsai task`)"),
-        Profile("max", 131072, "q4_0", 8192, 2048, 12.2, "5.8 tok/s at 24K",
-                "largest window; unattended runs"),
+        Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "5.8 tok/s at 24K",
+                "largest window; at the edge of 16 GB, can stall the Mac", experimental=True),
     )
 }
 
@@ -142,6 +144,13 @@ SAMPLING_KEYS = ("temp", "top_p", "top_k", "min_p", "presence_penalty", "repeat_
 DEFAULT_PROFILE = "lite"
 DEFAULT_TASK_PROFILE = "long"
 
+# Host-RAM caches of llama-server, which are not wired and so end up in swap. The model is
+# a hybrid: its 48 linear-attention layers keep a fixed state that cannot be rolled back,
+# so llama-server copies it into a "context checkpoint" (150 MiB each) 1-3 times a request.
+# Defaults: up to 32 checkpoints a slot (4.7 GiB) plus a prompt cache of 8 GiB, which keeps
+# each finished session (KV + its checkpoints, 4.4-6.3 GiB). With the model wired, a 16 GB
+# Mac has about 3 GB left for everything else, so that ran 7-11 GB into swap overnight.
+CTX_CHECKPOINTS = 6   # 0.9 GiB; enough to step back one turn when Kilo drops old reasoning
 SERVER_FLAGS = [
     "-ngl", "99", "-fa", "on", "-np", "1",
     "--jinja",
@@ -149,6 +158,10 @@ SERVER_FLAGS = [
     "--reasoning-format", "auto",
     "--no-reasoning-preserve",
     "--no-mmproj",
+    # A new session shares only Kilo's prompt with the last one, and the live slot already
+    # holds that: the prompt cache was written ~once a session and never read back.
+    "--cache-ram", "0",
+    "--ctx-checkpoints", str(CTX_CHECKPOINTS),
 ]
 REASONING_BUDGET_MESSAGE = "Enough planning. Produce the final answer now."
 

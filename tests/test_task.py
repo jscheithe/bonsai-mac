@@ -199,6 +199,58 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual([r["context_full"] for r in recs], [False, True, False])
         self.assertGreater(recs[0]["first_step_s"], 0)
 
+    def test_date_guard(self):
+        from datetime import date
+        from bonsai.task import DateGuard
+        days = {"now": date(2026, 12, 2)}
+        guard = DateGuard(min_context=32768, today=lambda: days["now"])
+        start = {"type": "step_start", "part": {}}
+        finish = lambda total: {"type": "step_finish", "part": {"tokens": {"total": total}}}
+        self.assertEqual(guard(start), "")
+        self.assertEqual(guard(finish(60000)), "")                 # same day
+        guard(start)
+        days["now"] = date(2026, 12, 3)                            # midnight during the step
+        self.assertIn("a new day began", guard(finish(60000)))
+        self.assertIn("60.0K tokens", guard(finish(60000)))
+        self.assertTrue(guard.fired)
+        # a small session is cheap to process again; a request already sent today saves nothing
+        small = DateGuard(today=lambda: days["now"])
+        days["now"] = date(2026, 12, 4)
+        self.assertEqual(small(finish(20000)), "")
+        late = DateGuard(today=lambda: days["now"])
+        late(start)
+        self.assertEqual(late(finish(60000)), "")
+
+    def test_midnight_ends_a_long_session_and_resumes_the_task(self):
+        from datetime import date
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        long = [{"type": "step_start", "part": {}},
+                {"type": "step_finish", "part": {"tokens": {"total": 50000}}}]
+        self.script(
+            step(f"{add} T1", "bonsai checkpoint --task T0 --status done"),
+            step("bonsai checkpoint --task T1 --next 'part 2'", events=long),
+            step("bonsai checkpoint --task T1 --status done"),
+        )
+        calls = {"n": 0}
+
+        def today():   # T0: guard, step_start, step_finish; T1: guard, step_start, then a new day
+            calls["n"] += 1
+            return date(2026, 12, 2) if calls["n"] <= 5 else date(2026, 12, 3)
+
+        with mock.patch.object(task, "_today", today):
+            rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ending the session: a new day began", out)
+        self.assertIn("ended at midnight", out)
+        runs = self.kilo_runs()
+        self.assertEqual(len(runs), 3)
+        self.assertIn("The previous session on T1 was ended at midnight", runs[2][-1])
+        self.assertNotIn("split the task", runs[2][-1])
+        recs = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
+        self.assertEqual([r["date_changed"] for r in recs], [False, True, False])
+        self.assertEqual([r["context_full"] for r in recs], [False, False, False])
+        self.assertEqual(summary.session_result(recs[1]), "midnight")
+
     def test_task_that_never_fits_stops_the_run(self):
         add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
         full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]

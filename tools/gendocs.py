@@ -573,7 +573,8 @@ def config_page(mods, targets) -> Page:
         profile_rows.append(
             f"<tr><td><code>{p.name}</code></td><td>{p.context:,}</td><td>{p.kv}</td><td>{p.output:,}</td>"
             f"<td>{p.reasoning_budget:,}</td><td>~{p.wired_gb:.1f} GB</td><td>{esc(p.decode)}</td>"
-            f"<td>{p.conversation_budget:,}</td><td>{esc(p.use)}</td></tr>")
+            f"<td>{p.conversation_budget:,}</td><td>{'<em>experimental</em>; ' if p.experimental else ''}"
+            f"{esc(p.use)}</td></tr>")
     pfields = [f for c in mods["config"].classes if c.name == "Profile" for f in c.fields]
     pfield_rows = "".join(f"<tr><td><code>{n}</code></td><td><code>{esc(a)}</code></td>"
                           f"<td>{'<code>' + esc(d) + '</code>' if d else 'required'}</td><td>{esc(c)}</td></tr>"

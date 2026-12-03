@@ -6,6 +6,7 @@
 <tr><td>checkpoint</td><td>A progress record the agent writes with <code>bonsai checkpoint</code> ([[plan.Plan.checkpoint]]): one journal line plus an update of its task.</td></tr>
 <tr><td>check sandbox</td><td>bonsai-mac's own OS sandbox for eval checks, stricter than Kilo's ([[sandbox.Sandbox]]).</td></tr>
 <tr><td>compaction</td><td>Kilo summarising a full session to continue. <code>bonsai task</code> ends the session instead ([[task.ContextGuard]]).</td></tr>
+<tr><td>context checkpoint</td><td>llama-server's copy of the model's linear-attention state (150 MiB), so it can step back in a conversation; kept to 6 ([[config.CTX_CHECKPOINTS]]).</td></tr>
 <tr><td>context guard</td><td>Ends a session just before Kilo would compact ([[task.ContextGuard]]).</td></tr>
 <tr><td>conversation budget</td><td>Context minus output reserve minus Kilo's prompt: the room a task really has ([[config.Profile.conversation_budget]]).</td></tr>
 <tr><td>daemon</td><td>Kilo's background server; task sessions attach to it so a TUI can watch ([[kilo.Daemon]]). <em>Stale</em>: started before the Kilo config last changed.</td></tr>

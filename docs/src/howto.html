@@ -46,7 +46,7 @@ pick it up.</p>
 <p>Most behaviour comes from the agent prompt, <code>src/bonsai/data/kilo-agent.md</code>, and the per-session
 message, [[task.session_message]]. Edit them, then run <code>bonsai setup</code> to install the agent file. Measure the
 effect with an eval suite before and after: prompt changes that look obviously better often aren't.</p>
-<p>Runner-side behaviour (when a session ends) lives in the guards: [[task.OneTaskGuard]], [[task.ContextGuard]] and
+<p>Runner-side behaviour (when a session ends) lives in the guards: [[task.OneTaskGuard]], [[task.ContextGuard]], [[task.DateGuard]] and
 the stop conditions in [[task._loop]]. Each has tests in <code>tests/test_task.py</code>.</p>
 
 <h2 id="eval-problem">Add an eval problem</h2>

@@ -16,6 +16,7 @@ Pages inactive:                          100000.
 Pages speculative:                         3000.
 Pages wired down:                        700000.
 Pages purgeable:                           1000.
+Pages stored in compressor:              400000.
 Pages occupied by compressor:             50000.
 """
 
@@ -67,6 +68,14 @@ class SwapConfigTests(IsolatedTest):
         cmd = text.split("cmd: |\n", 1)[1].splitlines()[0]
         self.assertIn("--temp 1 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 --repeat-penalty 1", cmd)
         self.assertEqual(cmd.count("--temp"), 1)
+
+    def test_host_caches_are_off(self):
+        # The prompt cache and 32 context checkpoints took 7-11 GB of swap on a 16 GB Mac.
+        _, text = self.render("long")
+        argv = shlex.split(text.split("cmd: |\n", 1)[1].splitlines()[0].replace("${PORT}", "P"))
+        self.assertEqual(argv[argv.index("--cache-ram") + 1], "0")
+        self.assertEqual(argv[argv.index("--ctx-checkpoints") + 1], str(cfg.CTX_CHECKPOINTS))
+        self.assertLessEqual(cfg.CTX_CHECKPOINTS * 150, 1024)        # MiB at 150 MiB each
 
     def test_ttl_follows_settings(self):
         s = Settings.load()
@@ -182,12 +191,21 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(m.wired, 700000 * 16384)
         self.assertEqual(m.free, (12000 + 100000 + 3000 + 1000) * 16384)
         self.assertEqual(m.compressed, 50000 * 16384)
+        self.assertEqual(m.stored, 400000 * 16384)
         self.assertEqual(m.swap_used, int(1536.5 * 2**20))
         self.assertEqual(m.pressure, "normal")
 
     def test_parse_vm_stat_comma_decimal_swap(self):
         m = server.parse_memory(VM_STAT, "total = 2,00G  used = 1,25G  free = 0,75G")
         self.assertEqual(m.swap_used, int(1.25 * 2**30))
+
+
+    def test_footprint_is_zero_where_unknown(self):
+        self.assertEqual(server.process_footprint(0), 0)
+        with mock.patch.object(cfg, "is_mac", return_value=False):
+            self.assertEqual(server.process_footprint(1), 0)
+        with mock.patch.object(server, "model_processes", return_value=[]):
+            self.assertEqual(server.model_footprint(), 0)
 
 
 class LaunchAgentTests(unittest.TestCase):

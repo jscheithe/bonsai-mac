@@ -21,7 +21,7 @@ from . import events, server, ui
 from .config import Settings
 from .plan import ensure_dir, open_for_write
 
-MEMORY_SAMPLE_SECS = 15   # how often run_kilo reads memory (macOS: vm_stat + sysctl, a few ms)
+MEMORY_SAMPLE_SECS = 15   # how often run_kilo reads memory (macOS: vm_stat, sysctl and ps, a few ms)
 TIME_LIMIT = "the time limit was reached"
 
 
@@ -115,7 +115,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
         mem = server.memory()
         baseline_swap = mem.swap_used if mem else 0
         if mem:
-            stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap)
+            stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap,
+                             mem.stored, server.model_footprint())
         interrupted = False
         ended = ""
         try:
@@ -157,7 +158,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                 if mem is not None and now - last_mem >= MEMORY_SAMPLE_SECS:
                     last_mem = now
                     mem = server.memory() or mem
-                    stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap)
+                    stats.add_memory(mem.wired, mem.free, mem.swap_used, mem.pressure, baseline_swap,
+                                     mem.stored, server.model_footprint())
                 if status_every and now - last_beat >= status_every:
                     last_beat = now
                     ui.say(status_line(spinner.elapsed, stats, context_limit, mem, baseline_swap))

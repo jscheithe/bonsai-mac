@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+Overnight runs no longer fill swap. Measured on a 16 GB M1 Pro: llama-server
+held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
+8.3 GB. The details are in [docs/measurements.md](docs/measurements.md#host-memory-prompt-cache-and-context-checkpoints).
+
+### Memory
+
+- llama-server runs with `--cache-ram 0 --ctx-checkpoints 6`. Its prompt cache
+  saved every finished session (4.4-6.3 GB each) and never served one again,
+  and 32 context checkpoints of 150 MiB each came to 4.7 GB. Six checkpoints
+  (0.9 GB) still let it step back a turn.
+- `max` (128K) is marked experimental: it reached 13.4 GB wired in a task run,
+  at the 16 GB Mac's cliff. `bonsai profiles` says so, and every command that
+  uses it warns. `long` stays the default for `bonsai task` and eval runs.
+- `bonsai profiles` shows the wired memory of overnight runs for `long`
+  (12.8 GB) and `max` (13.4 GB), and `long`'s measured decode speed (6.5 tok/s
+  at 15K tokens down to 3.1 at 85K).
+- Sessions record peak swap in use, memory held compressed, and the model
+  server's footprint outside wired memory (`peak_server_footprint_gb`, from
+  `proc_pid_rusage`; RSS leaves out compressed and swapped pages). Session
+  summaries and eval reports show the model server's share.
+
+### Task runs
+
+- A session holding 32K tokens or more ends at its first step after midnight,
+  and the next session resumes the task. Kilo's prompt carries the date, so the
+  first request of a new day would make the server process the whole session
+  again (22 minutes at 62K tokens in one run). These sessions show as
+  "midnight" and don't count towards the full-context stop.
+
 ## 0.3.0
 
 A review release: security hardening, a clearer command line and code layout,

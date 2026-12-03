@@ -482,10 +482,41 @@ def stop(settings: Settings, timeout: float = 15) -> bool:
 class Memory:
     wired: int = 0
     free: int = 0          # free + inactive + speculative + purgeable: what apps can still get
-    compressed: int = 0
+    compressed: int = 0    # RAM the compressor occupies
     swap_used: int = 0
     total: int = 0
     pressure: str = ""     # "normal" | "warn" | "critical" | ""
+    stored: int = 0        # memory held compressed, in RAM or in swap, before compression
+
+
+_libsystem = None
+
+
+def process_footprint(pid: int) -> int:
+    """A process's physical footprint in bytes, as Activity Monitor's Memory column and
+    `top`'s MEM show it: its own resident and compressed (or swapped) pages. RSS leaves the
+    compressed ones out, so a process whose memory went to swap looks small there.
+    0 if unknown (not macOS, another user's process, gone)."""
+    global _libsystem
+    if not cfg.is_mac() or pid <= 0:
+        return 0
+    import ctypes
+    try:
+        if _libsystem is None:
+            _libsystem = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+        buf = ctypes.create_string_buffer(512)   # struct rusage_info_v0 and later
+        if _libsystem.proc_pid_rusage(ctypes.c_int(pid), ctypes.c_int(0), buf) != 0:
+            return 0
+    except (OSError, AttributeError):
+        return 0
+    # ri_uuid[16], then uint64: user_time, system_time, pkg_idle_wkups, interrupt_wkups,
+    # pageins, wired_size, resident_size, phys_footprint
+    return int.from_bytes(buf.raw[72:80], "little")
+
+
+def model_footprint() -> int:
+    """Bytes the model processes bonsai started hold outside wired memory (their caches)."""
+    return sum(process_footprint(pid) for pid, _, _ in model_processes())
 
 
 def memory() -> Memory | None:
@@ -524,6 +555,7 @@ def parse_memory(vm_stat: str, swapusage: str, total: int = 0, level: str = "") 
         wired=pages.get("Pages wired down", 0) * page,
         free=free_pages * page,
         compressed=pages.get("Pages occupied by compressor", 0) * page,
+        stored=pages.get("Pages stored in compressor", 0) * page,
         swap_used=swap_used,
         total=total,
         pressure={"1": "normal", "2": "warn", "4": "critical"}.get(level, ""),

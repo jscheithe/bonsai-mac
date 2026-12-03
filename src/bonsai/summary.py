@@ -6,13 +6,20 @@ from datetime import datetime, timedelta
 
 from . import events, ui
 
+SERVER_HEAVY = 3 * 2**30   # model server memory outside wired that crowds a 16 GB Mac
+
+
 def memory_bits(stats: events.Stats) -> list[str]:
-    """'wired peak 12.9 GB', 'available ≥ 1.1 GB', 'swap +0.4 GB', 'pressure warn' (macOS only)."""
+    """'wired peak 12.9 GB', 'available ≥ 1.1 GB', 'swap +0.4 GB', 'model server 1.2 GB',
+    'pressure warn' (macOS only)."""
     if not stats.peak_wired:
         return []
     bits = [f"wired peak {ui.gib(stats.peak_wired)}", f"available ≥ {ui.gib(stats.min_available)}"]
     if stats.swap_growth > 64 * 2**20:
         bits.append(ui.warn_text(f"swap +{ui.gib(stats.swap_growth)}"))
+    if stats.peak_server:
+        text = f"model server {ui.gib(stats.peak_server)}"
+        bits.append(ui.warn_text(text) if stats.peak_server >= SERVER_HEAVY else text)
     if stats.pressure and stats.pressure != "normal":
         bits.append(ui.warn_text(f"pressure {stats.pressure}"))
     return bits
@@ -48,7 +55,7 @@ def session_details(stats: events.Stats, window: int) -> list[tuple[str, str]]:
 
 
 def session_summary(seconds: float, compactions: int = 0, context_full: bool = False,
-                    ended: datetime | None = None) -> str:
+                    ended: datetime | None = None, midnight: bool = False) -> str:
     """What goes on the outcome line itself: how long and when (if `ended` is given), and anything unusual."""
     bits = [ui.duration(seconds)]
     if ended is not None:
@@ -57,6 +64,8 @@ def session_summary(seconds: float, compactions: int = 0, context_full: bool = F
         bits.append(ui.warn_text(f"compacted ×{compactions}"))
     if context_full:
         bits.append(ui.warn_text("context full"))
+    if midnight:
+        bits.append(ui.warn_text("ended at midnight"))
     return ui.muted(f" {ui.DOT} ").join(bits)
 
 
@@ -77,7 +86,7 @@ def run_summary(records: list[dict], window: int, seconds: float | None = None) 
     for r in records:
         res = session_result(r)
         results[res] = results.get(res, 0) + 1
-    order = ["done", "context full", "time limit", "blocked", "interrupted", "failed"]
+    order = ["done", "context full", "midnight", "time limit", "blocked", "interrupted", "failed"]
     res = ", ".join(f"{results[k]} {k}" for k in sorted(results, key=lambda k: order.index(k) if k in order else 99))
     rows = [("this run", f"{n} session{'s' if n != 1 else ''} in {ui.duration(took)} · {res}")]
 
@@ -124,6 +133,10 @@ def run_summary(records: list[dict], window: int, seconds: float | None = None) 
         swap = max((r.get("swap_growth_gb") or 0 for r in records), default=0)
         if swap >= 0.1:
             mem.append(ui.warn_text(f"swap +{swap:.1f} GB"))
+        srv = max((r.get("peak_server_footprint_gb") or 0 for r in records), default=0)
+        if srv:
+            text = f"model server {srv:.1f} GB"
+            mem.append(ui.warn_text(text) if srv * 2**30 >= SERVER_HEAVY else text)
         worst = {r.get("memory_pressure") for r in records}
         for level in ("critical", "warn"):
             if level in worst:
@@ -146,6 +159,8 @@ def session_result(rec: dict) -> str:
         return "failed"
     if rec.get("context_full"):
         return "context full"
+    if rec.get("date_changed"):
+        return "midnight"
     return {"done": "done", "blocked": "blocked", "split": "split"}.get(rec.get("task_status"), "continues")
 
 
@@ -225,7 +240,7 @@ def print_run_report(records: list[dict], window: int, columns: int | None = Non
         return
     shown = records[-REPORT_MAX_ROWS:]
     head, rows = session_table(shown, window)
-    colour = {"done": ui.leaf, "failed": ui.error_text, "context full": ui.warn_text,
+    colour = {"done": ui.leaf, "failed": ui.error_text, "context full": ui.warn_text, "midnight": ui.warn_text,
               "time limit": ui.warn_text, "blocked": ui.warn_text, "interrupted": ui.warn_text}
     for row in rows:
         row[1] = ui.muted(row[1])

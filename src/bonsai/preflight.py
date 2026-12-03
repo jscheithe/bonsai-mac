@@ -58,8 +58,17 @@ def resolve_target(settings: Settings, k: Path, profile: str = "", model: str = 
 
 def ensure_target(settings: Settings, target: Target) -> None:
     if target.profile is not None:
+        if target.profile.experimental:
+            warn_experimental(target.profile)
         sync_kilo_profiles(settings)
         ensure_server(settings, target.profile)
+
+
+def warn_experimental(profile: Profile) -> None:
+    ui.warn(f"profile `{profile.name}` is experimental: ~{profile.wired_gb:.1f} GB wired leaves "
+            "little for macOS and the agent")
+    ui.hint("on a 16 GB Mac expect swap and slowdowns, and possibly a stall; close other apps, "
+            "or use `long` for unattended runs")
 
 
 def sync_kilo_profiles(settings: Settings) -> None:

@@ -88,7 +88,14 @@ def _speed_and_memory(recs: list[dict]) -> dict:
         "min_available_gb": min(avail) if avail else None,
         "swap_growth_gb": max((r.get("swap_growth_gb") or 0 for r in recs), default=0) if wired else None,
         "memory_pressure": max(pressures, key=lambda p: order.get(p, 0)) if pressures else None,
+        "peak_swap_gb": _peak(recs, "peak_swap_gb"),
+        "peak_server_footprint_gb": _peak(recs, "peak_server_footprint_gb"),
     }
+
+
+def _peak(recs: list[dict], key: str) -> float | None:
+    values = [r[key] for r in recs if r.get(key) is not None]
+    return max(values) if values else None
 
 
 def _sessions_markdown(rdir: Path, window: int) -> list[str]:
@@ -184,6 +191,10 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
             if m.get("min_available_gb") is not None:
                 mem += f", available at least {m['min_available_gb']:.1f} GB"
             mem += f", swap +{m.get('swap_growth_gb') or 0:.1f} GB"
+            if m.get("peak_swap_gb") is not None:
+                mem += f" (peak {m['peak_swap_gb']:.1f} GB in use)"
+            if m.get("peak_server_footprint_gb"):
+                mem += f", model server {m['peak_server_footprint_gb']:.1f} GB outside wired"
             if m.get("memory_pressure"):
                 mem += f", worst pressure {m['memory_pressure']}"
             lines.append(mem)

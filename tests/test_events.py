@@ -157,3 +157,21 @@ class SparklineTests(unittest.TestCase):
         self.assertEqual(ui.sparkline([2, 4], lo=0, hi=8), "▃▅")
         self.assertEqual(len(ui.sparkline(list(range(200)), width=50)), 50)
         self.assertEqual(ui.sparkline([]), "")
+
+
+class MemoryStatsTests(unittest.TestCase):
+    def test_peaks_and_model_server(self):
+        from bonsai import events, summary
+        gb = 2**30
+        s = events.Stats()
+        s.add_memory(12 * gb, 1 * gb, 2 * gb, "normal", 2 * gb, stored=5 * gb, server=1 * gb)
+        s.add_memory(int(12.5 * gb), gb // 2, 6 * gb, "warn", 2 * gb, stored=11 * gb, server=7 * gb)
+        d = s.as_dict()
+        self.assertEqual(d["peak_swap_gb"], 6.0)
+        self.assertEqual(d["peak_compressed_gb"], 11.0)
+        self.assertEqual(d["peak_server_footprint_gb"], 7.0)
+        self.assertTrue(any("model server 7.0 GB" in b for b in summary.memory_bits(s)))
+        quiet = events.Stats()
+        quiet.add_memory(12 * gb, gb, 0, "normal", 0)
+        self.assertIsNone(quiet.as_dict()["peak_server_footprint_gb"])
+        self.assertFalse(any("model server" in b for b in summary.memory_bits(quiet)))

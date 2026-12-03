@@ -23,6 +23,14 @@ class ProfileTests(unittest.TestCase):
         self.assertIn(cfg.DEFAULT_PROFILE, cfg.PROFILES)
         self.assertIn(cfg.DEFAULT_TASK_PROFILE, cfg.PROFILES)
 
+    def test_defaults_are_never_experimental(self):
+        self.assertTrue(cfg.PROFILES["max"].experimental)
+        self.assertFalse(cfg.PROFILES[cfg.DEFAULT_PROFILE].experimental)
+        self.assertFalse(cfg.PROFILES[cfg.DEFAULT_TASK_PROFILE].experimental)
+        # a config.json can still change the flag, like any other profile key
+        changed = cfg.profile_override(cfg.PROFILES, "max", {"experimental": False})
+        self.assertFalse(changed.experimental)
+
 
 class SettingsTests(IsolatedTest):
     def write(self, data):

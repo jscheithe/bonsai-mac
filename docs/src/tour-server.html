@@ -10,7 +10,7 @@ budget, sampling values, and the measured memory and speed shown by <code>bonsai
 <pre><code>llama-server -m &lt;model.gguf&gt; --host 127.0.0.1 --port ${PORT} --alias bonsai-long \
   -c 98304 -ctk q4_0 -ctv q4_0 \
   -ngl 99 -fa on -np 1 --jinja --reasoning-effort medium --reasoning-format auto \
-  --no-reasoning-preserve --no-mmproj \
+  --no-reasoning-preserve --no-mmproj --cache-ram 0 --ctx-checkpoints 6 \
   --temp 1 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 --repeat-penalty 1 \
   --chat-template-file …/data/chat_template.jinja \
   --reasoning-budget 2048 --reasoning-budget-message "Enough planning. Produce the final answer now."</code></pre>
@@ -19,6 +19,9 @@ budget, sampling values, and the measured memory and speed shown by <code>bonsai
 <tr><td><code>-ngl 99 -fa on</code></td><td>all layers on the GPU, flash attention</td></tr>
 <tr><td><code>-np 1</code></td><td>one request slot: the whole window for one conversation</td></tr>
 <tr><td><code>-ctk/-ctv</code></td><td>the KV cache format, the profile's main memory lever</td></tr>
+<tr><td><code>--cache-ram 0 --ctx-checkpoints 6</code></td><td>llama-server's caches in ordinary memory, which swaps:
+  no prompt cache (bonsai's sessions never reused it) and 6 instead of 32 copies of the model's 150 MiB
+  linear-attention state ([[config.CTX_CHECKPOINTS]]; <a href="https://github.com/jscheithe/bonsai-mac/blob/main/docs/measurements.md#host-memory-prompt-cache-and-context-checkpoints">measurements</a>)</td></tr>
 <tr><td>sampling flags</td><td>Kilo sends none, so the server's values are what the model uses ([[config.Profile.sampling_args]])</td></tr>
 <tr><td><code>--chat-template-file</code></td><td>the model's own template with one change: Kilo's <code>high</code> effort maps to the model's <code>xhigh</code> (the stock template rejects <code>high</code>)</td></tr>
 <tr><td><code>--reasoning-budget</code></td><td>caps thinking so it can't eat the whole output limit</td></tr>
