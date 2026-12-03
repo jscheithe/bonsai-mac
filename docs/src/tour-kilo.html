@@ -83,7 +83,7 @@ again instead of counting as a failure, up to [[task.DAEMON_RETRIES]] times in a
 right away ([[kilo.delete_session]]) unless <code>--keep-failed</code>; <code>bonsai clean</code> ([[clean.clean]])
 deletes the rest, keeping the newest, and marks them in <code>iterations.jsonl</code>. Eval runs title their
 sessions with the run id instead of the folder name (every working copy is called <code>repo</code>) and delete them
-when the run is collected ([[evals.drop_sessions]]).</p>
+when the run is collected ([[evals.report.drop_sessions]]).</p>
 <p>Kilo groups sessions by repository, so every eval run of a parson problem lands in one Kilo project, shown under
 whichever clone it saw first. That is only a label (each session works in its own folder), but it means Kilo's project
 can't tell runs apart. <code>bonsai clean --all</code> ([[clean.clean_all]]) therefore asks Kilo for every session

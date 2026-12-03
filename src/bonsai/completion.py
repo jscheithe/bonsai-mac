@@ -133,36 +133,36 @@ def _subparsers(parser: argparse.ArgumentParser):
 
 
 def _evals_root(words: list[str]) -> Path | None:
-    from . import evals
+    from .evals import collection
     if "--evals" in words[:-1]:
         return Path(words[words.index("--evals") + 1]).expanduser()
     try:
-        return evals.find_root()
-    except evals.EvalError:
+        return collection.find_root()
+    except collection.EvalError:
         return None
 
 
 def _problems(words):
-    from . import evals
+    from .evals import collection
     root = _evals_root(words)
     out = []
-    for name in evals.problem_names(root) if root else []:
+    for name in collection.problem_names(root) if root else []:
         try:
-            out.append((name, evals.load_problem(root, name)[1].get("description", "")))
-        except evals.EvalError:
+            out.append((name, collection.load_problem(root, name)[1].get("description", "")))
+        except collection.EvalError:
             out.append((name, ""))
     return out
 
 
 def _runs(words):
-    from . import evals
+    from .evals import collection
     root = _evals_root(words)
     runs = sorted((p for p in (root / "runs").iterdir() if (p / "run.json").exists()), reverse=True) \
         if root and (root / "runs").is_dir() else []
     out = []
     for r in runs:
         try:
-            info = evals.read_info(r)
+            info = collection.read_info(r)
         except (OSError, ValueError):
             info = {}
         checks = info.get("checks") or []
@@ -172,7 +172,7 @@ def _runs(words):
 
 
 def _suites(words):
-    from . import suites
+    from .evals import suites
     root = _evals_root(words)
     out = [("list", "all suites and their progress")]
     for name in suites.names(root) if root else []:

@@ -48,7 +48,7 @@ start-up (under a minute with a warm prompt cache, minutes without). Whether spe
 
 <details><summary>10. An eval run shows a perfect score but "Possible access to hidden checks". What does that mean?</summary>
 <p>A tool call's input or output mentioned the problem folder, <code>reference.patch</code> or another run
-([[evals.hidden_access]]). Kilo's sandbox doesn't block reading, so the agent may have looked at the answer; treat the
+([[evals.checks.hidden_access]]). Kilo's sandbox doesn't block reading, so the agent may have looked at the answer; treat the
 score as suspect and read the transcript.</p></details>
 
 <details><summary>11. Where does a renamed function break these docs, and why is that good?</summary>
@@ -75,6 +75,6 @@ LM Studio owns that file ([[install.verify_model]], [[install.setup]]).</p></det
   <li><strong>Add a profile on paper.</strong> Work out the KV cache size of a 64K <code>f16</code> profile (64 KiB per
     token) and whether it fits under 13.3 GB with 7.1 GiB of weights. Then compare with the <code>fast</code> and
     <code>long</code> rows of <code>docs/measurements.md</code>.</li>
-  <li><strong>Follow the money.</strong> Starting at [[evals.metrics]], find where <code>first_step_s</code> is set
+  <li><strong>Follow the money.</strong> Starting at [[evals.report.metrics]], find where <code>first_step_s</code> is set
     (hint: it is a field of [[events.Stats]], but [[session.run_kilo]] fills it in) and explain why it approximates the prefill time of Kilo's prompt.</li>
 </ol>

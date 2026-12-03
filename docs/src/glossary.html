@@ -23,7 +23,7 @@
 <tr><td>normalise</td><td>The runner recomputing plan status and next task from the task list ([[plan.Plan.normalize]]).</td></tr>
 <tr><td>one-task guard</td><td>Ends a session shortly after its task is done or blocked ([[task.OneTaskGuard]]).</td></tr>
 <tr><td>pin</td><td>The exact model build bonsai-mac expects: commit, SHA-256 and size ([[config.MODEL_SHA256]]).</td></tr>
-<tr><td>problem</td><td>What an eval asks the agent to solve: a repository at a pinned commit, a prompt and hidden checks, in <code>evals/problems/&lt;name&gt;/</code> ([[evals.load_problem]]). Called an eval task before; renamed so that <em>task</em> means only the plan's <code>T0</code> … <code>TN</code>.</td></tr>
+<tr><td>problem</td><td>What an eval asks the agent to solve: a repository at a pinned commit, a prompt and hidden checks, in <code>evals/problems/&lt;name&gt;/</code> ([[evals.collection.load_problem]]). Called an eval task before; renamed so that <em>task</em> means only the plan's <code>T0</code> … <code>TN</code>.</td></tr>
 <tr><td>profile</td><td>A server configuration: context size, KV format, output reserve, reasoning budget ([[config.Profile]]). Kilo sees it as model <code>bonsai/bonsai-&lt;name&gt;</code>.</td></tr>
 <tr><td>program-running git setting</td><td>A repository config key that makes git execute something: fsmonitor, filter or diff drivers, hooks path, includes… ([[gitsafe.RISKY_KEYS]]).</td></tr>
 <tr><td>prompt injection</td><td>Text the model reads (code, docs, output) that steers what it does.</td></tr>
@@ -32,7 +32,7 @@
 <tr><td>runner</td><td>The <code>bonsai task</code> process: unsandboxed, trusted, supervises the sessions ([[task.run_task]]).</td></tr>
 <tr><td>session</td><td>One Kilo conversation (one <code>kilo run</code>), always working on one task. A task gets a fresh session; one that fills the context or hits the time limit continues in another.</td></tr>
 <tr><td>step</td><td>One model request and its tool calls; Kilo emits a <code>step_finish</code> event per step.</td></tr>
-<tr><td>suite</td><td>A text file of eval runs that resumes where it stopped ([[suites.run]]).</td></tr>
+<tr><td>suite</td><td>A text file of eval runs that resumes where it stopped ([[evals.suites.run]]).</td></tr>
 <tr><td>task</td><td>One entry of the plan's task list, <code>T0</code> … <code>TN</code>: a small unit of work with its own check. The <code>bonsai task</code> command runs the whole plan. In an eval, what the agent solves is a <em>problem</em>, not a task.</td></tr>
 <tr><td>T0</td><td>The first task of every plan: break the goal into small tasks.</td></tr>
 <tr><td>target</td><td>What a task run talks to: a local profile or another Kilo model ([[preflight.Target]]).</td></tr>

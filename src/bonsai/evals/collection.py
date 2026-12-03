@@ -1,0 +1,239 @@
+"""The eval collection: where it is, its problems and runs, and helpers every eval command uses.
+
+    evals/problems/<name>/problem.json   what to do (repo + commit, prompt, checks)
+    evals/runs/<run-id>/                 one run: run.json, report.md, changes.patch,
+                                         logs/, plan/, checks/  (all path-free text)
+    evals/runs/<run-id>/repo/            the working copy with its own git history
+
+`bonsai eval` with no subcommand (overview) and `bonsai eval list` live here too.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+
+from .. import gitsafe, ui
+from ..config import Settings
+
+
+class EvalError(RuntimeError):
+    pass
+
+
+class NoSandbox(EvalError):
+    """The check sandbox does not work on this machine: no run can be checked."""
+
+
+# Build output the checks leave behind: never part of a run's changes
+# Build output the agent didn't write on purpose, e.g. the debug-symbol bundles
+# macOS compilers leave next to binaries built with -g. Kept out of commits and
+# out of the changed files, patch and commit log.
+BUILD_NOISE = ("*.dSYM/", ".DS_Store")
+NOISE_PATHSPEC = [":(exclude).bonsai", ":(exclude,glob)**/*.dSYM/**", ":(exclude,glob)**/.DS_Store"]
+
+
+def find_root(start: Path | None = None) -> Path:
+    here = (start or Path.cwd()).resolve()
+    for d in (here, *here.parents):
+        for root in ((d,) if d.name == "evals" else ()) + (d / "evals",):
+            if (root / "problems").is_dir():
+                return root
+    raise EvalError("no evals/ directory found here or above; pass --evals DIR")
+
+
+def problem_names(root: Path) -> list[str]:
+    d = root / "problems"
+    return sorted(p.name for p in d.iterdir() if (p / "problem.json").exists()) if d.is_dir() else []
+
+
+PROBLEM_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def load_problem(root: Path, name: str) -> tuple[Path, dict]:
+    if not PROBLEM_NAME.fullmatch(name or ""):      # it becomes part of a folder name
+        raise EvalError(f"'{name}' is not a problem name (lowercase letters, digits and dashes)")
+    pdir = root / "problems" / name
+    try:
+        spec = json.loads((pdir / "problem.json").read_text())
+    except FileNotFoundError:
+        names = ", ".join(problem_names(root))
+        raise EvalError(f"unknown problem '{name}' (available: {names or 'none'})") from None
+    except ValueError as exc:
+        raise EvalError(f"{pdir / 'problem.json'}: {exc}") from None
+    return pdir, spec
+
+
+def read_info(rdir: Path) -> dict:
+    """A run's run.json."""
+    return json.loads((rdir / "run.json").read_text())
+
+
+def resolve_run(root: Path, ref: str) -> Path:
+    p = Path(ref)
+    if p.is_dir() and (p / "run.json").exists():
+        return p.resolve()
+    cand = root / "runs" / ref
+    if (cand / "run.json").exists():
+        return cand
+    matches = sorted(d for d in (root / "runs").glob(f"*{ref}*") if (d / "run.json").exists())
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise EvalError(f"no run matches '{ref}'; see `bonsai eval list`")
+    raise EvalError(f"'{ref}' matches {len(matches)} runs: {', '.join(m.name for m in matches[:5])}")
+
+
+def git(repo: Path, *args: str, check: bool = True) -> str:
+    """git in a working copy; with gitsafe's overrides, since the agent can write its .git/."""
+    res = gitsafe.run(repo, *args)
+    if check and res.returncode != 0:
+        raise EvalError(f"git {' '.join(args)}: {res.stderr.strip()}")
+    return res.stdout
+
+
+def require_clean_git(repo: Path) -> None:
+    """The working copy was cloned with no such settings and its own .git, so any change came from the agent."""
+    planted = sorted(gitsafe.risky_config(repo))
+    if planted:
+        raise EvalError(f"the agent set git options that run programs ({', '.join(planted)}) in "
+                        f"{ui.home_path(repo)}; bonsai does not run git there. Inspect .git/config")
+    where = gitsafe.git_dir(repo)
+    if where and Path(where).resolve() != (repo / ".git").resolve():
+        raise EvalError(f"{ui.home_path(repo)}/.git now points to {where}; bonsai does not run git there")
+
+
+def scrub(text: str, repo: Path) -> str:
+    """Remove machine-specific absolute paths from text that gets committed."""
+    for real, alias in ((str(repo.resolve()), "<repo>"), (str(repo), "<repo>"),
+                        (str(Path.home()), "~")):
+        text = text.replace(real, alias)
+    return text
+
+
+REPO_URL = "https://github.com/jscheithe/bonsai-mac"
+
+
+def no_collection() -> None:
+    """What to do when there is no evals/ folder (e.g. after installing with uv)."""
+    ui.fail("no evals/ folder here or in a folder above")
+    ui.hint("evals live next to your projects, not in the installed tool. The example problems and suites")
+    ui.hint("are in the bonsai-mac repository:")
+    ui.say(f"      git clone {REPO_URL} && cd bonsai-mac && bonsai eval")
+    ui.hint("or start your own collection in this folder:  bonsai eval new <name> --repo <git url>")
+    ui.hint("or point at one:  bonsai eval --evals DIR …")
+
+
+def overview(root: Path, settings: Settings) -> int:
+    """`bonsai eval` without a subcommand: what is here and how to start."""
+    from . import suites
+    problems = problem_names(root)
+    runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) \
+        if (root / "runs").is_dir() else []
+    ui.title(f"Evals  {ui.muted(ui.home_path(root))}")
+    ui.say("    An eval runs one problem (a repository at a pinned commit, a prompt and hidden checks) on one")
+    ui.say("    model, then checks the result in a sandbox and writes a report, so setups can be compared.")
+    rows = [["problems", str(len(problems)), ", ".join(problems) or ui.muted("none yet"), "bonsai eval list"]]
+    suite_bits = []
+    for name in suites.names(root):
+        try:
+            suite = suites.parse(root, name, settings, check_models=False)
+            done = sum(1 for e in suite.entries if e.runs)
+            suite_bits.append(f"{name} {done}/{len(suite.entries)}")
+        except EvalError:
+            suite_bits.append(name)
+    rows.append(["suites", str(len(suite_bits)), ", ".join(suite_bits) or ui.muted("none"), "bonsai eval suite list"])
+    newest = ""
+    if runs:
+        try:
+            info = read_info(runs[-1])
+            newest = f"newest {runs[-1].name} ({info.get('status', '?')})"
+        except (OSError, ValueError):
+            newest = f"newest {runs[-1].name}"
+    rows.append(["runs", str(len(runs)), newest or ui.muted("none yet"), "bonsai eval list"])
+    ui.say("")
+    w = [max(len(ui.strip_ansi(r[i])) for r in rows) for i in range(3)]
+    for label, count, what, cmd in rows:
+        pad = " " * (w[2] - len(ui.strip_ansi(what)))
+        ui.say(f"    {label.ljust(w[0])}  {count.rjust(w[1])}  {what}{pad}  {ui.accent(cmd)}")
+    ui.heading("Getting started")
+    first = problems[0] if problems else ""
+    if "parson-array-find" in problems:
+        first = "parson-array-find"
+    steps = []
+    if first:
+        steps += [(f"bonsai eval run {first} --dry-run", "what a run would do; nothing is started"),
+                  (f"bonsai eval run {first}", f"one run on the `{settings.task_profile}` profile (hours, unattended)"),
+                  ("bonsai eval list", "runs and their results; report.md in each run folder")]
+    if suite_bits:
+        name = suites.names(root)[0] if "local" not in suites.names(root) else "local"
+        steps += [(f"bonsai eval suite {name} --list", "a planned series of runs, and what it compares"),
+                  (f"bonsai eval suite {name}", "work through it; Ctrl-C stops, rerun to continue")]
+    if not problems:
+        steps += [("bonsai eval new <name> --repo <git url>", "create the first problem")]
+    pad = max(len(c) for c, _ in steps)
+    for cmd, what in steps:
+        ui.say(f"    {ui.accent(cmd.ljust(pad))}  {ui.muted(what)}")
+    guide = root / "README.md"
+    ui.say("")
+    ui.hint(f"guide: {ui.home_path(guide)}" if guide.exists() else "guide: evals/README.md in the bonsai-mac repository")
+    ui.hint("all commands: bonsai eval --help")
+    ui.say("")
+    return 0
+
+
+def list_runs(root: Path) -> int:
+    problems = problem_names(root)
+    ui.title(f"Evals  {ui.muted(ui.home_path(root))}")
+    ui.heading("Problems")
+    pad = max((len(t) for t in problems), default=0)
+    for t in problems:
+        _, spec = load_problem(root, t)
+        ui.say(f"    {ui.accent(t.ljust(pad))}  {spec.get('description', '')}")
+    if problems:
+        ui.hint("run:  bonsai eval run <problem>                  multi-session (bonsai task loop)")
+        ui.hint("      bonsai eval run <problem> --mode single    one long Kilo session")
+    if (root / "suites").is_dir():
+        from . import suites
+        found = suites.names(root)
+        if found:
+            ui.hint(f"suites ({', '.join(found)}):  bonsai eval suite list")
+    runs = sorted(p for p in (root / "runs").iterdir() if (p / "run.json").exists()) if (root / "runs").exists() else []
+    ui.heading("Runs")
+    if not runs:
+        ui.hint("none yet: bonsai eval run <problem>")
+        return 0
+    rows = []
+    for r in runs:
+        info = read_info(r)
+        checks = info.get("checks") or []
+        passed = sum(1 for c in checks if c.get("passed"))
+        verdict = (ui.leaf(f"{passed}/{len(checks)} pass") if checks and passed == len(checks)
+                   else ui.error_text(f"{passed}/{len(checks)} pass") if checks else ui.muted("not checked"))
+        m = info.get("metrics") or {}
+        who = info.get("profile") or info.get("model", "?")
+        rows.append([ui.accent(r.name), info.get("mode", "?"), who, info.get("status", "?"),
+                     verdict, ui.duration(m["seconds"]) if m.get("seconds") else "–", str(m.get("sessions", "")),
+                     str(m.get("compactions", "")), f"${m['cost']:.2f}" if m.get("cost") else ""])
+    headers = ["run", "mode", "model", "status", "checks", "time", "sessions", "compactions", "cost"]
+    if not any(row[-1] for row in rows):   # only local runs: no cost column
+        headers, rows = headers[:-1], [row[:-1] for row in rows]
+    ui.table(headers, rows, align="lllllrrrr", indent=4)
+    ui.say("")
+    return 0
+
+
+def _tracked(root: Path, folders: list[Path]) -> int:
+    """How many of these run folders have files committed in the enclosing git repository."""
+    try:
+        res = subprocess.run(["git", "-C", str(root), "ls-files", "--", *[str(f) for f in folders]],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    names = {Path(line).parts[1] for line in res.stdout.splitlines() if len(Path(line).parts) > 1}
+    return sum(1 for f in folders if f.name in names)
+
+
+def _write_info(rdir: Path, info: dict) -> None:
+    (rdir / "run.json").write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n")

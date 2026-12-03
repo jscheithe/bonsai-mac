@@ -63,8 +63,8 @@ starts Kilo sessions and watches what they report.</p>
 
 <h2 id="layers">Modules in layers</h2>
 <p>The package has no third-party dependencies. Imports flow downward: nothing in a lower layer imports a higher
-one. Within the commands layer, [[evals.py]] reuses the task loop from [[task.py]] and [[suites.py]] runs
-[[evals.py]]. The <a href="api.html">API overview</a> lists every import edge.</p>
+one. Within the commands layer, the [[evals]] package reuses the task loop from [[task.py]], and its
+[[evals.suites]] queue eval runs. The <a href="api.html">API overview</a> lists every import edge.</p>
 
 <svg class="diagram" viewBox="0 0 900 394" role="img" aria-label="Module layers">
   <text x="20" y="40" class="small">entry</text>
@@ -74,8 +74,7 @@ one. Within the commands layer, [[evals.py]] reuses the task loop from [[task.py
   <rect class="box" x="120" y="78" width="100" height="44" rx="8"/><text x="170" y="105" text-anchor="middle">task.py</text>
   <rect class="box" x="228" y="78" width="100" height="44" rx="8"/><text x="278" y="105" text-anchor="middle">watch.py</text>
   <rect class="box" x="336" y="78" width="100" height="44" rx="8"/><text x="386" y="105" text-anchor="middle">clean.py</text>
-  <rect class="box" x="444" y="78" width="100" height="44" rx="8"/><text x="494" y="105" text-anchor="middle">evals.py</text>
-  <rect class="box" x="552" y="78" width="100" height="44" rx="8"/><text x="602" y="105" text-anchor="middle">suites.py</text>
+  <rect class="box" x="444" y="78" width="208" height="44" rx="8"/><text x="548" y="105" text-anchor="middle">evals/  (eval + suites)</text>
   <rect class="box" x="660" y="78" width="110" height="44" rx="8"/><text x="715" y="105" text-anchor="middle">install.py</text>
   <rect class="box" x="778" y="78" width="102" height="44" rx="8"/><text x="829" y="105" text-anchor="middle">bench.py</text>
   <text x="20" y="168" class="small">running</text>
@@ -113,8 +112,9 @@ one. Within the commands layer, [[evals.py]] reuses the task loop from [[task.py
 <tr><td>[[server.py]]</td><td>llama-swap config and API key, start/stop, memory readings, the login item</td><td>[[server.swap_config]], [[server.start_detached]]</td></tr>
 <tr><td>[[config.py]]</td><td>paths, user settings, the profile table, finding binaries and the model</td><td>[[config.Settings.load]], [[config.PROFILES]]</td></tr>
 <tr><td>[[install.py]]</td><td><code>bonsai setup</code> and <code>bonsai uninstall</code>, the pinned model download</td><td>[[install.setup]]</td></tr>
-<tr><td>[[evals.py]]</td><td><code>bonsai eval</code>: repeatable runs, checks, reports, analysis bundles</td><td>[[evals.run]], [[evals.finalize]]</td></tr>
-<tr><td>[[suites.py]]</td><td>queues of eval runs that resume where they stopped</td><td>[[suites.run]]</td></tr>
+<tr><td>[[evals]]</td><td><code>bonsai eval</code>, one module per part: [[evals.collection]] (problems and runs,
+<code>eval list</code>), [[evals.run]], [[evals.checks]], [[evals.report]], [[evals.analyze]], [[evals.clean]],
+[[evals.authoring]] (<code>eval new</code>, <code>eval check</code>), [[evals.suites]]</td><td>[[evals.run.run]], [[evals.report.finalize]]</td></tr>
 <tr><td>[[sandbox.py]]</td><td>the OS sandbox that eval checks run in, and its self-test</td><td>[[sandbox.Sandbox.verify]]</td></tr>
 <tr><td>[[gitsafe.py]]</td><td>running git in a folder the agent could tamper with</td><td>[[gitsafe.run]], [[gitsafe.snapshot]]</td></tr>
 <tr><td>[[secretscan.py]]</td><td>a scanner for keys and tokens in run artifacts</td><td>[[secretscan.scan_tree]]</td></tr>

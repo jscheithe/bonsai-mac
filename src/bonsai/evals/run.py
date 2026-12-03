@@ -1,0 +1,187 @@
+"""`bonsai eval run`: clone the problem, let the agent work, then collect everything.
+
+In multi mode the run is the `bonsai task` loop (task.run_task); in single mode one
+long Kilo session (session.run_kilo). Afterwards finalize() commits what's left,
+exports the patch, logs and plan without machine-specific paths, and writes the report.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import time
+from datetime import datetime
+from pathlib import Path
+
+from .. import __version__, runners, ui
+from .. import config as cfg
+from ..config import Settings
+from ..preflight import ensure_target, require_kilo_setup, require_sandbox, resolve_target
+from ..proc import keep_awake
+from ..session import run_kilo, status_interval
+from ..summary import session_details, session_summary
+from ..task import TaskOptions, run_task
+from .collection import BUILD_NOISE, EvalError, _write_info, git, load_problem
+from .report import finalize
+
+
+def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profile_name: str = "",
+        variant: str = "high", dry_run: bool = False, model: str = "", max_minutes: float = 0,
+        suite: str = "", suite_entry: str = "", unsafe: bool = False) -> int:
+    """One run of `problem`. `unsafe`: without Kilo's sandbox and the check sandbox (--unsafe-no-sandbox)."""
+    pdir, spec = load_problem(root, problem)
+    if mode not in ("single", "multi"):
+        raise EvalError("--mode must be single or multi")
+    k = require_kilo_setup()
+    target = resolve_target(settings, k, profile_name, model,
+                            default_profile=spec.get("profile") or settings.task_profile)
+    prompt = (pdir / spec.get("prompt", "PROMPT.md")).read_text()
+    slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower()).strip("-")
+    run_id = f"{datetime.now():%Y-%m-%d-%H%M}-{problem}-{mode}-{slug}"
+    rdir = root / "runs" / run_id
+    n = 2
+    while rdir.exists():  # two runs of the same setup within a minute (e.g. one failed right away)
+        rdir = root / "runs" / f"{run_id}-{n}"
+        n += 1
+    run_id = rdir.name
+    repo = rdir / "repo"
+
+    limit = float(max_minutes or spec.get("max_minutes") or cfg.EVAL_MAX_MINUTES)
+    ui.title(f"eval {problem}")
+    ui.kv([("run", run_id), ("mode", mode), ("model", target.label),
+           ("time limit", ui.time_limit(limit) + " for the whole run (--max-minutes)"),
+           ("source", f"{spec['repo']} @ {spec['commit']}"),
+           ("checks", ", ".join(c["name"] for c in spec.get("checks", [])) or "none")])
+    if dry_run:
+        ui.hint("dry run: nothing cloned or started")
+        return 0
+    if not require_sandbox(k, root, unsafe):
+        return 1
+    if not runners.local_model_free(target, exclusive=True):
+        return 1
+
+    rdir.mkdir(parents=True, exist_ok=False)
+    try:
+        baseline = clone_problem(spec, pdir, repo)
+    except EvalError as exc:
+        ui.fail(str(exc))
+        return 1
+
+    (rdir / "prompt.md").write_text(prompt)
+    info = {
+        "id": run_id, "problem": problem, "mode": mode,
+        "profile": target.profile.name if target.profile else None,
+        "model": target.kilo_model, "local": target.profile is not None,
+        "context": target.context or None, "kv": target.profile.kv if target.profile else None,
+        "variant": variant, "max_minutes": limit,
+        "repo": spec["repo"], "commit": spec["commit"], "baseline": baseline,
+        "started": datetime.now().isoformat(timespec="seconds"), "status": "running",
+        "bonsai": __version__, "kilo": _tool_version([str(k), "--version"]),
+        "machine": _machine(),
+    }
+    if suite:
+        info.update(suite=suite, suite_entry=suite_entry)
+    _write_info(rdir, info)
+
+    start = time.monotonic()
+    status = "complete"
+    try:
+        if mode == "multi":
+            opts = TaskOptions(directory=repo, goal=prompt, variant=variant,
+                               profile=target.profile.name if target.profile else "",
+                               model="" if target.profile else target.kilo_model,
+                               commit=True, max_iter=int(spec.get("max_iter", 30)),
+                               max_minutes=limit,
+                               unsafe_no_sandbox=unsafe, quiet_preflight=True,
+                               label=run_id)   # every working copy is called repo/
+            rc = run_task(opts, settings)
+            status = {0: "complete", 2: "stopped", 130: "interrupted"}.get(rc, "failed")
+            if rc == 2 and time.monotonic() - start >= limit * 60:
+                status = "timeout"
+        else:
+            if not require_sandbox(k, repo, unsafe):
+                raise EvalError("Kilo's sandbox is required for auto-approved runs")
+            runners.register(repo, local=target.profile is not None,
+                             profile=target.profile.name if target.profile else "", kind="single")
+            ensure_target(settings, target)
+            log = rdir / "logs" / "iter-01.jsonl"
+            argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", spec.get("agent", "code"),
+                    "--model", target.kilo_model, "--variant", variant, "--dir", str(repo),
+                    "--title", f"eval {run_id}", prompt]
+            caffeinate = keep_awake()
+            try:
+                result = run_kilo(argv, log, root=str(repo), context_limit=target.context, label="single session",
+                                  deadline=start + limit * 60, status_every=status_interval(settings))
+            finally:
+                if caffeinate:
+                    caffeinate.terminate()
+            status = ("timeout" if result.timed_out else "interrupted" if result.interrupted
+                      else "failed" if result.failed else "complete")
+            st = result.stats
+            ui.say(f"  {ui.muted('session ended')}  "
+                   + session_summary(result.seconds, st.compactions, ended=datetime.now()))
+            ui.kv(session_details(st, target.context))
+            _append_iteration(rdir, 1, result, target.name)
+    except KeyboardInterrupt:
+        status = "interrupted"
+    finally:
+        runners.unregister()
+    info.update(status=status, finished=datetime.now().isoformat(timespec="seconds"),
+                seconds=round(time.monotonic() - start))
+    if not (rdir / "run.json").exists():
+        ui.fail(f"the run folder {ui.home_path(rdir)} is gone (moved or deleted during the run)")
+        ui.hint("if you moved the evals folder, run `bonsai eval report <run>` from its new location")
+        return 1
+    _write_info(rdir, info)
+    try:
+        finalize(rdir, root, unsafe)
+    except (OSError, EvalError) as exc:
+        ui.fail(f"collecting the results failed: {exc}")
+        ui.hint(f"retry with: bonsai eval report {rdir.name}")
+        return 1
+    return 0 if status == "complete" else 130 if status == "interrupted" else 1
+
+
+def clone_problem(spec: dict, pdir: Path, dest: Path) -> str:
+    """Clone the problem's repo at its pinned commit into `dest`. Returns the full sha."""
+    with ui.Spinner(f"cloning {spec['repo']} @ {spec['commit']}") as sp:
+        source = spec["repo"]
+        if not re.match(r"^[a-z]+://|^git@", source):
+            source = str((pdir / source).resolve())
+        res = subprocess.run(["git", "clone", "-q", source, str(dest)], capture_output=True, text=True)
+        if res.returncode != 0:
+            sp.failed(f"clone failed: {res.stderr.strip()}")
+            raise EvalError(f"could not clone {spec['repo']}")
+        git(dest, "checkout", "-q", "-B", "eval", spec["commit"])
+        git(dest, "remote", "remove", "origin", check=False)
+        git(dest, "config", "user.name", "bonsai-eval")
+        git(dest, "config", "user.email", "bonsai-eval@localhost")
+        exclude = dest / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with open(exclude, "a") as fh:
+            fh.write("\n# bonsai eval: build noise\n" + "\n".join(BUILD_NOISE) + "\n")
+        sha = git(dest, "rev-parse", "HEAD").strip()
+        sp.update(text=f"baseline {sha[:7]}")
+    return sha
+
+
+def _machine() -> str:
+    chip, mem = cfg.machine_summary()
+    return f"{chip} · {mem:.0f} GB" if mem else str(chip)
+
+
+def _tool_version(cmd: list[str]) -> str:
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout
+        m = re.search(r"\d+\.\d+\.\d+", out)
+        return m.group(0) if m else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _append_iteration(rdir: Path, n: int, result, profile: str) -> None:
+    (rdir / "logs").mkdir(parents=True, exist_ok=True)
+    rec = {"n": n, "task": "single", "profile": profile, "seconds": round(result.seconds, 1),
+           "rc": result.rc, "interrupted": result.interrupted, **result.stats.as_dict()}
+    with open(rdir / "logs" / "iterations.jsonl", "a") as fh:
+        fh.write(json.dumps(rec) + "\n")

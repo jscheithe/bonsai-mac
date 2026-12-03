@@ -25,11 +25,14 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import config as cfg
-from . import evals, kilo, ui
-from .config import Settings
-from .preflight import require_kilo_setup, require_sandbox
-from .proc import keep_awake
+from .. import config as cfg
+from .. import kilo, ui
+from ..config import Settings
+from ..preflight import require_kilo_setup, require_sandbox
+from ..proc import keep_awake
+from . import run as eval_run
+from .collection import EvalError, load_problem, read_info
+from .report import token_volume
 
 DONE = ("complete", "timeout", "stopped")
 QUICK_FAIL_SECONDS = 120   # a run failing this fast points at the setup, not the problem
@@ -37,7 +40,7 @@ QUICK_FAIL_SECONDS = 120   # a run failing this fast points at the setup, not th
 
 class _LineParser(argparse.ArgumentParser):
     def error(self, message):
-        raise evals.EvalError(message)
+        raise EvalError(message)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -156,7 +159,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
     path = suites_dir(root) / f"{name}.txt"
     if not path.exists():
         have = ", ".join(names(root)) or "none"
-        raise evals.EvalError(f"no suite `{name}` in {ui.home_path(suites_dir(root))} (have: {have})")
+        raise EvalError(f"no suite `{name}` in {ui.home_path(suites_dir(root))} (have: {have})")
     lines = path.read_text().splitlines()
     suite = Suite(name, [], copy.copy(settings), _about(lines))
     suite.settings.profiles = dict(settings.profiles)
@@ -195,7 +198,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
             e.variant, e.max_minutes = a.variant, a.max_minutes
             if e.profile and e.model:
                 e.error = "use either -p or -m"
-            evals.load_problem(root, e.problem)
+            load_problem(root, e.problem)
             if e.profile and e.profile not in suite.settings.profiles:
                 e.error = (f"unknown profile `{e.profile}`: define it in the suite with "
                              f"`profile {e.profile} {{...}}`, or under \"profiles\" in "
@@ -206,7 +209,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
                     e.error = "needs Kilo's model list (is Kilo installed? `bonsai setup`)"
                 elif e.model not in known:
                     e.error = f"Kilo has no model `{e.model}` (sign in or add the provider; see `kilo models`)"
-        except (evals.EvalError, ValueError) as exc:
+        except (EvalError, ValueError) as exc:
             e.error = str(exc)
         suite.entries.append(e)
     _match_runs(root, name, suite.entries)
@@ -303,7 +306,7 @@ def list_all(root: Path, settings: Settings) -> int:
     for name in found:
         try:
             suite = parse(root, name, settings)
-        except evals.EvalError as exc:
+        except EvalError as exc:
             rows.append([ui.accent(name), ui.error_text(str(exc)), "", ""])
             continue
         done = sum(1 for e in suite.entries if e.runs)
@@ -320,8 +323,8 @@ def list_all(root: Path, settings: Settings) -> int:
 
 def _limit_minutes(root: Path, e: Entry) -> float:
     try:
-        spec = evals.load_problem(root, e.problem)[1]
-    except evals.EvalError:
+        spec = load_problem(root, e.problem)[1]
+    except EvalError:
         spec = {}
     return float(e.max_minutes or spec.get("max_minutes") or cfg.EVAL_MAX_MINUTES)
 
@@ -359,12 +362,12 @@ def estimates(root: Path, suite: Suite) -> dict:
     if runs_dir.is_dir():
         for r in sorted(runs_dir.iterdir()):
             try:
-                info = evals.read_info(r)
+                info = read_info(r)
             except (OSError, ValueError):
                 continue
             if info.get("status") not in DONE:
                 continue
-            vol = evals.token_volume(r)
+            vol = token_volume(r)
             cost = (info.get("metrics") or {}).get("cost") or 0
             if vol or cost:
                 refs.append((r.name, info, vol, cost))
@@ -441,7 +444,8 @@ def plan_summary(root: Path, suite: Suite, est: dict | None = None) -> list[str]
     return lines
 
 
-def run(root: Path, name: str, settings: Settings, list_only: bool = False, assume_yes: bool = False) -> int:
+def run(root: Path, name: str, settings: Settings, list_only: bool = False, assume_yes: bool = False,
+        unsafe: bool = False) -> int:
     suite = parse(root, name, settings)
     entries = suite.entries
     est = estimates(root, suite)
@@ -459,7 +463,7 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
         return 0
     # Problems every run would hit: report them once instead of failing each run.
     k = require_kilo_setup()
-    if not require_sandbox(k, root, evals.ALLOW_UNSANDBOXED):
+    if not require_sandbox(k, root, unsafe):
         return 1
     for line in plan_summary(root, suite, est):
         if line.startswith("  "):
@@ -471,7 +475,7 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
     if any(e.error for e in entries):
         ui.warn("invalid lines are skipped (see above)")
     if any(not is_cloud(suite, e) for e in todo):
-        from .runners import local_runs
+        from ..runners import local_runs
         others = local_runs()
         if others:
             o = others[0]
@@ -494,9 +498,10 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
             ui.say("")
             ui.say(ui.rule(f"{ui.style(f'suite {name}', 'leaf', 'bold')}  {i}/{len(todo)}  {e.key}"))
             try:
-                rc = evals.run(root, e.problem, suite.settings, mode=e.mode, profile_name=e.profile, variant=e.variant,
-                               model=e.model, max_minutes=e.max_minutes, suite=name, suite_entry=e.key)
-            except (evals.EvalError, cfg.ConfigError) as exc:
+                rc = eval_run.run(root, e.problem, suite.settings, mode=e.mode, profile_name=e.profile, variant=e.variant,
+                                  model=e.model, max_minutes=e.max_minutes, suite=name, suite_entry=e.key,
+                                  unsafe=unsafe)
+            except (EvalError, cfg.ConfigError) as exc:
                 ui.fail(str(exc))
                 rc = 1
             except SystemExit as exc:      # e.g. an unknown --model: skip that entry

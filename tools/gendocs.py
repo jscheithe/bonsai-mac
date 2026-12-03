@@ -83,6 +83,11 @@ class Module:
     env: list                 # [(variable, line)]
     aliases: dict             # local name -> "module" or "module.attr"
 
+    @property
+    def file(self) -> str:
+        """'task.py', 'evals/run.py': the path below src/bonsai/."""
+        return self.path.relative_to(SRC).as_posix()
+
 
 def unparse(node) -> str:
     """ast.unparse, normalised so every supported Python prints the same (3.9 writes `lambda :`)."""
@@ -119,22 +124,35 @@ def _line_comment(source_lines: list[str], line: int) -> str:
     return m.group(1).strip() if m and "#" not in text.split("=", 1)[0] else ""
 
 
+def module_name(path: Path) -> str:
+    """'task' for task.py, 'evals.run' for evals/run.py, 'evals' for evals/__init__.py."""
+    parts = list(path.relative_to(SRC).with_suffix("").parts)
+    if parts[-1] == "__init__" and len(parts) > 1:
+        parts.pop()
+    return ".".join(parts)
+
+
 def read_module(path: Path) -> Module:
     source = path.read_text()
     lines = source.splitlines()
     tree = ast.parse(source)
-    name = path.stem
+    name = module_name(path)
+    # the package `from .x import` is relative to: the module's own for a package's __init__
+    package = name.split(".") if path.name == "__init__.py" and name != "__init__" else name.split(".")[:-1]
     imports, aliases = set(), {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level == 1:
-            if node.module:                       # from .plan import Plan
-                imports.add(node.module)
+        if isinstance(node, ast.ImportFrom) and node.level >= 1:
+            base = package[:len(package) - (node.level - 1)]
+            if node.module:                       # from .plan import Plan, from ..config import Settings
+                target = ".".join(base + [node.module])
+                imports.add(target)
                 for a in node.names:
-                    aliases[a.asname or a.name] = f"{node.module}.{a.name}"
+                    aliases[a.asname or a.name] = f"{target}.{a.name}"
             else:                                 # from . import ui, config as cfg
                 for a in node.names:
-                    imports.add(a.name)
-                    aliases[a.asname or a.name] = a.name
+                    target = ".".join(base + [a.name])
+                    imports.add(target)
+                    aliases[a.asname or a.name] = target
     imports.discard(name)
 
     constants, funcs, classes = [], [], []
@@ -211,7 +229,7 @@ def _references(fn, aliases: dict) -> set:
 
 
 def read_package() -> dict[str, Module]:
-    mods = {p.stem: read_module(p) for p in sorted(SRC.glob("*.py"))}
+    mods = {m.name: m for m in (read_module(p) for p in sorted(SRC.rglob("*.py")))}
     index = {}
     for m in mods.values():
         for f in m.funcs:
@@ -252,8 +270,8 @@ def ref_targets(mods: dict[str, Module]) -> dict[str, tuple[str, str]]:
     """'task.run_task' → ('api-task.html#run_task', label)."""
     t = {}
     for m in mods.values():
-        t[f"{m.name}.py"] = (f"api-{m.name}.html", f"{m.name}.py")
-        t[m.name] = (f"api-{m.name}.html", f"{m.name}.py")
+        t[m.file] = (f"api-{m.name}.html", m.file)
+        t[m.name] = (f"api-{m.name}.html", m.file)
         for f in m.funcs:
             t[f"{m.name}.{f.qual}"] = (f"api-{m.name}.html#{anchor(f.qual)}", f"{m.name}.{f.qual}()")
         for c in m.classes:
@@ -669,7 +687,7 @@ def _func_html(mod: Module, f: Func, targets) -> str:
     if internal:
         badges += '<span class="badge internal">internal</span>'
     sig = "" if f.kind == "property" else f.signature
-    meta = [f'<a href="{REPO_URL}/src/bonsai/{mod.name}.py#L{f.line}">{mod.name}.py:{f.line}</a>']
+    meta = [f'<a href="{REPO_URL}/src/bonsai/{mod.file}#L{f.line}">{mod.file}:{f.line}</a>']
     if f.calls:
         meta.append("uses " + ", ".join(link(targets, c) for c in sorted(f.calls) if c in targets))
     if f.called_by:
@@ -685,8 +703,8 @@ def api_pages(mods: dict[str, Module], targets) -> list[Page]:
         for i in m.imports:
             imported_by.setdefault(i, set()).add(m.name)
     for m in mods.values():
-        parts = [f"<h1>{m.name}.py</h1>",
-                 f'<p class="lede"><a href="{REPO_URL}/src/bonsai/{m.name}.py">src/bonsai/{m.name}.py</a> · '
+        parts = [f"<h1>{m.file}</h1>",
+                 f'<p class="lede"><a href="{REPO_URL}/src/bonsai/{m.file}">src/bonsai/{m.file}</a> · '
                  f"{m.lines} lines</p>", _doc_html(m.doc, targets)]
         deps = sorted(i for i in m.imports if i in mods)
         users = sorted(imported_by.get(m.name, ()))
@@ -714,8 +732,8 @@ def api_pages(mods: dict[str, Module], targets) -> list[Page]:
                          f'<span class="sig">{esc(bases)}</span>'
                          + ('<span class="badge">dataclass</span>' if c.dataclass else "")
                          + f"</h3>{_doc_html(c.doc, targets)}"
-                         f'<div class="meta"><a href="{REPO_URL}/src/bonsai/{m.name}.py#L{c.line}">'
-                         f"{m.name}.py:{c.line}</a></div>")
+                         f'<div class="meta"><a href="{REPO_URL}/src/bonsai/{m.file}#L{c.line}">'
+                         f"{m.file}:{c.line}</a></div>")
             if c.fields:
                 parts.append("<table><thead><tr><th>field</th><th>type</th><th>default</th><th>note</th></tr></thead><tbody>")
                 for n, a, d, note in c.fields:
@@ -736,7 +754,7 @@ def api_pages(mods: dict[str, Module], targets) -> list[Page]:
         if m.env:
             parts.append("<h2>Environment variables read here</h2><p>"
                          + ", ".join(f"<code>{v}</code> (line {line})" for v, line in m.env) + "</p>")
-        pages.append(Page(f"api-{m.name}.html", f"{m.name}.py", "API", 0, "\n".join(parts)))
+        pages.append(Page(f"api-{m.name}.html", m.file, "API", 0, "\n".join(parts)))
     return pages
 
 

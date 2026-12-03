@@ -318,53 +318,55 @@ def cmd_autostart(a, s: Settings) -> int:
 
 
 def cmd_eval(a, s: Settings) -> int:
-    from . import evals
-    evals.ALLOW_UNSANDBOXED = bool(getattr(a, "unsafe_no_sandbox", False))
+    from .evals import analyze, authoring, clean, collection, report, run, suites
+    from .evals.collection import EvalError
+    unsafe = bool(getattr(a, "unsafe_no_sandbox", False))
     try:
         if a.evals:
             root = Path(a.evals).resolve()
         elif a.eval_cmd == "new":
             try:
-                root = evals.find_root()
-            except evals.EvalError:
+                root = collection.find_root()
+            except EvalError:
                 root = Path.cwd() / "evals"  # first problem: start a collection here
         else:
             try:
-                root = evals.find_root()
-            except evals.EvalError:
-                evals.no_collection()
+                root = collection.find_root()
+            except EvalError:
+                collection.no_collection()
                 return 1 if a.eval_cmd else 0
         if not a.eval_cmd:
-            return evals.overview(root, s)
+            return collection.overview(root, s)
         if a.eval_cmd == "list":
-            return evals.list_runs(root)
+            return collection.list_runs(root)
         if a.eval_cmd == "new":
-            return evals.new_problem(root, a.name, a.repo, a.commit, a.description)
+            return authoring.new_problem(root, a.name, a.repo, a.commit, a.description)
         if a.eval_cmd == "check":
-            return evals.check_problem(root, a.problem, a.against or "")
+            return authoring.check_problem(root, a.problem, a.against or "", unsafe=unsafe)
         if a.eval_cmd == "run":
-            return evals.run(root, a.problem, s, mode=a.mode, profile_name=a.profile or "", variant=a.variant,
-                             dry_run=a.dry_run, model=a.model or "", max_minutes=a.max_minutes or 0)
+            return run.run(root, a.problem, s, mode=a.mode, profile_name=a.profile or "", variant=a.variant,
+                           dry_run=a.dry_run, model=a.model or "", max_minutes=a.max_minutes or 0, unsafe=unsafe)
         if a.eval_cmd == "suite":
-            from . import suites
             if not a.name or a.name == "list":    # `bonsai eval suite list`, like `bonsai eval list`
                 return suites.list_all(root, s)
-            return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes)
+            return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes, unsafe=unsafe)
         if a.eval_cmd == "report":
             if not a.all and not a.run:
                 for line in incomplete_lines(_subparser("eval", "report")):
                     ui.say(line)
                 return 2
             if a.all and a.run:
-                raise evals.EvalError("name one run, or --all for every run without a report")
+                raise EvalError("name one run, or --all for every run without a report")
             if a.force and not a.all:
-                raise evals.EvalError("--force goes with --all (a named run is always reported again)")
-            return evals.report_all(root, force=a.force) if a.all else evals.report_cmd(root, a.run)
+                raise EvalError("--force goes with --all (a named run is always reported again)")
+            if a.all:
+                return report.report_all(root, force=a.force, unsafe=unsafe)
+            return report.report_cmd(root, a.run, unsafe=unsafe)
         if a.eval_cmd == "clean":
-            return evals.clean(root, a.runs, force=a.force, assume_yes=a.yes)
+            return clean.clean(root, a.runs, force=a.force, assume_yes=a.yes)
         if a.eval_cmd == "analyze":
-            return evals.analyze(root, a.run, model=a.model or "", force=a.allow_secrets)
-    except evals.EvalError as exc:
+            return analyze.analyze(root, a.run, model=a.model or "", force=a.allow_secrets)
+    except EvalError as exc:
         ui.fail(str(exc))
         return 1
     return 2

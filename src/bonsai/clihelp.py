@@ -13,26 +13,26 @@ ARGV: list[str] = []   # the command line being parsed, for `--evals DIR` in an 
 
 
 def _evals_root() -> Path | None:
-    from . import evals
+    from .evals import collection
     if "--evals" in ARGV[:-1]:
         return Path(ARGV[ARGV.index("--evals") + 1]).expanduser().resolve()
     try:
-        return evals.find_root()
-    except evals.EvalError:
+        return collection.find_root()
+    except collection.EvalError:
         return None
 
 
 def _problem_choices(parser) -> list[str]:
-    from . import evals
+    from .evals import collection
     root = _evals_root()
-    names = evals.problem_names(root) if root else []
+    names = collection.problem_names(root) if root else []
     if not names:
         return []
     rows = []
     for name in names:
         try:
-            rows.append((ui.accent(name), evals.load_problem(root, name)[1].get("description", "")))
-        except evals.EvalError as exc:
+            rows.append((ui.accent(name), collection.load_problem(root, name)[1].get("description", "")))
+        except collection.EvalError as exc:
             rows.append((ui.accent(name), ui.error_text(str(exc))))
     first = "parson-array-find" if "parson-array-find" in names else names[0]
     example = f"{parser.prog} {first}" + (" --dry-run" if parser.prog.endswith(" run") else "")
@@ -41,7 +41,7 @@ def _problem_choices(parser) -> list[str]:
 
 
 def _run_choices(parser, newest: int = 6) -> list[str]:
-    from . import evals
+    from .evals import collection
     root = _evals_root()
     runs = sorted((p for p in (root / "runs").iterdir() if (p / "run.json").exists()), reverse=True) \
         if root and (root / "runs").is_dir() else []
@@ -50,7 +50,7 @@ def _run_choices(parser, newest: int = 6) -> list[str]:
     rows = []
     for r in runs[:newest]:
         try:
-            info = evals.read_info(r)
+            info = collection.read_info(r)
         except (OSError, ValueError):
             continue
         checks = info.get("checks") or []

@@ -33,6 +33,7 @@ class DocsTests(unittest.TestCase):
         urls = {e[2] for e in index}
         self.assertIn("api-task.html#run_task", urls)                  # functions
         self.assertIn("api-config.html#MODEL_SHA256", urls)            # constants
+        self.assertIn("api-evals.run.html#run", urls)                  # modules in the evals package
         self.assertIn("security.html#guards", urls)                    # learning-page sections
         leftovers = [e[2] for e in index if len(e) != 5 or not e[0]
                      or any(tag in e[3] for tag in ('class="', "<div", "<span", "<code>"))]

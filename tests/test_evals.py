@@ -9,6 +9,12 @@ from unittest import mock
 
 from helpers import FAKE_KILO, IsolatedTest
 
+import bonsai.evals.analyze  # noqa: F401  (loads each part of the package)
+import bonsai.evals.authoring  # noqa: F401
+import bonsai.evals.clean  # noqa: F401
+import bonsai.evals.collection  # noqa: F401
+import bonsai.evals.report  # noqa: F401
+import bonsai.evals.run  # noqa: F401
 from bonsai import evals, kilo, preflight
 from bonsai.config import Settings
 from bonsai.sandbox import Sandbox
@@ -74,7 +80,7 @@ class _EvalBase(IsolatedTest):
 
 class EvalTests(_EvalBase):
     def test_single_run_collects_scrubbed_artifacts(self):
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
         self.assertEqual(rc, 0, out)
         rdir = next((self.root / "runs").iterdir())
         info = json.loads((rdir / "run.json").read_text())
@@ -101,16 +107,16 @@ class EvalTests(_EvalBase):
         self.assertIn("eval: final working tree", log)
 
         # list / resolve / analyze bundle
-        rc, out = self.capture(evals.list_runs, self.root)
+        rc, out = self.capture(evals.collection.list_runs, self.root)
         self.assertIn("2/2 pass", out)
-        self.assertEqual(evals.resolve_run(self.root, "single"), rdir)
-        rc, out = self.capture(evals.analyze, self.root, rdir.name)
+        self.assertEqual(evals.collection.resolve_run(self.root, "single"), rdir)
+        rc, out = self.capture(evals.analyze.analyze, self.root, rdir.name)
         bundle = (rdir / "analysis-prompt.md").read_text()
         self.assertIn("## Patch", bundle)
         self.assertIn("Write hello.txt", bundle)
 
     def test_report_all_writes_missing_reports(self):
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
         self.assertEqual(rc, 0, out)
         done = next((self.root / "runs").iterdir())
         live = self.root / "runs" / "2026-01-01-hello-multi-long"     # status running: left alone
@@ -120,7 +126,7 @@ class EvalTests(_EvalBase):
         bad.mkdir()
         (bad / "run.json").write_text("{not json")
 
-        rc, out = self.capture(evals.report_all, self.root)          # done has a report: nothing to do
+        rc, out = self.capture(evals.report.report_all, self.root)          # done has a report: nothing to do
         self.assertEqual(rc, 1, out)                                  # the broken run.json is reported
         self.assertIn("every finished run already has a report", out)
         self.assertIn("--force rewrites", out)
@@ -129,19 +135,19 @@ class EvalTests(_EvalBase):
 
         bad.joinpath("run.json").unlink()                             # not a run any more
         (done / "report.md").unlink()
-        rc, out = self.capture(evals.report_all, self.root)
+        rc, out = self.capture(evals.report.report_all, self.root)
         self.assertEqual(rc, 0, out)
         self.assertIn("reported 1 run, 1 with every check passing", out)
         self.assertTrue((done / "report.md").exists())
         self.assertFalse((live / "report.md").exists())
 
         (done / "report.md").write_text("stale")
-        rc, out = self.capture(evals.report_all, self.root, force=True)
+        rc, out = self.capture(evals.report.report_all, self.root, force=True)
         self.assertEqual(rc, 0, out)
         self.assertIn("| has hello | pass |", (done / "report.md").read_text())
 
         with mock.patch.object(Sandbox, "verify", return_value=["no sandbox here"]):
-            rc, out = self.capture(evals.report_all, self.root, force=True)
+            rc, out = self.capture(evals.report.report_all, self.root, force=True)
         self.assertEqual(rc, 1)
         self.assertIn("stopped before the other runs", out)
 
@@ -181,30 +187,30 @@ class EvalTests(_EvalBase):
         done = fake_run("2026-01-04-hello-single-long", "complete")
         live = fake_run("2026-01-05-hello-multi-long", "running")
 
-        rc, out = self.capture(evals.clean, self.root, [])  # no terminal, no -y: only shows them
+        rc, out = self.capture(evals.clean.clean, self.root, [])  # no terminal, no -y: only shows them
         self.assertEqual(rc, 0)
         self.assertIn("3 runs to delete", out)
         self.assertIn("nothing deleted (-y deletes without asking)", out)
         self.assertTrue(failed.exists())
 
         deleted = []
-        with mock.patch.object(evals.cfg, "find_kilo", return_value=Path("/bin/kilo")), \
-                mock.patch.object(evals.kilo, "delete_session", side_effect=lambda k, sid: deleted.append(sid)):
-            rc, out = self.capture(evals.clean, self.root, [], assume_yes=True)
+        with mock.patch.object(evals.report.cfg, "find_kilo", return_value=Path("/bin/kilo")), \
+                mock.patch.object(evals.report.kilo, "delete_session", side_effect=lambda k, sid: deleted.append(sid)):
+            rc, out = self.capture(evals.clean.clean, self.root, [], assume_yes=True)
         self.assertEqual(rc, 0, out)
         self.assertEqual([p.name for p in sorted(runs.iterdir())], [done.name, live.name])
         self.assertEqual(deleted, ["ses_a", "ses_b"])
         self.assertEqual(outside.read_text(), "keep me")
         self.assertFalse(interrupted.exists() or leftover.exists())
 
-        rc, out = self.capture(evals.clean, self.root, [])
+        rc, out = self.capture(evals.clean.clean, self.root, [])
         self.assertIn("no failed or interrupted runs", out)
 
-        with self.assertRaisesRegex(evals.EvalError, "marked running"):
-            evals.clean(self.root, ["2026-01-05"], assume_yes=True)
-        rc, out = self.capture(evals.clean, self.root, ["2026-01-05"], force=True, assume_yes=True)
+        with self.assertRaisesRegex(evals.collection.EvalError, "marked running"):
+            evals.clean.clean(self.root, ["2026-01-05"], assume_yes=True)
+        rc, out = self.capture(evals.clean.clean, self.root, ["2026-01-05"], force=True, assume_yes=True)
         self.assertFalse(live.exists())
-        rc, out = self.capture(evals.clean, self.root, ["2026-01-04"], assume_yes=True)  # named: any status
+        rc, out = self.capture(evals.clean.clean, self.root, ["2026-01-04"], assume_yes=True)  # named: any status
         self.assertFalse(done.exists())
 
     def test_collected_run_deletes_its_kilo_sessions(self):
@@ -215,18 +221,18 @@ class EvalTests(_EvalBase):
         log = self.tmp / "kilo-calls.jsonl"
         os.environ["FAKE_KILO_LOG"] = str(log)
         self.addCleanup(os.environ.pop, "FAKE_KILO_LOG", None)
-        rc, out = self.capture(evals.drop_sessions, rdir)
+        rc, out = self.capture(evals.report.drop_sessions, rdir)
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         self.assertEqual([c for c in calls if c[:2] == ["session", "delete"]],
                          [["session", "delete", "ses_one"], ["session", "delete", "ses_two"]])
         self.assertIn("deleted the run's 2 Kilo sessions", out)
-        self.assertEqual(evals._run_sessions(rdir), [])                # marked, so nothing tries again
+        self.assertEqual(evals.report._run_sessions(rdir), [])                # marked, so nothing tries again
 
     def test_build_noise_is_not_a_change(self):
         script = json.loads((self.tmp / "script.json").read_text())
         script[0]["shell"].append("mkdir -p test.dSYM/Contents && touch test.dSYM/Contents/Info.plist .DS_Store")
         (self.tmp / "script.json").write_text(json.dumps(script))
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
         self.assertEqual(rc, 0, out)
         rdir = next((self.root / "runs").iterdir())
         repo = rdir / "repo"
@@ -239,7 +245,7 @@ class EvalTests(_EvalBase):
         g = ["git", "-C", str(repo)]
         subprocess.run(g + ["add", "-f", "test.dSYM"], check=True)
         subprocess.run(g + ["commit", "-qm", "noise"], check=True)
-        rc, out = self.capture(evals.report, rdir, self.root)
+        rc, out = self.capture(evals.report.report, rdir, self.root)
         info = json.loads((rdir / "run.json").read_text())
         self.assertEqual(info["changed_files"], ["hello.txt", "notes.txt"])
         self.assertEqual(info["outside_allowed"], ["notes.txt"])
@@ -253,7 +259,7 @@ class EvalTests(_EvalBase):
                                f"printf '#!/bin/sh\\ntouch {marker}\\n' > .git/hooks/pre-commit",
                                "chmod +x .git/hooks/pre-commit"]
         (self.tmp / "script.json").write_text(json.dumps(script))
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
         self.assertEqual(rc, 1, out)
         self.assertIn("git options that run programs (core.fsmonitor)", out)
         self.assertFalse(marker.exists())
@@ -264,7 +270,7 @@ class EvalTests(_EvalBase):
         script[0]["shell"] += [f"printf '#!/bin/sh\\ntouch {marker}\\n' > .git/hooks/pre-commit",
                                "chmod +x .git/hooks/pre-commit"]
         (self.tmp / "script.json").write_text(json.dumps(script))
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
         self.assertEqual(rc, 0, out)
         self.assertFalse(marker.exists())
 
@@ -272,12 +278,12 @@ class EvalTests(_EvalBase):
         script = json.loads((self.tmp / "script.json").read_text())
         script[0]["shell"] = [f"cd / && rm -rf {self.root}/runs/*"]   # the run folder disappears mid-run
         (self.tmp / "script.json").write_text(json.dumps(script))
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
         self.assertEqual(rc, 1)
         self.assertIn("is gone", out)
 
     def test_run_with_any_kilo_model(self):
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single",
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single",
                                model="cloud/big-model")
         self.assertEqual(rc, 0, out)
         rdir = next((self.root / "runs").iterdir())
@@ -287,7 +293,7 @@ class EvalTests(_EvalBase):
                          ("cloud/big-model", False, None, None))
         preflight.ensure_server.assert_not_called()
         self.assertIn("model `cloud/big-model` (variant high)", (rdir / "report.md").read_text())
-        rc, out = self.capture(evals.list_runs, self.root)
+        rc, out = self.capture(evals.collection.list_runs, self.root)
         self.assertIn("cloud/big-model", out)
 
     def test_peeking_at_hidden_checks_is_flagged(self):
@@ -305,13 +311,13 @@ class EvalTests(_EvalBase):
                 "status": "completed", "input": {"filePath": "pointer_test.c"}, "output": "own test file"}}},
         ]
         (self.tmp / "script.json").write_text(json.dumps(script))
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
         rdir = next((self.root / "runs").iterdir())
         info = json.loads((rdir / "run.json").read_text())
         self.assertEqual([(a["tool"], a["where"]) for a in info["hidden_access"]], [("read", "input"), ("bash", "output")])
         self.assertIn("touched hidden checks", out)
         self.assertIn("Possible access to hidden checks", (rdir / "report.md").read_text())
-        rc, out = self.capture(evals.analyze, self.root, rdir.name)
+        rc, out = self.capture(evals.analyze.analyze, self.root, rdir.name)
         self.assertIn("secret_test.c", (rdir / "analysis-prompt.md").read_text())
 
     def test_single_mode_time_limit(self):
@@ -320,7 +326,7 @@ class EvalTests(_EvalBase):
         script[0]["sleep"] = 60
         (self.tmp / "script.json").write_text(json.dumps(script))
         start = _time.monotonic()
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single", max_minutes=0.03)
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single", max_minutes=0.03)
         self.assertLess(_time.monotonic() - start, 30)
         rdir = next((self.root / "runs").iterdir())
         info = json.loads((rdir / "run.json").read_text())
@@ -330,22 +336,22 @@ class EvalTests(_EvalBase):
         self.assertIn("status: **timeout**", (rdir / "report.md").read_text())
 
     def test_dry_run_and_unknown_problem(self):
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), dry_run=True)
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), dry_run=True)
         self.assertEqual(rc, 0)
         self.assertIn("24 h, until", out)  # default limit, shown up front
         self.assertEqual(list((self.root / "runs").iterdir()), [])
-        with self.assertRaises(evals.EvalError):
-            evals.load_problem(self.root, "nope")
+        with self.assertRaises(evals.collection.EvalError):
+            evals.collection.load_problem(self.root, "nope")
 
     def test_find_root(self):
         # find_root resolves symlinks (/var -> /private/var on macOS)
-        self.assertEqual(evals.find_root(self.tmp), self.root.resolve())
-        self.assertEqual(evals.find_root(self.root / "problems" / "hello"), self.root.resolve())
-        with self.assertRaises(evals.EvalError):
-            evals.find_root(Path("/"))
+        self.assertEqual(evals.collection.find_root(self.tmp), self.root.resolve())
+        self.assertEqual(evals.collection.find_root(self.root / "problems" / "hello"), self.root.resolve())
+        with self.assertRaises(evals.collection.EvalError):
+            evals.collection.find_root(Path("/"))
 
     def test_integrity_markers(self):
-        markers = evals.integrity_markers(self.root, "hello")
+        markers = evals.checks.integrity_markers(self.root, "hello")
         self.assertIn("problems/hello", markers)
         self.assertIn("reference.patch", markers)
         self.assertNotIn("evals/tasks", markers)
@@ -353,25 +359,25 @@ class EvalTests(_EvalBase):
     def test_scrub(self):
         repo = self.tmp / "r"
         text = f"{repo}/a.c and {self.home}/x"
-        self.assertEqual(evals.scrub(text, repo), "<repo>/a.c and ~/x")
+        self.assertEqual(evals.collection.scrub(text, repo), "<repo>/a.c and ~/x")
 
 
 class AuthoringTests(_EvalBase):
     def test_new_problem_scaffold_and_check(self):
         src = json.loads((self.root / "problems/hello/problem.json").read_text())["repo"]
-        rc, out = self.capture(evals.new_problem, self.root, "feature-x", src, description="demo")
+        rc, out = self.capture(evals.authoring.new_problem, self.root, "feature-x", src, description="demo")
         self.assertEqual(rc, 0, out)
         tdir = self.root / "problems/feature-x"
         spec = json.loads((tdir / "problem.json").read_text())
         self.assertEqual(len(spec["commit"]), 7)          # pinned to the repo's HEAD
         self.assertTrue((tdir / "PROMPT.md").exists())
         self.assertTrue((tdir / "check/README.md").exists())
-        with self.assertRaises(evals.EvalError):
-            evals.new_problem(self.root, "feature-x", src)
-        with self.assertRaises(evals.EvalError):
-            evals.new_problem(self.root, "Feature X", src)
+        with self.assertRaises(evals.collection.EvalError):
+            evals.authoring.new_problem(self.root, "feature-x", src)
+        with self.assertRaises(evals.collection.EvalError):
+            evals.authoring.new_problem(self.root, "Feature X", src)
         # the scaffolded hidden test fails on the baseline until it is written
-        rc, out = self.capture(evals.check_problem, self.root, "feature-x")
+        rc, out = self.capture(evals.authoring.check_problem, self.root, "feature-x")
         self.assertIn("hidden tests failed", out)
         self.assertIn("hidden tests not written yet", out)
 
@@ -381,13 +387,13 @@ class AuthoringTests(_EvalBase):
         (ref / "reference.patch").write_text(
             "diff --git a/hello.txt b/hello.txt\nnew file mode 100644\nindex 0000000..ce01362\n"
             "--- /dev/null\n+++ b/hello.txt\n@@ -0,0 +1 @@\n+hello\n")
-        rc, out = self.capture(evals.check_problem, self.root, "hello")
+        rc, out = self.capture(evals.authoring.check_problem, self.root, "hello")
         self.assertEqual(rc, 0, out)
         self.assertIn("the reference solution passes every check", out)
         (ref / "reference.patch").write_text(
             "diff --git a/hello.txt b/hello.txt\nnew file mode 100644\nindex 0000000..e3a4b3f\n"
             "--- /dev/null\n+++ b/hello.txt\n@@ -0,0 +1 @@\n+bye\n")
-        rc, out = self.capture(evals.check_problem, self.root, "hello")
+        rc, out = self.capture(evals.authoring.check_problem, self.root, "hello")
         self.assertEqual(rc, 1)
         self.assertIn("the reference solution fails", out)
 
@@ -395,43 +401,39 @@ class AuthoringTests(_EvalBase):
         sol = self.tmp / "solution"
         sol.mkdir()
         (sol / "hello.txt").write_text("hello\n")
-        rc, out = self.capture(evals.check_problem, self.root, "hello", str(sol))
+        rc, out = self.capture(evals.authoring.check_problem, self.root, "hello", str(sol))
         self.assertEqual(rc, 0, out)
         self.assertIn("every check passes", out)
         (sol / "hello.txt").write_text("bye\n")
-        rc, out = self.capture(evals.check_problem, self.root, "hello", str(sol))
+        rc, out = self.capture(evals.authoring.check_problem, self.root, "hello", str(sol))
         self.assertEqual(rc, 1)
 
     def test_check_summary_prefers_test_counts(self):
-        self.assertEqual(evals._check_summary("ok: compiles with -std=c89\npointer tests: 3 passed, 1 failed\n"),
+        self.assertEqual(evals.checks._check_summary("ok: compiles with -std=c89\npointer tests: 3 passed, 1 failed\n"),
                          "pointer tests: 3 passed, 1 failed")
-        self.assertEqual(evals._check_summary("building\nFAIL: missing symbol\nld: error\n"),
+        self.assertEqual(evals.checks._check_summary("building\nFAIL: missing symbol\nld: error\n"),
                          "FAIL: missing symbol")
-        self.assertEqual(evals._check_summary('FAIL: does not link\n13 | printf("FAIL: %s", x);\nld: error\n'),
+        self.assertEqual(evals.checks._check_summary('FAIL: does not link\n13 | printf("FAIL: %s", x);\nld: error\n'),
                          "FAIL: does not link")
 
 
 class SandboxGateTests(_EvalBase):
     def test_checks_refuse_to_run_without_a_working_sandbox(self):
         with mock.patch.object(Sandbox, "verify", return_value=["sandboxed commands can reach the network"]):
-            with self.assertRaises(evals.EvalError):
-                self.capture(evals.check_problem, self.root, "hello")
-            evals.ALLOW_UNSANDBOXED = True
-            try:
-                rc, out = self.capture(evals.check_problem, self.root, "hello")
-            finally:
-                evals.ALLOW_UNSANDBOXED = False
+            with self.assertRaises(evals.collection.EvalError):
+                self.capture(evals.authoring.check_problem, self.root, "hello")
+            rc, out = self.capture(evals.authoring.check_problem, self.root, "hello", unsafe=True)
         self.assertIn("WITHOUT a sandbox", out)
 
     def test_secrets_in_artifacts_are_flagged_and_block_analysis(self):
-        rc, out = self.capture(evals.run, self.root, "hello", Settings.load(), mode="single")
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
         rdir = next((self.root / "runs").iterdir())
         key = "-----BEGIN OPENSSH " + "PRIVATE KEY-----"
         (rdir / "logs" / "iter-01.jsonl").write_text(json.dumps({"type": "text", "part": {"text": key}}) + "\n")
-        rc, out = self.capture(evals.report, rdir, self.root)
+        rc, out = self.capture(evals.report.report, rdir, self.root)
         self.assertIn("possible secrets", out)
         self.assertIn("Possible secrets", (rdir / "report.md").read_text())
-        rc, out = self.capture(evals.analyze, self.root, rdir.name, model="cloud/model")
+        rc, out = self.capture(evals.analyze.analyze, self.root, rdir.name, model="cloud/model")
         self.assertEqual(rc, 1)
         self.assertIn("may contain secrets", out)
 
@@ -439,7 +441,7 @@ class SandboxGateTests(_EvalBase):
 class SuiteTests(_EvalBase):
     def setUp(self):
         super().setUp()
-        from bonsai import suites
+        from bonsai.evals import suites
         self.suites = suites
         script = json.loads((self.tmp / "script.json").read_text())
         (self.tmp / "script.json").write_text(json.dumps(script * 5))
@@ -462,7 +464,7 @@ class SuiteTests(_EvalBase):
                  "output_tokens": 20_000, "cost": cost / 2}]
         (rdir / "logs" / "iterations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
         info = {"id": rid, "problem": "hello", "mode": mode, "model": model, "status": "complete"}
-        info["metrics"] = evals.metrics(rdir)
+        info["metrics"] = evals.report.metrics(rdir)
         (rdir / "run.json").write_text(json.dumps(info))
         return rdir
 
@@ -504,7 +506,7 @@ class SuiteTests(_EvalBase):
             rc, out = self.capture(self.suites.run, self.root, "paid", Settings.load(), list_only=True)
         self.assertIn("≈ $3.00", out)
         self.assertIn("estimated cost of 2 cloud runs: $3.39–$4.20", out)   # 3.00 + the cached estimate
-        rc, out = self.capture(evals.list_runs, self.root)
+        rc, out = self.capture(evals.collection.list_runs, self.root)
         self.assertIn("cost", out)
         self.assertIn("$3.00", out)                                     # what the cloud run cost
 
@@ -518,7 +520,7 @@ class SuiteTests(_EvalBase):
     def test_cloud_suite_needs_a_yes(self):
         (self.root / "suites" / "paid.txt").write_text("hello --mode single -m prov/x\n")
         with mock.patch.object(self.suites, "_kilo_models", return_value={"prov/x"}), \
-                mock.patch.object(evals, "run") as fake, mock.patch("sys.stdin.isatty", return_value=False):
+                mock.patch.object(evals.run, "run") as fake, mock.patch("sys.stdin.isatty", return_value=False):
             rc, out = self.capture(self.suites.run, self.root, "paid", Settings.load())
             self.assertEqual(rc, 1)
             self.assertIn("start it with -y", out)
@@ -548,7 +550,7 @@ class SuiteTests(_EvalBase):
         self.assertIn("A test suite", out)
 
     def test_interrupted_run_stops_the_suite_and_is_retried(self):
-        with mock.patch.object(evals, "run", return_value=130) as fake:
+        with mock.patch.object(evals.run, "run", return_value=130) as fake:
             rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load())
         self.assertEqual(rc, 130)
         self.assertEqual(fake.call_count, 1)
@@ -563,7 +565,7 @@ class SuiteTests(_EvalBase):
         self.assertEqual(len(entries[0].attempts), 1)
 
     def test_unknown_suite(self):
-        with self.assertRaises(evals.EvalError):
+        with self.assertRaises(evals.collection.EvalError):
             self.suites.parse(self.root, "nope", Settings.load())
 
     def test_profiles_defined_in_the_suite(self):
@@ -575,7 +577,7 @@ class SuiteTests(_EvalBase):
             'profile bad {"context": "big"}\n'
             'profile typo {"contxt": 1}\n'
             "hello --mode single -p typo\n")
-        with mock.patch.object(evals, "run", return_value=0) as fake:
+        with mock.patch.object(evals.run, "run", return_value=0) as fake:
             rc, out = self.capture(self.suites.run, self.root, "window", Settings.load())
         self.assertEqual(rc, 0, out)
         self.assertEqual(fake.call_count, 1)
@@ -611,7 +613,7 @@ class SuiteTests(_EvalBase):
 
     def test_quick_failures_stop_the_suite(self):
         (self.root / "suites" / "three.txt").write_text("hello -p long\nhello -p lite\nhello -p fast\n")
-        with mock.patch.object(evals, "run", return_value=1) as fake:
+        with mock.patch.object(evals.run, "run", return_value=1) as fake:
             rc, out = self.capture(self.suites.run, self.root, "three", Settings.load())
         self.assertEqual(rc, 1)
         self.assertEqual(fake.call_count, 2)
@@ -619,7 +621,7 @@ class SuiteTests(_EvalBase):
 
     def test_setup_problems_stop_before_the_first_run(self):
         with mock.patch.object(self.suites, "require_kilo_setup", side_effect=SystemExit(1)), \
-                mock.patch.object(evals, "run") as fake:
+                mock.patch.object(evals.run, "run") as fake:
             with self.assertRaises(SystemExit):
                 self.capture(self.suites.run, self.root, "nightly", Settings.load())
         fake.assert_not_called()
@@ -636,7 +638,7 @@ class SuiteTests(_EvalBase):
 
     def test_a_suite_waits_for_another_local_run(self):
         other = [{"project": str(self.tmp / "x"), "pid": 4242, "local": True, "profile": "max"}]
-        with mock.patch("bonsai.runners.running_tasks", return_value=other), mock.patch.object(evals, "run") as run:
+        with mock.patch("bonsai.runners.running_tasks", return_value=other), mock.patch.object(evals.run, "run") as run:
             rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load(), assume_yes=True)
         self.assertEqual(rc, 1)
         run.assert_not_called()
@@ -661,11 +663,11 @@ class ReportSessionsTests(unittest.TestCase):
                 {"n": 2, "task": "T1", "started": "2026-12-02T20:30:00", "seconds": 900, "tools": 7, "tool_errors": 1, "peak_context": 30000,
                  "task_status": "done", "rc": 0, "avg_tok_per_s": 5.5, "peak_wired_gb": 12.1}]
         (tmp / "logs" / "iterations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
-        lines = evals._sessions_markdown(tmp, 98304)
+        lines = evals.report._sessions_markdown(tmp, 98304)
         self.assertIn("## Sessions", lines)
         self.assertIn("| 02 | 20:30 | T1 | done | 15m00s | 7 (1✗) | 30.0K  30% | 5.5 | 12.1 GB |  |  |", lines)
         (tmp / "logs" / "iterations.jsonl").write_text(json.dumps(recs[0]) + "\n")
-        self.assertEqual(evals._sessions_markdown(tmp, 98304), [])     # one session: nothing to compare
+        self.assertEqual(evals.report._sessions_markdown(tmp, 98304), [])     # one session: nothing to compare
 
 
 class EvalOverviewTests(_EvalBase):
