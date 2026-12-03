@@ -23,6 +23,9 @@ and shorter docs. Nothing to migrate by hand; old layouts are no longer read.
 
 ### Command line
 
+- Sessions show when they ran: `12m22s · 14:08–14:20` after each one, and a
+  "started" column in the session table at the end of a run and in eval reports.
+- Bash completion works with macOS's bash 3.2.
 - `bonsai --help` lists `task` once and groups status, watch and clean.
 - Shared options read the same in every command.
 - `bonsai task -y` and `bonsai bench -y`; bench asks before unloading a model
@@ -36,6 +39,9 @@ and shorter docs. Nothing to migrate by hand; old layouts are no longer read.
 - `task.py` split into `task`, `preflight`, `session`, `summary`, `runners`,
   `watch` and `clean`; help rendering moved from `cli.py` to `clihelp.py`;
   `secrets.py` renamed `secretscan.py`.
+- `evals.py` is now the `bonsai.evals` package, one module per eval command,
+  with `suites` inside it; `--unsafe-no-sandbox` is passed down explicitly
+  instead of through a module global.
 - One registry of running runs (`~/.local/state/bonsai/runners/`) instead of
   two; `active-task.json` is gone.
 - Removed: the pre-0.2.0 lock directory, the `tasks/` eval layout and
@@ -44,7 +50,7 @@ and shorter docs. Nothing to migrate by hand; old layouts are no longer read.
 ### Docs
 
 - `docs/html/` is built (`python3 tools/gendocs.py`) and published with GitHub
-  Pages instead of being committed.
+  Pages instead of being committed. The API reference covers subpackages.
 - README and the eval guide are about half as long; remote mode and running
   agents under a separate account moved to the security guide.
 
