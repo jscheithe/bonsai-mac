@@ -13,7 +13,8 @@ evals/
     check/               hidden tests the agent never sees, and reference.patch
   suites/<name>.txt      a queue of runs (`bonsai eval suite`)
   benches/<suite>/       results of a suite's `bench` lines, one JSON file each
-  runs/<run-id>/         one run: <date>-<problem>-<mode>-<profile>
+  runs/<run-id>/         one run: <date>-<machine>-<problem>-<mode>-<profile>,
+                         e.g. 2026-12-03-2019-m1pro-16g-parson-json-pointer-multi-long
     run.json, report.md  settings, versions, status, metrics, check results
     changes.patch        everything the agent changed; commits.txt, one commit per session
     logs/, plan/         every Kilo event; the final .bonsai/ plan and journal
@@ -134,6 +135,30 @@ something, `--model` refuses to send it (`--allow-secrets` overrides).
 The hidden checks aren't tamper-proof: Kilo's sandbox doesn't restrict reads.
 So the report scans every tool call for the problem's folder, `reference.patch`
 and other runs, and lists hits under "Possible access to hidden checks".
+
+## Sharing your results
+
+Runs from other Macs make these numbers worth much more. To send yours:
+
+```sh
+bonsai eval share --dry-run       # what would go, and the pull request text
+bonsai eval share                 # every finished run and benchmark git doesn't have yet
+bonsai eval share 1411-m1pro      # or name runs (any unique part of the id)
+```
+
+It checks each run (finished, `report.md` written), then scans every file for
+API keys and for what names you or your Mac: your home folder, user name and
+computer name. `ls -l` output in a log carries your user name, for example.
+Those it offers to replace with `~`, `<user>` and `<computer>`; a possible key
+stops it. Then it commits just those files on top of the repository's main
+branch, pushes them to a branch (forking the repository if you can't push to
+it) and opens the pull request with [gh](https://cli.github.com). Your working
+copy and current branch stay as they are. Without `gh` it leaves a local branch
+and prints the two steps to finish by hand.
+
+Run names start with the date and a machine tag (`m1pro-16g`, `m4-24g`), so
+runs from different Macs sit side by side. Every `run.json` also records the
+macOS, llama-server and bonsai versions.
 
 ## Adding a problem
 

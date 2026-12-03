@@ -37,7 +37,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
                             default_profile=spec.get("profile") or settings.task_profile)
     prompt = (pdir / spec.get("prompt", "PROMPT.md")).read_text()
     slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower()).strip("-")
-    run_id = f"{datetime.now():%Y-%m-%d-%H%M}-{problem}-{mode}-{slug}"
+    tag = cfg.machine_tag()
+    run_id = f"{datetime.now():%Y-%m-%d-%H%M}-{tag}-{problem}-{mode}-{slug}"
     rdir = root / "runs" / run_id
     n = 2
     while rdir.exists():  # two runs of the same setup within a minute (e.g. one failed right away)
@@ -77,7 +78,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         "repo": spec["repo"], "commit": spec["commit"], "baseline": baseline,
         "started": datetime.now().isoformat(timespec="seconds"), "status": "running",
         "bonsai": __version__, "kilo": _tool_version([str(k), "--version"]),
-        "machine": _machine(),
+        "machine": _machine(), "machine_tag": tag, "macos": cfg.macos_version() or None,
+        "llama_server": llama_version(settings) if target.profile else None,
     }
     if suite:
         info.update(suite=suite, suite_entry=suite_entry)
@@ -143,6 +145,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         ui.fail(f"collecting the results failed: {exc}")
         ui.hint(f"retry with: bonsai eval report {rdir.name}")
         return 1
+    if status in ("complete", "timeout", "stopped") and not suite:
+        ui.hint(f"to add it to the shared results (a pull request): bonsai eval share {rdir.name}")
     return 0 if status == "complete" else 130 if status == "interrupted" else 1
 
 
@@ -216,6 +220,19 @@ def save_server_log(dest: Path, mark: tuple[int, int]) -> None:
 def _machine() -> str:
     chip, mem = cfg.machine_summary()
     return f"{chip} · {mem:.0f} GB" if mem else str(chip)
+
+
+def llama_version(settings: Settings) -> str:
+    """'12720 (33aeb17)': llama-server's build number and commit."""
+    path = cfg.find_llama_server(settings)
+    if path is None:
+        return ""
+    try:
+        res = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r"version:\s*(\d+)\s*\((\w+)\)", res.stdout + res.stderr)
+    return f"{m.group(1)} ({m.group(2)})" if m else ""
 
 
 def _tool_version(cmd: list[str]) -> str:

@@ -377,6 +377,25 @@ def is_mac() -> bool:
     return sys.platform == "darwin"
 
 
+def machine_tag(chip: str | None = None, mem: float | None = None) -> str:
+    """'m1pro-16g': chip and memory, short enough for run names, so runs from different
+    Macs can sit side by side in one evals/ folder. Without arguments: this machine."""
+    if chip is None:
+        chip, mem = machine_summary()
+    name = re.sub(r"[^a-z0-9]", "", re.sub(r"(?i)^apple\s+", "", chip or "").lower())[:12] or "unknown"
+    return f"{name}-{round(mem)}g" if mem else name
+
+
+def machine_tag_of(machine: str) -> str:
+    """The tag for a run.json `machine` value like 'Apple M1 Pro · 16 GB' (older runs)."""
+    m = re.match(r"(.*?)\s*·\s*([\d.]+)\s*GB", machine or "")
+    return machine_tag(m.group(1), float(m.group(2))) if m else machine_tag(machine or "unknown", None)
+
+
+def macos_version() -> str:
+    return platform.mac_ver()[0] if is_mac() else ""
+
+
 def machine_summary() -> tuple[str, float | None]:
     """('Apple M1 Pro', 16.0) on a Mac; best effort elsewhere."""
     chip, mem = platform.machine(), None

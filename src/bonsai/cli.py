@@ -319,7 +319,7 @@ def cmd_autostart(a, s: Settings) -> int:
 
 
 def cmd_eval(a, s: Settings) -> int:
-    from .evals import analyze, authoring, clean, collection, report, run, suites
+    from .evals import analyze, authoring, clean, collection, report, run, share, suites
     from .evals.collection import EvalError
     unsafe = bool(getattr(a, "unsafe_no_sandbox", False))
     try:
@@ -367,6 +367,8 @@ def cmd_eval(a, s: Settings) -> int:
             return clean.clean(root, a.runs, force=a.force, assume_yes=a.yes)
         if a.eval_cmd == "analyze":
             return analyze.analyze(root, a.run, model=a.model or "", force=a.allow_secrets)
+        if a.eval_cmd == "share":
+            return share.share(root, a.runs, dry_run=a.dry_run, assume_yes=a.yes, force=a.force)
     except EvalError as exc:
         ui.fail(str(exc))
         return 1
@@ -572,6 +574,18 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("run", help="run id (or a unique part of it)")
     e.add_argument("-m", "--model", help="Kilo model for the analysis, e.g. anthropic/claude-sonnet-4-5")
     e.add_argument("--allow-secrets", action="store_true", help="send it even if it may contain secrets")
+    e = esub.add_parser("share", help="offer finished runs and benchmarks as a pull request to bonsai-mac",
+                        description="Check finished runs and benchmark results for personal details and keys, "
+                                    "then open a pull request with them (gh), without touching your working copy.",
+                        epilog="examples:\n  bonsai eval share                  # everything finished that git "
+                               "doesn't have yet\n  bonsai eval share 1411-m1pro       # one run\n"
+                               "  bonsai eval share --dry-run        # show what would be shared",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    e.add_argument("runs", nargs="*", metavar="run",
+                   help="run ids or benchmark files (or unique parts); default: all finished, not in git yet")
+    e.add_argument("--dry-run", action="store_true", help="check and show the pull request; change nothing")
+    e.add_argument("-y", "--yes", action="store_true", help="don't ask (replace personal details, open the PR)")
+    e.add_argument("--force", action="store_true", help="share even if the check finds possible secrets")
 
     sp = add("completion", cmd_completion, "Print the tab-completion script for zsh or bash.",
              epilog="examples:\n  bonsai setup                         # offers to install it\n"

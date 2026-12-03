@@ -94,6 +94,14 @@ anywhere, keys can end up in logs or patches. [[secretscan.scan_tree]] checks th
 formats ([[secretscan.PATTERNS]]); hits are listed in the report, and [[evals.analyze.analyze]] refuses to send such a run to a
 model unless you pass <code>--force</code>. The scanner reports line numbers, never the secret.</p>
 
+<h2 id="share">Sharing results</h2>
+<p><code>bonsai eval share</code> ([[evals.share.share]]) turns finished runs and benchmark files into a pull request.
+It picks the ones git doesn't have yet, checks them ([[evals.share.check]]: finished, reported, no possible key, nothing
+naming you or your Mac) and offers to replace home folder, user and computer names ([[evals.share.redact]]). The commit is
+built with a temporary index on top of the repository's default branch ([[evals.share._commit]]), so the working copy and
+the current branch stay untouched, and <code>gh</code> pushes it (to a fork if needed) and opens the pull request. Run
+names carry a machine tag ([[config.machine_tag]]) so runs from different Macs sort side by side.</p>
+
 <h2 id="metrics">The numbers</h2>
 <p>[[evals.report.metrics]] sums the per-session records (or, for old runs, re-reads the event logs): sessions and failed
 sessions, wall time, tool calls and errors, tokens processed, peak context, compactions and when the first one

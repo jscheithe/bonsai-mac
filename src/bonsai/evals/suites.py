@@ -562,11 +562,11 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
     server.unload_all(suite.settings)
     out = benches_dir(root, suite.name)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"{started:%Y-%m-%d-%H%M}-{profile.name}.json"
-    n = 2
+    tag = cfg.machine_tag()
+    stem = f"{started:%Y-%m-%d-%H%M}-{tag}-{profile.name}"
+    path, n = out / f"{stem}.json", 2
     while path.exists():
-        path = out / f"{started:%Y-%m-%d-%H%M}-{profile.name}-{n}.json"
-        n += 1
+        path, n = out / f"{stem}-{n}.json", n + 1
     ok = bool(results) and not all(r.error for r in results)
     chip, mem = cfg.machine_summary()
     info = {
@@ -575,6 +575,8 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
         "sizes": e.size_list, "max_tokens": e.max_tokens,
         "started": started.isoformat(timespec="seconds"), "seconds": round(time.monotonic() - t0),
         "bonsai": __version__, "machine": f"{chip} · {mem:.0f} GB" if mem else str(chip),
+        "machine_tag": tag, "macos": cfg.macos_version() or None,
+        "llama_server": eval_run.llama_version(suite.settings) or None,
         "server_flags": cfg.SERVER_FLAGS,
         "idle_wired_gb": round(idle.wired / 2**30, 2) if idle else None,
         "idle_swap_gb": round(idle.swap_used / 2**30, 2) if idle else None,
@@ -677,4 +679,5 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
             caffeinate.terminate()
     ui.say("")
     show(parse(root, name, settings))
+    ui.hint("to add the results to the shared ones (a pull request): bonsai eval share")
     return 1 if failed else 0

@@ -38,6 +38,15 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
   and the model server's footprint, and asks for a longer answer, so decode
   speed is timed over all `--max-tokens`.
 
+- `bonsai eval share` offers finished runs and benchmarks as a pull request:
+  it checks them, offers to replace your home folder, user and computer names,
+  stops on possible keys, and commits only those files on a branch (forking if
+  needed) without touching your working copy. Eval runs and suites end with a
+  one-line pointer to it.
+- Run names and benchmark files carry a machine tag after the date
+  (`2026-12-03-2019-m1pro-16g-parson-json-pointer-multi-long`), and `run.json`
+  records the macOS and llama-server versions.
+
 ### Task runs
 
 - A session holding 32K tokens or more ends at its first step after midnight,
