@@ -77,8 +77,12 @@ class ShareTests(unittest.TestCase):
         return rdir
 
     def test_dry_run_changes_nothing(self):
-        rc = share.share(self.root, [], dry_run=True)
+        with mock.patch.object(share.ui, "ok") as ok, mock.patch.object(share.ui, "hint") as hint:
+            rc = share.share(self.root, [], dry_run=True)
         self.assertEqual(rc, 0)
+        said = " ".join(str(c) for c in ok.call_args_list + hint.call_args_list)
+        self.assertIn("no keys in the formats bonsai knows", said)
+        self.assertIn("a pull request is public", said)
         self.assertIn("alice", (self.done / "logs" / "iter-01.jsonl").read_text())
         self.assertEqual(git(self.clone, "branch", "--list", "results/*"), "")
 

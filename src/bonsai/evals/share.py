@@ -300,6 +300,16 @@ def share(root: Path, refs: list[str], dry_run: bool = False, assume_yes: bool =
             ui.hint("or share anyway with --force, if those are not what they look like")
             return 1
     title, body = pr_text(paths)
+    files = sum(len(_files(p)) for p in paths)
+    if problems:   # --force
+        ui.warn(f"shared with --force: {len(problems)} finding(s) above stay in the files")
+    elif dry_run and mine:
+        ui.ok(f"checked {files} file(s): no keys in the formats bonsai knows; the {len(mine)} line(s) "
+              "naming you or your Mac would be replaced before sharing")
+    else:
+        ui.ok(f"checked {files} file(s): no keys in the formats bonsai knows, and no home folder, "
+              "user or computer name")
+    ui.hint("a pull request is public: anyone can read these files, including the agent's logs and code")
     if dry_run:
         ui.hint("dry run: nothing committed or pushed. The pull request would say:")
         ui.say("")
