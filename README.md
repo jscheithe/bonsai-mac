@@ -66,7 +66,8 @@ later session does exactly one task, then the runner ends it and starts the next
 one fresh. When a session's context is nearly full, the runner ends it before
 Kilo would compact, and the next session continues from the task's newest
 checkpoint. Each session shows the model's thinking (`∴`), its tool calls (`│`)
-and a summary: time, tool calls, peak context, speed and what comes next.
+and a summary: how long it took and when, tool calls, peak context, speed and
+what comes next. At the end, a table lists every session with its start time.
 
 - **Stop and resume** with Ctrl-C and `bonsai task`. Every project keeps its own
   plan; only one task should use the model at a time (bonsai asks first).

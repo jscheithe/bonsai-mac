@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from . import config as cfg
@@ -575,7 +576,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             ui.hint("resume with: bonsai task")
             return 130
 
-        took = summary.session_summary(result.seconds, s.compactions, cguard.fired)
+        took = summary.session_summary(result.seconds, s.compactions, cguard.fired, ended=datetime.now())
 
         if result.failed and daemon and lost_daemon(s, result) and lost < DAEMON_RETRIES:
             lost += 1

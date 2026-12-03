@@ -7,6 +7,7 @@ the real thing.
 """
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 os.environ.setdefault("FORCE_COLOR", "1")
@@ -74,7 +75,8 @@ def main() -> None:
     end = stats(6, 5, 31_200, 31_200, [6.1, 6.0, 5.9, 5.8, 5.9, 5.9], 31_400, 2_900, 44)
     end.add_memory(int(11.7 * GB), int(2.2 * GB), 0, "normal", 0)
     end.cache_read_tokens = 141_000
-    print(outcome_line("T2", "done", session_summary(742), "T3", 3, 11))
+    ended = datetime.now().replace(hour=14, minute=20, second=31)
+    print(outcome_line("T2", "done", session_summary(742, ended=ended), "T3", 3, 11))
     ui.kv(session_details(end, WINDOW))
     print()
     print(task_header(Task("T3", "write the array index parser (digits, no leading zeros, \"-\")", "pending",

@@ -253,6 +253,20 @@ def duration(seconds: float) -> str:
     return f"{s}s"
 
 
+def clock(when, now=None) -> str:
+    """'14:08' today, 'Wed 23:50' on another day."""
+    from datetime import datetime
+    now = now or datetime.now()
+    return f"{when:%H:%M}" if when.date() == now.date() else f"{when:%a %H:%M}"
+
+
+def clock_span(start, end, now=None) -> str:
+    """When something ran: '14:08–14:20', 'Wed 14:08–14:20', or 'Wed 23:50–Thu 00:12'."""
+    if start.date() == end.date():
+        return f"{clock(start, now)}–{end:%H:%M}"
+    return f"{clock(start, now)}–{clock(end, now)}"
+
+
 def time_limit(minutes: float, now=None) -> str:
     """'12 h, until 19:31' (or 'until Thu 07:31' when that is another day)."""
     from datetime import datetime, timedelta

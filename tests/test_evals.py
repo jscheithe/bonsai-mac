@@ -658,12 +658,12 @@ class ReportSessionsTests(unittest.TestCase):
         (tmp / "logs").mkdir()
         recs = [{"n": 1, "task": "T0", "seconds": 600, "tools": 4, "peak_context": 20000, "task_status": "done",
                  "rc": 0, "avg_tok_per_s": 6.0},
-                {"n": 2, "task": "T1", "seconds": 900, "tools": 7, "tool_errors": 1, "peak_context": 30000,
+                {"n": 2, "task": "T1", "started": "2026-12-02T20:30:00", "seconds": 900, "tools": 7, "tool_errors": 1, "peak_context": 30000,
                  "task_status": "done", "rc": 0, "avg_tok_per_s": 5.5, "peak_wired_gb": 12.1}]
         (tmp / "logs" / "iterations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
         lines = evals._sessions_markdown(tmp, 98304)
         self.assertIn("## Sessions", lines)
-        self.assertIn("| 02 | T1 | done | 15m00s | 7 (1✗) | 30.0K  30% | 5.5 | 12.1 GB |  |  |", lines)
+        self.assertIn("| 02 | 20:30 | T1 | done | 15m00s | 7 (1✗) | 30.0K  30% | 5.5 | 12.1 GB |  |  |", lines)
         (tmp / "logs" / "iterations.jsonl").write_text(json.dumps(recs[0]) + "\n")
         self.assertEqual(evals._sessions_markdown(tmp, 98304), [])     # one session: nothing to compare
 

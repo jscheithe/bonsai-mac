@@ -575,7 +575,8 @@ class TaskLoopTests(IsolatedTest):
 
     def test_run_report_table_and_trends(self):
         from bonsai import ui
-        recs = [dict(n=i + 1, task=f"T{i}", seconds=sec, tools=5, tool_errors=err, peak_context=pc,
+        starts = ["2026-12-02T20:20:03", "2026-12-02T23:10:00", "2026-12-03T00:02:00", "2026-12-03T00:08:00"]
+        recs = [dict(n=i + 1, started=starts[i], task=f"T{i}", seconds=sec, tools=5, tool_errors=err, peak_context=pc,
                      avg_tok_per_s=sp, peak_wired_gb=12.0, swap_growth_gb=sw, first_step_s=44, task_status=st,
                      rc=rc, ended_early=early, context_full=full)
                 for i, (sec, err, pc, sp, sw, st, rc, early, full) in enumerate([
@@ -584,9 +585,12 @@ class TaskLoopTests(IsolatedTest):
                     (300, 0, 20000, 6.2, 0.0, "in_progress", 1, "", False),
                     (900, 0, 40000, 5.8, 0.5, "done", 0, "", False)])]
         head, rows = summary.session_table(recs, 98304)
-        self.assertEqual([r[2] for r in rows], ["done", "context full", "failed", "done"])
-        self.assertEqual(rows[1][4], "5 (1✗)")
-        self.assertEqual(rows[1][5], "80.0K  81%")
+        self.assertEqual(head[:4], ["#", "started", "task", "result"])
+        self.assertEqual([r[1] for r in rows], ["Wed 20:20", "Wed 23:10", "Thu 00:02", "Thu 00:08"])  # two days
+        self.assertEqual([r[1] for r in summary.session_table(recs[:2], 98304)[1]], ["20:20", "23:10"])
+        self.assertEqual([r[3] for r in rows], ["done", "context full", "failed", "done"])
+        self.assertEqual(rows[1][5], "5 (1✗)")
+        self.assertEqual(rows[1][6], "80.0K  81%")
         rows, bars = summary.trend_rows(recs, columns=100)
         trends = {ui.strip_ansi(r[0]): r[1:] for r in rows}
         self.assertEqual(bars, 4)

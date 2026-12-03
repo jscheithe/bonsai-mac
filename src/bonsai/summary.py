@@ -2,6 +2,8 @@
 and the table and trend lines over all sessions of a run (also used in eval reports)."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 from . import events, ui
 
 def memory_bits(stats: events.Stats) -> list[str]:
@@ -45,9 +47,12 @@ def session_details(stats: events.Stats, window: int) -> list[tuple[str, str]]:
     return [(k, ui.muted(v) if "\x1b" not in v else v) for k, v in rows]
 
 
-def session_summary(seconds: float, compactions: int = 0, context_full: bool = False) -> str:
-    """What goes on the outcome line itself: the time, and anything unusual."""
+def session_summary(seconds: float, compactions: int = 0, context_full: bool = False,
+                    ended: datetime | None = None) -> str:
+    """What goes on the outcome line itself: how long and when (if `ended` is given), and anything unusual."""
     bits = [ui.duration(seconds)]
+    if ended is not None:
+        bits.append(ui.muted(ui.clock_span(ended - timedelta(seconds=seconds), ended)))
     if compactions:
         bits.append(ui.warn_text(f"compacted ×{compactions}"))
     if context_full:
@@ -144,15 +149,26 @@ def session_result(rec: dict) -> str:
     return {"done": "done", "blocked": "blocked", "split": "split"}.get(rec.get("task_status"), "continues")
 
 
+def _started(record: dict) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(record.get("started") or ""))
+    except ValueError:
+        return None
+
+
 def session_table(records: list[dict], window: int) -> tuple[list[str], list[list[str]]]:
-    """Header and plain-text rows, one per session: what it did, cost and needed."""
-    head = ["#", "task", "result", "time", "tools", "peak ctx", "t/s", "wired", "swap", "start-up"]
+    """Header and plain-text rows, one per session: when it started, what it did, cost and needed.
+    Start times show the weekday when the sessions span more than one day."""
+    head = ["#", "started", "task", "result", "time", "tools", "peak ctx", "t/s", "wired", "swap", "start-up"]
+    starts = [_started(r) for r in records]
+    one_day = len({s.date() for s in starts if s}) <= 1
     rows = []
-    for r in records:
+    for r, start in zip(records, starts):
         peak = r.get("peak_context") or 0
         ctx = ui.tokens(peak) + (f" {peak * 100 // window:>3}%" if window and peak else "")
         tools = str(r.get("tools") or 0) + (f" ({r['tool_errors']}✗)" if r.get("tool_errors") else "")
-        rows.append([f"{r.get('n', 0):02d}", str(r.get("task") or ""), session_result(r),
+        when = "" if start is None else f"{start:%H:%M}" if one_day else f"{start:%a %H:%M}"
+        rows.append([f"{r.get('n', 0):02d}", when, str(r.get("task") or ""), session_result(r),
                      ui.duration(r.get("seconds") or 0), tools, ctx,
                      f"{r['avg_tok_per_s']:.1f}" if r.get("avg_tok_per_s") else "",
                      f"{r['peak_wired_gb']:.1f} GB" if r.get("peak_wired_gb") else "",
@@ -212,11 +228,12 @@ def print_run_report(records: list[dict], window: int, columns: int | None = Non
     colour = {"done": ui.leaf, "failed": ui.error_text, "context full": ui.warn_text,
               "time limit": ui.warn_text, "blocked": ui.warn_text, "interrupted": ui.warn_text}
     for row in rows:
-        row[2] = colour.get(row[2], ui.muted)(row[2])
+        row[1] = ui.muted(row[1])
+        row[3] = colour.get(row[3], ui.muted)(row[3])
     ui.say("")
     ui.say("    " + ui.muted("sessions" + (f" (newest {len(shown)} of {len(records)})" if len(shown) < len(records)
                                             else "")))
-    ui.table(head, rows, align="rllrrrrrrr", indent=4)
+    ui.table(head, rows, align="rlllrrrrrrr", indent=4)
     if len(records) < 3:
         return
     trends, bars = trend_rows(records, columns)

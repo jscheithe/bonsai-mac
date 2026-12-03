@@ -325,7 +325,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             status = ("timeout" if result.timed_out else "interrupted" if result.interrupted
                       else "failed" if result.failed else "complete")
             st = result.stats
-            ui.say(f"  {ui.muted('session ended')}  " + session_summary(result.seconds, st.compactions))
+            ui.say(f"  {ui.muted('session ended')}  "
+                   + session_summary(result.seconds, st.compactions, ended=datetime.now()))
             ui.kv(session_details(st, target.context))
             _append_iteration(rdir, 1, result, target.name)
     except KeyboardInterrupt:
