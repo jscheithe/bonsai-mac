@@ -36,7 +36,7 @@ objects and fills in defaults).</p>
 <tr><td><code>title</code></td><td>one line; shown in the session title and the live view</td></tr>
 <tr><td><code>status</code></td><td><code>pending</code>, <code>in_progress</code>, <code>done</code> or <code>blocked</code> ([[plan.STATUSES]])</td></tr>
 <tr><td><code>effort</code></td><td><code>small</code> (anything else makes the runner warn: "the agent will split it")</td></tr>
-<tr><td><code>estimate_pct</code></td><td>share of the conversation budget the task should need; target [[plan.TARGET_PCT]]%, warning above [[plan.MAX_PCT]]%</td></tr>
+<tr><td><code>estimate_pct</code></td><td>share of the conversation budget the task should need; target [[plan.TARGET_PCT]]%, split above [[plan.MAX_PCT]]%. It caps how big the agent cuts tasks; it is no forecast, so bonsai does not show it: a session starts at about 16K tokens the agent does not count, and in the first eval runs tasks used 2–3.5 times their estimate on top of that</td></tr>
 <tr><td><code>files</code>, <code>read_files</code>, <code>read_ranges</code></td><td>what it edits, what it reads, and the line ranges used (<code>parson.c:1715-1790</code>). [[task.preflight_notes]] estimates <code>read_files</code> at ~3 bytes per token.</td></tr>
 <tr><td><code>verify</code></td><td>the command that proves the task is done (<code>make</code>, <code>make test</code>)</td></tr>
 <tr><td><code>progress</code></td><td>the latest checkpoint while in progress (<code>null</code> otherwise)</td></tr>

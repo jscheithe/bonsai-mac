@@ -725,6 +725,31 @@ class TaskLoopTests(IsolatedTest):
         self.assertNotIn("memory", [k for k, _ in summary.session_details(st, 98304)])
 
 
+class TaskHeaderTests(IsolatedTest):
+    """estimate_pct caps the agent's task size; it is no forecast, so it is not shown."""
+
+    def make(self, title="Parse the pointer", effort="small", est=8):
+        from bonsai.plan import Task
+        return Task(id="T3", title=title, status="pending", effort=effort, estimate_pct=est,
+                    read_files=[], raw={})
+
+    def test_header_is_terminal_wide_without_the_estimate(self):
+        from bonsai import ui
+        for title in ("Parse the pointer", "word " * 40):
+            line = ui.strip_ansi(task.task_header(self.make(title), 4))
+            self.assertEqual(len(line), 120, line)
+            self.assertNotIn("%", line)
+            self.assertIn("small", line)
+        self.assertEqual(len(ui.strip_ansi(task.task_header(self.make(effort=""), 4))), 120)
+
+    def test_an_oversized_task_is_noted_without_a_number(self):
+        plan = Plan(self.tmp)
+        notes = task.preflight_notes(self.make(est=30), plan, mock.Mock(profile=None))
+        self.assertEqual(len(notes), 1)
+        self.assertIn("split it first", notes[0])
+        self.assertNotIn("%", notes[0])
+
+
 class ActiveRunTests(IsolatedTest):
     def test_watch_finds_the_running_task_from_anywhere(self):
         project = self.tmp / "proj"

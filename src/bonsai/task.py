@@ -229,10 +229,10 @@ def preflight_notes(task: Task, plan: Plan, target: preflight.Target) -> list[st
     notes = []
     if task.id == "T0":
         return notes
-    if task.effort in ("medium", "large"):
-        notes.append(f"{task.id} is marked {task.effort}; the agent will split it first")
-    if task.estimate_pct is not None and task.estimate_pct > MAX_PCT:
-        notes.append(f"{task.id} is estimated at {task.estimate_pct}% of the window (ceiling {MAX_PCT}%)")
+    # estimate_pct is a size cap for the agent, not a forecast: a session starts at ~16K
+    # tokens it does not count, and tasks used 2-3.5x their estimate. So no number is shown.
+    if task.effort in ("medium", "large") or (task.estimate_pct or 0) > MAX_PCT:
+        notes.append(f"{task.id} is planned bigger than one session should take; the agent will split it first")
     size = 0
     for name in task.read_files:
         p = Path(name) if os.path.isabs(name) else plan.project / name
@@ -281,13 +281,12 @@ def outcome_line(task_id: str, status: str, took: str, next_id: str | None, done
 
 
 def task_header(task: Task, n: int) -> str:
-    meta = []
-    if task.effort:
-        meta.append(task.effort)
-    if task.estimate_pct is not None:
-        meta.append(f"~{task.estimate_pct}%")
-    left = f"{ui.style(f'#{n:02d}', 'trunk')}  {ui.style(task.id, 'leaf', 'bold')}  {ui.shorten(task.title, 70)}"
-    return ui.rule(left, ui.muted(f' {ui.DOT} '.join(meta)) if meta else "")
+    """`── #03  T2  title ──── small ──`, as wide as the terminal; the title gives way."""
+    right = ui.muted(task.effort) if task.effort else ""
+    head = f"{ui.style(f'#{n:02d}', 'trunk')}  {ui.style(task.id, 'leaf', 'bold')}  "
+    # ui.rule: "  ── " + left + " " + at least "──" + (" " + right + " ──" | "──")
+    room = ui.width() - 2 - 4 - ui.visible_len(head) - 2 - (ui.visible_len(right) + 4 if right else 2)
+    return ui.rule(head + ui.shorten(task.title, max(20, room)), right)
 
 
 def print_banner(plan: Plan, state: dict, target: preflight.Target, daemon: kilo.Daemon | None, opts: TaskOptions) -> None:
