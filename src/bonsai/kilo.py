@@ -313,6 +313,16 @@ def restart_daemon_if_running(kilo: Path) -> bool:
     return False
 
 
+def stop_daemon(kilo: Path) -> bool:
+    """Stop Kilo's daemon if it runs; True if it did. Task runs start it again."""
+    status = daemon_status(kilo)
+    if not (status and status.get("running")):
+        return False
+    _daemon_json(kilo, "stop", timeout=30)
+    after = daemon_status(kilo)
+    return not (after and after.get("running"))
+
+
 def abort_session(daemon: Daemon, session_id: str, directory: str) -> bool:
     """Stop a session running inside the daemon (best effort)."""
     import base64

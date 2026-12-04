@@ -275,17 +275,21 @@ def model_processes() -> list[tuple[int, float, str]]:
 
 
 def memory_hogs(count: int = 4) -> list[tuple[str, float]]:
-    """The processes using the most memory (resident, in GB), largest first, by program name."""
+    """The processes using the most memory (GB), largest first, by program name. On macOS
+    by footprint, which counts compressed and swapped pages (a video decoder or browser
+    whose memory went to the compressor looks small by RSS); otherwise by RSS."""
     try:
-        out = subprocess.run(["ps", "-axo", "rss=,comm="], capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run(["ps", "-axo", "pid=,rss=,comm="], capture_output=True, text=True,
+                             timeout=10).stdout
     except (OSError, subprocess.SubprocessError):
         return []
     totals: dict = {}
     for line in out.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) == 2 and parts[0].isdigit():
-            name = os.path.basename(parts[1].strip())
-            totals[name] = totals.get(name, 0) + int(parts[0]) * 1024 / 2**30
+        parts = line.strip().split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            name = os.path.basename(parts[2].strip())
+            size = process_footprint(int(parts[0])) or int(parts[1]) * 1024
+            totals[name] = totals.get(name, 0) + size / 2**30
     return [(n, gb) for n, gb in sorted(totals.items(), key=lambda x: -x[1])[:count] if gb >= 0.1]
 
 

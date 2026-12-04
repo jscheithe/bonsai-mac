@@ -18,6 +18,11 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 - `bonsai profiles` shows the wired memory of overnight runs for `long`
   (12.8 GB) and `max` (13.4 GB), and `long`'s measured decode speed (6.5 tok/s
   at 15K tokens down to 3.1 at 85K).
+- `bonsai stop` also stops Kilo's daemon (~0.6 GB), which task runs start so
+  `bonsai watch --tui` can show their sessions; it stays while a task uses it.
+- Sessions record which programs hold the most memory when they start
+  (`memory_users_gb` in `iterations.jsonl`), by footprint, so memory that went
+  to the compressor counts. A server that fails to load lists them the same way.
 - Sessions record peak swap in use, memory held compressed, and the model
   server's footprint (`peak_server_footprint_gb`, from `proc_pid_rusage`; RSS
   leaves out compressed and swapped pages). Session summaries and eval reports
@@ -73,6 +78,10 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
   cut the model part to 28 characters. The suite view gives each finished run
   by the shortest part of its id that names it (usually its date and time). It
   also shows benchmark sizes as 4K–46K.
+- The agent's messages are shown in full, wrapped to the terminal; thinking
+  still shows its first and last two lines. Lines that are cut (thinking, tool
+  calls, hints) all end at the terminal's edge.
+- Checkpoints drop placeholder items such as `--files "none"` or `--done "[]"`.
 - `bonsai watch` with nothing running says so, and shows where the last session
   stopped and when. It also follows single-session eval runs, and moves on to
   the next run of an eval suite. Session headers name the task

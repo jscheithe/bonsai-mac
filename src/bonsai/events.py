@@ -88,6 +88,7 @@ class Stats:
     peak_swap: int = 0         # bytes of swap in use, system-wide
     peak_stored: int = 0       # bytes held compressed (in RAM or swap), system-wide
     peak_server: int = 0       # bytes: the model server's footprint (server.model_footprint)
+    memory_users: dict = field(default_factory=dict)   # GB by program at the start (server.memory_hogs)
 
     @property
     def avg_tok_per_s(self) -> float:
@@ -172,6 +173,7 @@ class Stats:
             "peak_swap_gb": round(self.peak_swap / 2**30, 2) if self.peak_wired else None,
             "peak_compressed_gb": round(self.peak_stored / 2**30, 2) if self.peak_stored else None,
             "peak_server_footprint_gb": round(self.peak_server / 2**30, 2) if self.peak_server else None,
+            "memory_users_gb": self.memory_users or None,
         }
 
 

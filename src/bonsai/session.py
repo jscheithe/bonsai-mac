@@ -119,6 +119,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
         last_beat = last_mem = time.monotonic()
         mem = server.memory()
         baseline_swap = mem.swap_used if mem else 0
+        if mem is not None:   # who else holds memory: the headroom the model has depends on it
+            stats.memory_users = {name: round(gb, 2) for name, gb in server.memory_hogs(6)}
         memlog = open_for_write(memory_log, trusted) if mem is not None and memory_log is not None else None
         readings = 0
 

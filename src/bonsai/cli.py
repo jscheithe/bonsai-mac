@@ -136,9 +136,28 @@ def cmd_stop(a, s: Settings) -> int:
     with ui.Spinner("stopping the model server") as sp:
         stopped = server.stop(s)
         sp.update(text="server stopped; model memory freed" if stopped else "server was not running")
+    _stop_kilo_daemon()
     if server.autostart_enabled():
         ui.hint("autostart is on: it starts again at the next login (bonsai autostart off)")
     return 0
+
+
+def _stop_kilo_daemon() -> None:
+    """Kilo's daemon keeps task sessions for `bonsai watch --tui` and holds ~0.6 GB. Task
+    runs start it; `stop` ends it too, unless a running task's sessions live in it."""
+    from . import runners
+    k = cfg.find_kilo()
+    status = kilo.daemon_status(k) if k else None
+    if not (status and status.get("running")):
+        return
+    users = [r for r in runners.running_tasks() if r.get("daemon", True)]
+    if users:
+        ui.hint(f"Kilo's daemon keeps running: a bonsai task uses it ({ui.home_path(users[0]['project'])})")
+        return
+    with ui.Spinner("stopping Kilo's daemon") as sp:
+        stopped = kilo.stop_daemon(k)
+        sp.update(text="Kilo's daemon stopped (task runs start it again)" if stopped
+                  else "Kilo's daemon is still running (kilo daemon stop)")
 
 
 def _plan_line(directory: Path) -> str | None:
