@@ -82,6 +82,9 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
   still shows its first and last two lines. Lines that are cut (thinking, tool
   calls, hints) all end at the terminal's edge.
 - Checkpoints drop placeholder items such as `--files "none"` or `--done "[]"`.
+- `bonsai status` fits the terminal: a running task's path gets its own line
+  (its middle goes if need be) and its progress the line below, and no line
+  beside the tree runs past the edge or is lost below it.
 - `bonsai watch` with nothing running says so, and shows where the last session
   stopped and when. It also follows single-session eval runs, and moves on to
   the next run of an eval suite. Session headers name the task

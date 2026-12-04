@@ -548,13 +548,22 @@ def tree() -> list[str]:
     return out
 
 
+def logo_room() -> int:
+    """Columns left for text beside the tree; longer lines are cut at the terminal's edge."""
+    return max(20, width() - 2 - TREE_WIDTH - 4)
+
+
 def logo(lines: Sequence[str] = ()) -> None:
     """The tree with up to nine lines of text beside it (vertically centred)."""
     art = tree()
     text = list(lines)
     top = max(0, (len(art) - len(text)) // 2)
     padded = [""] * top + text + [""] * len(art)
+    room = logo_room()
     _emit("")
     for i, row in enumerate(art):
-        _emit(f"  {row}    {padded[i]}".rstrip())
+        _emit(f"  {row}    {clip(padded[i], room) if padded[i] else ''}".rstrip())
+    blank = " " * max((len(r) for r in art), default=0)
+    for extra in text[len(art) - top:] if len(text) > len(art) - top else []:   # more lines than tree
+        _emit(f"  {blank}    {clip(extra, room)}".rstrip())
     _emit("")

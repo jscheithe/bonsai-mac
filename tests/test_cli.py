@@ -187,6 +187,38 @@ class CliTests(IsolatedTest):
         self.assertEqual(rc, 1)
         self.assertIn("no plan", out)
 
+    def test_status_fits_the_terminal(self):
+        from types import SimpleNamespace as N
+        from bonsai import kilo, runners, server
+        proj = self.home / "s/bonsai/evals/runs/2026-12-04-1102-m1pro-16g-parson-json-pointer-multi-long/repo"
+        Plan(proj).create("goal")
+        mem = N(wired=int(11.6 * 2**30), free=2**30, swap_used=3 * 2**30, pressure="warn")
+        with mock.patch.object(server, "is_up", return_value=True), \
+                mock.patch.object(server, "current_mode", return_value="all"), \
+                mock.patch.object(server, "server_pid", return_value=5123), \
+                mock.patch.object(server, "missing_files", return_value=[]), \
+                mock.patch.object(server, "running_models", return_value=[{"model": "bonsai-long", "state": "ready"}]), \
+                mock.patch.object(server, "memory", return_value=mem), \
+                mock.patch.object(server, "autostart_enabled", return_value=False), \
+                mock.patch.object(cli.cfg, "is_mac", return_value=True), \
+                mock.patch.object(cli.cfg, "find_kilo", return_value=None), \
+                mock.patch.object(runners, "active_project", return_value=proj):
+            for cols in ("120", "100", "80"):
+                with mock.patch.dict("os.environ", {"COLUMNS": cols}):
+                    rc, out = self.capture(cli.main, ["status"])
+                self.assertEqual(rc, 0)
+                lines = out.splitlines()
+                self.assertTrue(all(len(l) <= int(cols) for l in lines), "\n".join(lines))
+                i = next(i for i, l in enumerate(lines) if "running" in l)
+                self.assertIn("next T0", lines[i + 1])       # the progress has its own line
+                if cols != "80":
+                    self.assertIn("2026-12-04-1102", lines[i])   # the run's date and time stay
+        from bonsai import ui
+        out = __import__("io").StringIO()
+        with __import__("contextlib").redirect_stdout(out):
+            ui.logo([f"line {i}" for i in range(12)])
+        self.assertIn("line 11", out.getvalue())             # more lines than the tree: none lost
+
 
 if __name__ == "__main__":
     unittest.main()

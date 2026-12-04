@@ -217,10 +217,13 @@ def cmd_status(a, s: Settings) -> int:
     plan = _plan_line(here)
     if plan:
         rows.append(("task", plan))
+    pad = max(len(k) for k, _ in rows + [("running", "")])
     if running and running != here.resolve():
+        # the path on its own line (its middle goes if need be), the plan's progress below it
+        rows.append(("running", ui.short_path(running, ui.logo_room() - pad - 2)))
         line = _plan_line(running)
-        rows.append(("running", f"{ui.home_path(running)}" + (f" {ui.DOT} {line}" if line else "")))
-    pad = max(len(k) for k, _ in rows)
+        if line:
+            rows.append(("", line))
     lines += [f"{ui.muted(k.ljust(pad))}  {v}" for k, v in rows]
     ui.logo(lines)
     return 0
