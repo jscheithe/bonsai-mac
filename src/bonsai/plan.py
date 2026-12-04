@@ -39,8 +39,13 @@ def _printable(value) -> str:
     return re.sub("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", " ", str(value))
 
 
+# What the agent writes when it has nothing to list: '--files "none"', '--done "[]"'
+_EMPTY_ITEMS = {"[]", "none", "(none)", "n/a", "-", "nothing", "\"\"", "''"}
+
+
 def _split(value: str) -> list[str]:
-    return [x.strip() for x in re.split(r"[;,]", value or "") if x.strip()]
+    items = [x.strip() for x in re.split(r"[;,]", value or "") if x.strip()]
+    return [x for x in items if x.lower() not in _EMPTY_ITEMS]
 
 
 # --------------------------------------------------------------------------

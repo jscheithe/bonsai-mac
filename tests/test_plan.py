@@ -79,6 +79,15 @@ class PlanTests(IsolatedTest):
         events = [json.loads(line) for line in self.plan.journal_path.read_text().splitlines()]
         self.assertEqual([e["event"] for e in events], ["progress", "task_done"])
 
+    def test_checkpoint_drops_placeholder_items(self):
+        add_tasks(self.plan, ("T1", "pending"))
+        self.plan.checkpoint(task_id="T1", next_action="run make", done="[]", files="none",
+                             remaining="full test run; n/a")
+        last = json.loads(self.plan.journal_path.read_text().splitlines()[-1])
+        self.assertEqual(last["done"], [])
+        self.assertEqual(last["files_changed"], [])
+        self.assertEqual(last["remaining"], ["full test run"])
+
     def test_checkpoint_defaults_to_current_task_and_requires_next(self):
         add_tasks(self.plan, ("T1", "in_progress"))
         with self.assertRaises(PlanError):
