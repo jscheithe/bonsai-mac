@@ -94,6 +94,9 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
   how big tasks are cut, but a session starts at ~16K tokens it does not count,
   and tasks used 2–3.5 times their estimate on top. The header's title is cut
   at the terminal's edge instead of at 70 characters.
+- The note that a task's files are too big to read counts only files it lists
+  without line ranges. It added up whole files, so nearly every task got it,
+  though each one had planned ranges like `parson.c:150-205` and kept to them.
 - `bonsai status` fits the terminal: a running task's path gets its own line
   (its middle goes if need be) and its progress the line below, and no line
   beside the tree runs past the edge or is lost below it.

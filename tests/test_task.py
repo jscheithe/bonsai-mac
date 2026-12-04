@@ -750,6 +750,28 @@ class TaskHeaderTests(IsolatedTest):
         self.assertNotIn("%", notes[0])
 
 
+class ReadNoteTests(IsolatedTest):
+    """The read-size note counts files the task lists without line ranges, not whole files."""
+
+    def note(self, ranges):
+        from bonsai.plan import Task
+        (self.tmp / "parson.c").write_text("x" * 90_000)        # ≈30K tokens
+        tk = Task(id="T2", title="t", status="pending", effort="small", estimate_pct=8,
+                  read_files=["parson.c"], raw={"read_ranges": ranges})
+        target = mock.Mock(profile=mock.Mock(conversation_budget=90_000))
+        return task.preflight_notes(tk, Plan(self.tmp), target)
+
+    def test_a_big_file_read_in_ranges_is_fine(self):
+        self.assertEqual(self.note(["parson.c:150-205", "parson.c:163"]), [])
+
+    def test_a_big_file_without_ranges_is_noted(self):
+        notes = self.note([])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("parson.c", notes[0])
+        self.assertIn("without line ranges", notes[0])
+        self.assertEqual(self.note(["tests.c:1-40"]), notes)   # ranges of another file
+
+
 class ActiveRunTests(IsolatedTest):
     def test_watch_finds_the_running_task_from_anywhere(self):
         project = self.tmp / "proj"

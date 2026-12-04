@@ -233,22 +233,36 @@ def preflight_notes(task: Task, plan: Plan, target: preflight.Target) -> list[st
     # tokens it does not count, and tasks used 2-3.5x their estimate. So no number is shown.
     if task.effort in ("medium", "large") or (task.estimate_pct or 0) > MAX_PCT:
         notes.append(f"{task.id} is planned bigger than one session should take; the agent will split it first")
-    size = 0
-    for name in task.read_files:
-        p = Path(name) if os.path.isabs(name) else plan.project / name
-        try:
-            size += p.stat().st_size
-        except OSError:
-            pass
-    if size:
-        tok = size // 3
-        if target.profile is None:
-            return notes  # window unknown for other models
+    if target.profile is None:
+        return notes  # window unknown for other models
+    big = []
+    for name, tok in planned_reads(task, plan.project):
         pct = tok * 100 // max(1, target.profile.conversation_budget)
         if pct >= MAX_PCT:
-            notes.append(f"{task.id}'s read_files are ≈{ui.tokens(tok)} tokens ({pct}% of the window); "
-                         "only line ranges should be read")
+            big.append(f"{name} (≈{ui.tokens(tok)} tokens, {pct}% of the window)")
+    if big:
+        notes.append(f"{task.id} lists {', '.join(big)} without line ranges; "
+                     "the agent should read only the parts it needs")
     return notes
+
+
+_RANGE = re.compile(r"^(.+?):(\d+)(?:-(\d+))?$")
+
+
+def planned_reads(task: Task, project: Path) -> list[tuple[str, int]]:
+    """Each file in read_files that has no line range in read_ranges, with its size in
+    tokens (≈ bytes / 3). A file with ranges is read in parts, so it is fine however big."""
+    ranged = {m.group(1) for r in task.raw.get("read_ranges") or [] if (m := _RANGE.match(str(r).strip()))}
+    out = []
+    for name in task.read_files:
+        if name in ranged:
+            continue
+        p = Path(name) if os.path.isabs(name) else project / name
+        try:
+            out.append((name, p.stat().st_size // 3))
+        except OSError:
+            pass
+    return out
 
 
 def plan_quality_notes(state: dict) -> list[str]:
