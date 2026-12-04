@@ -13,7 +13,7 @@
   "commit": "ec53fb6",
   "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
   "started": "2026-12-03T22:52:18",
-  "status": "running",
+  "status": "complete",
   "bonsai": "0.3.0",
   "kilo": "7.8.40",
   "machine": "Apple M1 Pro · 16 GB",
@@ -21,5 +21,59 @@
   "macos": "26.7.3",
   "llama_server": "",
   "suite": "debug",
-  "suite_entry": "parson-json-pointer --mode multi -p long"
+  "suite_entry": "parson-json-pointer --mode multi -p long",
+  "finished": "2026-12-04T03:07:25",
+  "seconds": 15306,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 13,
+    "failed_sessions": 0,
+    "seconds": 15270,
+    "tools": 173,
+    "tool_errors": 1,
+    "input_tokens": 204277,
+    "cache_read_tokens": 3507351,
+    "output_tokens": 60079,
+    "cost": 0,
+    "peak_context": 39677,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 863,
+    "tasks_done": "13/13",
+    "avg_tok_per_s": 5.53,
+    "peak_wired_gb": 11.97,
+    "min_available_gb": 0.71,
+    "swap_growth_gb": 0.5,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 1.27,
+    "peak_server_footprint_gb": 2.86
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 410",
+      "seconds": 0.9,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": false,
+      "exit": 1,
+      "summary": "pointer tests: 43 passed, 1 failed",
+      "seconds": 0.5,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
 }

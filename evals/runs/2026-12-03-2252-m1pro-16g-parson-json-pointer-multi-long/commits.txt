@@ -1,0 +1,44 @@
+97230b7 23:38 bonsai: #02 T1 Declare json_value_get_pointer and json_value_set_pointer
+
+ parson.h | 3 +++
+ 1 file changed, 3 insertions(+)
+30ce0d4 23:51 bonsai: #03 T2 Implement token decoder helper: ~0 -> '~', ~1 -> '/', inv
+
+ parson.c | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+d9b6a93 00:14 bonsai: #04 T3 Implement array index parser: digits only, no leading zer
+
+ parson.c | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+851777a 00:41 bonsai: #05 T4 Implement json_value_get_pointer: walk objects/arrays, re
+
+ parson.c | 65 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 65 insertions(+)
+96c060c 01:09 bonsai: #06 T5 Implement json_value_set_pointer: replace via json_object
+
+ parson.c | 101 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 101 insertions(+)
+ad16336 01:27 bonsai: #07 T6 Tests: get — root "", nested object, empty key
+
+ tests.c | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+9a2299a 01:40 bonsai: #08 T7 Tests: get — escapes ~0, ~1, invalid ~ escape
+
+ tests.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+1035c6a 01:52 bonsai: #09 T8 Tests: get — array index, leading zero, "-", out of range
+
+ tests.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+043ba8e 02:05 bonsai: #10 T9 Tests: get — scalar traversal, malformed pointer (no lead
+
+ tests.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+0860861 02:25 bonsai: #11 T10 Tests: set — success (object and array), missing parent,
+
+ tests.c | 31 ++++++++++++++++++++++++++++++-
+ 1 file changed, 30 insertions(+), 1 deletion(-)
+737fe72 03:01 bonsai: #12 T11 Tests: set — ownership on failure (caller still owns new
+
+ tests.c | 47 +++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
