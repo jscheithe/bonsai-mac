@@ -43,5 +43,10 @@ parson-json-pointer -p long
 parson-json-pointer -p max
 parson-json-pointer -p fast
 
-# 6. One 128K session for the whole job.
+# 6. 48K with q4_0 KV: the window, output limit and reasoning budget of `fast`,
+#    so f16 against q4_0 is the only difference. `fast` and `long` differ in all
+#    four at once.
+parson-json-pointer -p lite
+
+# 7. One 128K session for the whole job.
 parson-json-pointer --mode single -p max
