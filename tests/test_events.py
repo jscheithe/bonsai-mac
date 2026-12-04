@@ -77,14 +77,27 @@ class EventTests(unittest.TestCase):
         self.assertEqual(st.tool_errors, 1)
         self.assertEqual(st.files_edited, {"x.c"})
 
-    def test_text_is_truncated_unless_verbose(self):
+    def test_agent_text_is_shown_in_full(self):
         ev = {"type": "text", "part": {"type": "text", "text": "\n".join(f"line {i}" for i in range(10))}}
-        short = events.render(ev)
-        self.assertEqual(len(short), 5)  # first two, "… 6 more lines", last two
-        self.assertIn("line 0", short[0])
-        self.assertIn("6 more lines", short[2])
-        self.assertIn("line 9", short[4])
-        self.assertEqual(len(events.render(ev, verbose=True)), 10)
+        out = events.render(ev)
+        self.assertEqual(len(out), 10)              # nothing elided, verbose or not
+        self.assertNotIn("more line", "\n".join(out))
+        long = "word " * 60 + "END"
+        out = events.render({"type": "text", "part": {"text": "- " + long}})
+        self.assertGreater(len(out), 1)             # wrapped, not cut
+        self.assertNotIn("…", "\n".join(out))
+        self.assertIn("END", out[-1])
+        self.assertTrue(all(len(l) <= 120 for l in out), out)
+        self.assertTrue(out[1].startswith("    │   word"), out[1])  # under the list item's text
+
+    def test_shortened_lines_end_in_the_same_column(self):
+        long = "x" * 300
+        thought = events.render({"type": "reasoning", "part": {"text": long}})[0]
+        bash = events.render({"type": "tool_use", "part": {"tool": "bash", "state": {
+            "status": "completed", "input": {"command": long}, "metadata": {}}}})[0]
+        other = events.render({"type": "tool_use", "part": {"tool": "skill", "state": {
+            "status": "completed", "title": long, "input": {}}}})[0]
+        self.assertEqual({len(ui.strip_ansi(l)) for l in (thought, bash, other)}, {120})
 
     def test_thinking_shows_first_and_last_two_lines(self):
         evs, _ = events.read_log(FIXTURES / "kilo-thinking.jsonl")

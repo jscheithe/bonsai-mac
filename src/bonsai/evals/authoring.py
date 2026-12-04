@@ -106,7 +106,7 @@ def _run_check_set(root: Path, name: str, repo: Path, out: Path, label: str, uns
         if not r["passed"]:
             tail = (out / r["output"]).read_text(errors="replace").strip().splitlines()[-3:]
             for line in tail:
-                ui.hint(ui.shorten(line, 100))
+                ui.hint(ui.shorten(line, ui.width() - 4))
     return results
 
 

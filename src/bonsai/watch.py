@@ -268,6 +268,6 @@ def watch_tui(project: Path, settings: Settings) -> int:
         tail = [ui.safe(l) for l in text.splitlines() if l.strip()][-3:]
         ui.warn(f"Kilo's TUI ended with exit code {rc}")
         for line in tail:
-            ui.hint(ui.shorten(line, ui.width() - 8))
+            ui.hint(ui.shorten(line, ui.width() - 4))
         ui.hint(f"all of it: {ui.home_path(err_path)}")
     return 0 if noise else rc

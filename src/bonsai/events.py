@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import textwrap
 from dataclasses import dataclass, field
 
 from . import ui
@@ -216,7 +218,7 @@ def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
     elif tool == "list":
         detail = _rel(str(inp.get("path") or "."), root)
     elif tool == "bash":
-        detail = ui.shorten(_first_line(inp.get("command", "")), 90)
+        detail = _first_line(inp.get("command", ""))   # render() fits it to the line
         code = meta.get("exit")
         if isinstance(code, int):
             suffix = ui.leaf(ui.OK) if code == 0 else ui.error_text(f"exit {code}")
@@ -234,7 +236,7 @@ def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
     elif tool in ("webfetch",):
         detail = ui.safe(inp.get("url", ""))
     else:
-        detail = ui.shorten(ui.safe(state.get("title") or json.dumps(inp)[:80]), 80)
+        detail = ui.safe(state.get("title") or json.dumps(inp)[:200])
     if state.get("status") == "error":
         msg = _first_line(state.get("error") or "failed")
         suffix = ui.error_text(f"{ui.FAIL} {ui.shorten(msg, 70)}")
@@ -251,21 +253,50 @@ def head_tail(lines: list[str], head: int = 2, tail: int = 2) -> tuple[list[str]
 BUDGET_NOTE = "(reasoning budget reached: told to answer now)"
 
 
-def _block(text, bar: str, color, verbose: bool) -> list[str]:
-    """Assistant text or thinking: first and last two lines, the middle elided."""
+# Lines of thinking and tool calls are cut where the terminal ends, so every
+# shortened line ends in the same column ("    ∴ " and "    $ bash " both count).
+PAD = "    "
+
+
+def _lines(text) -> list[str]:
     text = str(text or "")
     if REASONING_BUDGET_MESSAGE in text:     # llama.cpp appends it mid-sentence: its own line
         text = text.replace(REASONING_BUDGET_MESSAGE, "\n" + BUDGET_NOTE + "\n")
-    lines = [ui.safe(l).strip() for l in text.splitlines()]
-    lines = [l for l in lines if l]
+    return [l for l in (ui.safe(l).rstrip() for l in text.splitlines()) if l.strip()]
+
+
+_LIST_ITEM = re.compile(r"^(\s*(?:[-*•]|\d+[.)])\s+)")
+
+
+def _wrap(line: str, room: int) -> list[str]:
+    """One line of the agent's message, wrapped to `room` columns; a list item's
+    continuation lines start under its text."""
+    m = _LIST_ITEM.match(line)
+    indent = " " * (len(m.group(1)) if m else len(line) - len(line.lstrip()))
+    return textwrap.wrap(line, max(20, room), subsequent_indent=indent, break_on_hyphens=False,
+                         drop_whitespace=True) or [line]
+
+
+def _message(text) -> list[str]:
+    """The agent's text: every line, wrapped, never shortened. It is what the agent tells
+    you (its report, an edge case it is unsure about), so none of it is left out."""
+    bar = ui.leaf("│")
+    room = ui.width() - len(PAD) - 2
+    return [f"{PAD}{bar} {w}" for l in _lines(text) for w in _wrap(l, room)]
+
+
+def _thinking(text, verbose: bool) -> list[str]:
+    """Reasoning: the first and last two lines, the middle elided (all of them with
+    `verbose`); each line cut at the end of the terminal."""
+    lines = [l.strip() for l in _lines(text)]
     if not lines:
         return []
-    pad, limit = "    ", ui.width() - 8
+    bar, room = ui.faint("∴"), ui.width() - len(PAD) - 2
     first, hidden, last = (lines, 0, []) if verbose else head_tail(lines)
-    out = [f"{pad}{bar} {color(ui.shorten(l, limit))}" for l in first]
+    out = [f"{PAD}{bar} {ui.muted(ui.shorten(l, room))}" for l in first]
     if hidden:
-        out.append(f"{pad}{bar} {ui.faint(f'… {hidden} more line' + ('s' if hidden != 1 else ''))}")
-    out += [f"{pad}{bar} {color(ui.shorten(l, limit))}" for l in last]
+        out.append(f"{PAD}{bar} {ui.faint(f'… {hidden} more line' + ('s' if hidden != 1 else ''))}")
+    out += [f"{PAD}{bar} {ui.muted(ui.shorten(l, room))}" for l in last]
     return out
 
 
@@ -273,7 +304,7 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
     """Lines to print for one event (often none)."""
     kind = ev.get("type")
     part = ev.get("part") or {}
-    pad = "    "
+    pad = PAD
     if kind == "tool_use":
         tool = ui.safe(part.get("tool") or "?")
         detail, suffix = tool_summary(part, root)
@@ -293,9 +324,9 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
         if is_compaction(ev):
             return [f"{pad}{ui.warn_text('⟳')} {ui.warn_text('context compacted')} "
                     f"{ui.muted('— the summary may be lossy; the plan in .bonsai/ is the source of truth')}"]
-        return _block(part.get("text"), ui.leaf("│"), lambda l: l, verbose)
+        return _message(part.get("text"))
     if kind == "reasoning":
-        return _block(part.get("text"), ui.faint("∴"), ui.muted, verbose)
+        return _thinking(part.get("text"), verbose)
     if kind == "error":
         return [f"{pad}{ui.error_text(ui.FAIL)} {ui.error_text('error:')} {error_message(ev)}"]
     return []

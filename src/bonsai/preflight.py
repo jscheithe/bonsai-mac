@@ -139,7 +139,7 @@ def explain_server_failure() -> None:
     if tail:
         ui.hint(f"the server log ends with ({ui.home_path(server.log_file())}):")
         for line in tail:
-            ui.hint("  " + ui.shorten(line, ui.width() - 10))
+            ui.hint("  " + ui.shorten(line, ui.width() - 6))
     else:
         ui.hint(f"server log: {ui.home_path(server.log_file())}")
     users = server.memory_hogs(4)
