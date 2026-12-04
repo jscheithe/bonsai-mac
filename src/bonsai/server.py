@@ -8,6 +8,8 @@ is nothing to keep in sync by hand.
 Every request needs the API key in `api_key_file()` (llama-swap's `apiKeys`):
 other users on the Mac and web pages (through DNS rebinding) can reach
 127.0.0.1, but they cannot read the key. bonsai and Kilo's `bonsai` provider send it.
+The model process behind llama-swap listens on a port of its own and reads the same
+key file (`--api-key-file`); llama-swap passes the client's `Authorization` header on.
 """
 from __future__ import annotations
 
@@ -44,6 +46,9 @@ def server_command(settings: Settings, profile: Profile, llama_server: Path, mod
     args = [
         str(llama_server), "-m", str(model),
         "--host", "127.0.0.1", "--port", port, "--alias", profile.model_id,
+        # llama-swap passes the client's key on; without this, the model process's own
+        # port (10001 and up) answered anyone on 127.0.0.1 and allowed every origin
+        "--api-key-file", str(api_key_file()),
         "-c", str(profile.context), "-ctk", profile.kv, "-ctv", profile.kv,
         *cfg.SERVER_FLAGS,
         *profile.sampling_args,

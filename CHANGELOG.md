@@ -6,6 +6,14 @@ Overnight runs no longer fill swap. Measured on a 16 GB M1 Pro: llama-server
 held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 8.3 GB. The details are in [docs/measurements.md](docs/measurements.md#host-memory-prompt-cache-and-context-checkpoints).
 
+### Security
+
+- The model process behind llama-swap requires the API key too
+  (`--api-key-file`). Its own port (10001 and up) answered every request
+  without one and allowed every origin, so other users and web pages could
+  bypass llama-swap's key. A running server gets it with
+  `bonsai start --restart`.
+
 ### Memory
 
 - llama-server runs with `--cache-ram 0 --ctx-checkpoints 6`. Its prompt cache

@@ -43,6 +43,10 @@ class SwapConfigTests(IsolatedTest):
         self.assertEqual(server.api_key_file().stat().st_mode & 0o777, 0o600)
         req = server._request(Settings.load(), "/running")
         self.assertEqual(req.get_header("Authorization"), f"Bearer {key}")
+        # the model process's own port needs it too: it reads the same file
+        for line in text.split("cmd: |\n")[1:]:
+            argv = shlex.split(line.splitlines()[0].replace("${PORT}", "P"))
+            self.assertEqual(argv[argv.index("--api-key-file") + 1], str(server.api_key_file()))
 
     def test_asking_the_server_makes_no_key(self):
         self.assertFalse(server.is_up(Settings.load(), timeout=0.2))

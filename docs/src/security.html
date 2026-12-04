@@ -65,7 +65,7 @@ must treat its content as possibly hostile.</p>
 <tr><td>the agent reads hidden checks or other runs</td><td>tool calls scanned for markers; flagged in the report</td><td>[[evals.checks.hidden_access]]</td></tr>
 <tr><td>secrets published with eval artifacts or sent for analysis</td><td>scanner over the artifacts; analysis refuses without <code>--allow-secrets</code></td><td>[[secretscan.scan_tree]], [[evals.analyze.analyze]]</td></tr>
 <tr><td>a tampered or different model file</td><td>pinned commit and SHA-256; mismatch deleted; found files hashed once</td><td>[[install.download]], [[install.verify_model]]</td></tr>
-<tr><td>other users on the Mac, or a web page through DNS rebinding, using the model server or reading its request log</td><td>a random API key on every request (llama-swap's <code>apiKeys</code>); the key and the configs holding it are readable only by you</td><td>[[server.api_key]], [[server.swap_config]], [[kilo.provider_block]]</td></tr>
+<tr><td>other users on the Mac, or a web page through DNS rebinding, using the model server or reading its request log</td><td>a random API key on every request (llama-swap's <code>apiKeys</code>), and the same key on the model process's own port (llama-server's <code>--api-key-file</code>; llama-swap passes the header on); the key and the configs holding it are readable only by you</td><td>[[server.api_key]], [[server.swap_config]], [[server.server_command]], [[kilo.provider_block]]</td></tr>
 <tr><td><code>bonsai stop</code> killing unrelated programs</td><td>only processes named llama-swap / llama-server</td><td>[[server.is_own_process]]</td></tr>
 <tr><td>uninstall deleting too much</td><td>only folders that are clearly bonsai-mac's</td><td>[[install.safe_to_delete]]</td></tr>
 </tbody></table>
