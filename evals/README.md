@@ -100,6 +100,7 @@ bonsai eval suite local --new     # start a new pass even if the last one is unf
 | suite | what it compares |
 |---|---|
 | `debug-16g` | data to choose profiles from: benchmarks of every window and KV type (~7 h), then overnight runs of the candidates and a repeat of one. About 4 days. |
+| `harness-16g` | Kilo vs Pi on the task default, Pi on f16 48K, repeats, one compacting session, and benchmarks of `-ub 256`, f16 at 64K and mixed K/V cache types. About 1.5 days. |
 | `local` | Bonsai on this Mac: task setup vs one session, and window vs speed (`fast`, a 36K `fast36`). About 2–4 days. |
 | `qwen3.8-27b` | the full-precision model Bonsai 2.5 compresses, so the cost of ternary compression shows |
 | `ternary-bonsai-2-27b` | Bonsai 2, the previous release |
@@ -132,6 +133,12 @@ problem and mode (their cost on the same model, else their tokens at the
 send prompts, code and command output to that provider.
 
 ## Interpreting
+
+A suite pass can have a write-up beside its record: `suite-runs/<suite>/<pass>/analysis.md`
+says what the pass found and which defaults it supports (see
+`suite-runs/debug-16g/legacy/analysis.md`). Per run, `report.md` now shows where
+the time went (generating, reading prompts, tools), generation speed per context
+band, and how often the reasoning budget cut a step off.
 
 ```sh
 bonsai eval report <run>          # rerun the checks, rewrite report.md (--all: every run without one)

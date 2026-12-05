@@ -6,6 +6,21 @@ Overnight runs no longer fill swap. Measured on a 16 GB M1 Pro: llama-server
 held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 8.3 GB. The details are in [docs/measurements.md](docs/measurements.md#host-memory-prompt-cache-and-context-checkpoints).
 
+### From the debug-16g suite
+
+- Findings and the reasons behind the defaults:
+  `evals/suite-runs/debug-16g/legacy/analysis.md`. Next suite: `harness-16g`
+  (Kilo vs Pi, f16 at 48K and 64K, mixed K/V cache types, compaction).
+- `max` runs llama-server with `-ub 256`: the same speed, ~0.9 GB less wired
+  memory at long context.
+- Profiles can set `kv_v`, a V cache type different from K.
+- The worker prompt asks for tests to run in the task that writes them, and
+  for a bug found in a test task to become its own fix task.
+- `report.md` shows where the time went (generating, reading prompts, tools),
+  generation speed per context band and reasoning-budget cut-offs; sessions the
+  runner ended on purpose no longer count as failed.
+- Run ids name a harness other than Kilo (`…-multi-pi-long`).
+
 ### Security
 
 - The model process behind llama-swap requires the API key too

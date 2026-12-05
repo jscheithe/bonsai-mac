@@ -1,0 +1,65 @@
+# Kilo or Pi, and what else fits in 16 GB. Follows debug-16g (see
+# suite-runs/debug-16g/legacy/analysis.md): there, wall time was ~75% decoding
+# and ~25% prompt reading, f16 KV decoded 45% faster than q4_0 at 30-40K, but the
+# 48K window (Kilo's prompt takes 15K of it) cost restarts and one failed run.
+# About 3 h of benchmarks, then ~30 h of runs; lines are in order of priority,
+# so stopping early still answers the first questions.
+#
+# Start or continue:  bonsai eval suite harness-16g
+# Progress:           bonsai eval suite harness-16g --list
+#
+# Needs Pi (https://pi.dev) for the --harness pi lines. Reboot first and keep
+# other apps closed, as for debug-16g. bonsai's worker prompt changed after
+# debug-16g (tests run in the task that writes them), so the Kilo `long` lines
+# here are the baseline for the Pi lines, not debug-16g's runs.
+
+# fast-ub256: does a 256-token GPU batch save wired memory with f16 KV as it did
+#   for q4_0 at 128K (11.9 instead of 12.8-12.9 GB)?
+# kf16-vq4 / kq4-vf16: 64K windows with K and V in different types, both smaller
+#   than fast's 3 GiB of f16 KV. Which half's dequantization costs the speed?
+#   (A 128K K q8_0/V q4_0 test long ago halved prefill: watch prefill too.)
+# fast64: f16 at 64K, 1 GiB more KV than fast; only safe if -ub 256 saves that.
+# max: now -ub 256 by default; confirm the flat wired memory at more sizes.
+# fast48b: fast's 48K f16 window with long's output reserve and reasoning budget,
+#   for Pi, whose small prompt leaves ~38K for the conversation (Kilo: ~26K).
+profile fast-ub256 {"context": 49152, "kv": "f16", "output": 4096, "reasoning_budget": 1024, "wired_gb": 12.5, "ubatch": 256}
+profile kf16-vq4 {"context": 65536, "kv": "f16", "kv_v": "q4_0", "output": 8192, "reasoning_budget": 2048, "wired_gb": 12.5, "ubatch": 256}
+profile kq4-vf16 {"context": 65536, "kv": "q4_0", "kv_v": "f16", "output": 8192, "reasoning_budget": 2048, "wired_gb": 12.5, "ubatch": 256}
+profile fast64 {"context": 65536, "kv": "f16", "output": 8192, "reasoning_budget": 2048, "wired_gb": 13.3, "ubatch": 256, "experimental": true}
+profile fast48b {"context": 49152, "kv": "f16", "output": 8192, "reasoning_budget": 2048, "wired_gb": 13.0}
+
+# 1. Benchmarks (~3 h): one cold prompt per size.
+bench -p fast-ub256 --sizes 4000,46000
+bench -p kf16-vq4 --sizes 4000,32000,62000
+bench -p kq4-vf16 --sizes 4000,32000,62000
+bench -p fast64 --sizes 4000,32000,62000
+bench -p max --sizes 4000,32000,120000
+
+# 2. The harness alone: the task default on Kilo, then on Pi. Same profile, same
+#    worker prompt; Pi's own prompt and tools are far smaller than Kilo's.
+parson-json-pointer -p long
+parson-json-pointer -p long --harness pi
+
+# 3. Does Pi's room make f16 at 48K work? debug-16g's `fast` decoded at 7.5 t/s
+#    but restarted three tasks at full context and ended 42/44.
+parson-json-pointer -p fast48b --harness pi
+
+# 4. Repeats: two identical long runs on Kilo differed by 3 sessions and one
+#    hidden test in debug-16g. A difference smaller than that is noise.
+parson-json-pointer -p long --harness pi
+parson-json-pointer -p long
+
+# 5. The cheap problem on both harnesses: how much of a small job is overhead
+#    (planning, per-session start-up, prompt reading)?
+parson-array-find -p long
+parson-array-find -p long --harness pi
+
+# 6. Compaction: one Kilo session on `long` compacts near 88K instead of 123K
+#    (debug-16g's single `max` run: one compaction, 44/44, 6.9 h, 3.2 t/s on
+#    average because it decoded deep in its window). Does an earlier compaction
+#    buy speed, and what does the lossy summary cost?
+parson-json-pointer --mode single -p long
+
+# 7. Only if the mixed-KV benchmarks above decode close to f16 and stay below
+#    ~12.5 GB wired; otherwise skip it (remove the line or stop the suite here).
+parson-json-pointer -p kf16-vq4 --harness pi
