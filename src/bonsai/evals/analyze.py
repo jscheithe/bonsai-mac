@@ -11,7 +11,7 @@ from .. import events, kilo, ui
 from ..secretscan import scan_tree
 from ..session import run_kilo
 from .checks import hidden_access
-from .collection import EvalError, load_problem, read_info, resolve_run, resolve_runs, run_dirs
+from .collection import EvalError, effective_info, load_problem, resolve_run, resolve_runs, run_dirs
 from .report import PATCH_LIMIT
 
 
@@ -66,7 +66,7 @@ def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bo
     todo, skipped = [], []
     for rdir in runs:
         try:
-            status = read_info(rdir).get("status")
+            status = effective_info(rdir).get("status")
         except (OSError, ValueError):
             skipped.append((rdir.name, "unreadable run.json"))
             continue
@@ -119,7 +119,7 @@ def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bo
 def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False, hint: bool = True) -> int:
     """One run (a folder, or a run id or unique part of one). `force`: send it despite possible secrets."""
     rdir = run if isinstance(run, Path) else resolve_run(root, run)
-    info = read_info(rdir)
+    info = effective_info(rdir)
     findings = [f for f in scan_tree(rdir) if f["file"] not in ("run.json", "report.md", "analysis-prompt.md")]
     if findings:
         for f in findings[:10]:

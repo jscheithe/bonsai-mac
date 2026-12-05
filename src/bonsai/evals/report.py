@@ -11,8 +11,8 @@ from ..plan import Plan
 from ..secretscan import scan_tree
 from ..summary import session_table
 from .checks import hidden_access, run_checks
-from .collection import (NOISE_PATHSPEC, EvalError, NoSandbox, _write_info, git, load_problem, read_info, run_dirs,
-                         require_clean_git, resolve_run, scrub)
+from .collection import (NOISE_PATHSPEC, EvalError, NoSandbox, _write_info, effective_info, git, load_problem,
+                         read_info, run_dirs, require_clean_git, resolve_run, scrub)
 
 
 def session_records(rdir: Path) -> list[dict]:
@@ -121,7 +121,7 @@ def _first_compaction_text(fc: dict | None) -> str:
 
 
 def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
-    info = read_info(rdir)
+    info = effective_info(rdir)
     repo = rdir / "repo"
     if repo.is_dir():
         if info.get("baseline"):
@@ -247,7 +247,7 @@ def report_cmd(root: Path, ref: str, unsafe: bool = False) -> int:
 
 
 def _report_one(root: Path, rdir: Path, unsafe: bool = False) -> int:
-    info = read_info(rdir)
+    info = effective_info(rdir)
     if (rdir / "repo").is_dir() and info.get("status") != "running":
         finalize(rdir, root, unsafe)
         return 0
@@ -263,7 +263,7 @@ def report_all(root: Path, force: bool = False, unsafe: bool = False) -> int:
     todo, have, running, broken = [], [], [], []
     for rdir in runs:
         try:
-            info = read_info(rdir)
+            info = effective_info(rdir)
         except (OSError, ValueError) as exc:
             broken.append((rdir.name, f"run.json: {exc}"))
             continue
@@ -314,7 +314,7 @@ PATCH_LIMIT = 80_000
 
 def finalize(rdir: Path, root: Path, unsafe: bool = False) -> None:
     """Commit leftovers, export patch + logs + plan, run checks, write report.md."""
-    info = read_info(rdir)
+    info = effective_info(rdir)
     repo = rdir / "repo"
     if repo.is_dir():
         require_clean_git(repo)

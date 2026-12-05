@@ -38,6 +38,15 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 
 ### Evals
 
+- A suite can be run many times: each `bonsai eval suite <name>` works through
+  one suite run (`evals/suite-runs/<name>/<id>.json`), a collection of eval runs
+  with its own id, so passes can be compared. A complete pass starts a new one;
+  `--new` starts one early, `--run` selects one, `--runs` lists them. Runs and
+  benchmarks record which pass they belong to (`suite_run` in their JSON).
+- A failed eval run ends its entry for the pass and is shown as `failed`; the
+  next pass tries it again. A run left `running` by a killed process has its
+  working copy in no runner entry, so it is treated as failed (shown as such by
+  `eval list`, `eval report` and `eval clean`), not as still in progress.
 - Suites take `bench -p <profile> --sizes 4000,32000` lines: the measurement of
   `bonsai bench` for one profile, saved to `evals/benches/<suite>/`. Suite
   profiles can set `ubatch` (llama-server `-ub`).

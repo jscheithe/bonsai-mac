@@ -7,7 +7,7 @@
     analyze      `eval analyze`: a bundle for a stronger model to interpret a run
     clean        `eval clean`: delete failed and interrupted runs
     authoring    `eval new` and `eval check`: write a problem, validate its checks
-    suites       `eval suite`: queues of runs that resume where they stopped
+    suites       `eval suite`: passes through a list of runs; a stopped pass resumes
 
 An eval *problem* is what the agent is asked to solve. It is not a *task*: those
 are the T0 … TN entries of the plan that `bonsai task` (the multi-session mode)

@@ -595,18 +595,104 @@ class SuiteTests(_EvalBase):
         self.assertEqual(len(runs), 2)                       # invalid lines are skipped
         info = json.loads((runs[0] / "run.json").read_text())
         self.assertEqual((info["suite"], info["suite_entry"]), ("nightly", "hello --mode single -p long"))
+        self.assertTrue(info["suite_run"] and info["suite_run"] != "legacy")
         self.assertIn("unknown profile `nope`", out)
         self.assertIn("unknown problem 'missing-problem'", out)
         self.assertIn("hello --bogus", out)                  # an unparsable line is shown as written
         self.assertIn("2/5 done", out)
 
+        # the pass is complete: the next invocation starts a new pass, not "nothing left"
+        first_pass = info["suite_run"]
         rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load())
-        self.assertIn("nothing left to run", out)
-        self.assertEqual(len(list((self.root / "runs").iterdir())), 2)
+        runs = sorted((self.root / "runs").iterdir())
+        self.assertEqual(len(runs), 4)
+        self.assertNotEqual(json.loads((runs[-1] / "run.json").read_text())["suite_run"], first_pass)
+        self.assertEqual(len(self.suites.read_suite_runs(self.root, "nightly")), 2)
+        self.assertIn("run the suite again", out)
 
         rc, out = self.capture(self.suites.list_all, self.root, Settings.load())
         self.assertIn("2/5 done", out)
         self.assertIn("A test suite", out)
+        self.assertIn("latest run", out)
+
+        rc, out = self.capture(self.suites.list_runs, self.root, "nightly", Settings.load())
+        self.assertEqual(out.count("complete"), 2)
+        self.assertIn("continue one", out)
+
+    def _made_run(self, runs: list):
+        """A stand-in for evals.run.run that records a finished run for the suite entry."""
+        def made(root, problem, settings, **kw):
+            rid = f"made-{len(runs) + 1}"
+            rdir = self.root / "runs" / rid
+            rdir.mkdir(parents=True, exist_ok=True)
+            (rdir / "run.json").write_text(json.dumps({
+                "id": rid, "problem": problem, "mode": kw.get("mode", "multi"),
+                "suite": kw["suite"], "suite_run": kw["suite_run"], "suite_entry": kw["suite_entry"],
+                "harness": kw.get("harness", "kilo"), "status": "complete"}))
+            runs.append(rid)
+            return 0
+        return made
+
+    def test_each_pass_is_its_own_collection_of_runs(self):
+        (self.root / "suites" / "twice.txt").write_text("hello -p long\nhello -m prov/x\n")
+        made = self._made_run([])
+        with mock.patch.object(self.suites, "_kilo_models", return_value={"prov/x"}), \
+                mock.patch.object(evals.run, "run", side_effect=made) as fake:
+            rc, out = self.capture(self.suites.run, self.root, "twice", Settings.load(), assume_yes=True)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(fake.call_count, 2)
+            self.assertEqual([r.status for r in self.suites.read_suite_runs(self.root, "twice")], ["complete"])
+            # the pass is complete, so this starts a second pass rather than doing nothing
+            rc, out = self.capture(self.suites.run, self.root, "twice", Settings.load(), assume_yes=True)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(fake.call_count, 4)
+        passes = self.suites.read_suite_runs(self.root, "twice")
+        self.assertEqual([r.status for r in passes], ["complete", "complete"])
+        by_pass = {}
+        for p in (self.root / "runs").iterdir():
+            info = json.loads((p / "run.json").read_text())
+            by_pass.setdefault(info["suite_run"], []).append(p.name)
+        self.assertEqual(sorted(len(v) for v in by_pass.values()), [2, 2])
+        self.assertEqual(len(by_pass), 2)
+
+    def test_failed_run_ends_its_entry_for_the_pass(self):
+        record = self.suites.SuiteRun("2026-01-01-1200-m1", "nightly", started="2026-01-01T12:00:00",
+                                      status="complete", harness="kilo")
+        self.suites.write_suite_run(self.root, record)
+        rdir = self.root / "runs" / "failed-one"
+        rdir.mkdir()
+        (rdir / "run.json").write_text(json.dumps({
+            "id": "failed-one", "suite": "nightly", "suite_run": record.id,
+            "suite_entry": "hello --mode single -p long", "harness": "kilo", "status": "failed",
+            "metrics": {"context_full": 3}}))
+        suite = self.suites.parse(self.root, "nightly", Settings.load())
+        self.assertEqual(len(suite.entries[0].failed), 1)
+        self.assertNotIn(suite.entries[0], suite.todo)
+        rc, out = self.capture(self.suites.show, suite)
+        self.assertIn("failed", out)
+        self.assertIn("context full ×3", out)
+        # a rerun (the pass has nothing left) starts a new pass and tries it again
+        with mock.patch.object(evals.run, "run", side_effect=self._made_run([])) as fake:
+            rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load(), assume_yes=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(fake.call_count, 2)
+
+    def test_leftover_running_is_failed_not_in_progress(self):
+        record = self.suites.SuiteRun("2026-01-01-1200-m1", "nightly", started="2026-01-01T12:00:00",
+                                      status="running", harness="kilo")
+        self.suites.write_suite_run(self.root, record)
+        rdir = self.root / "runs" / "killed-one"
+        (rdir / "repo").mkdir(parents=True)
+        (rdir / "run.json").write_text(json.dumps({
+            "id": "killed-one", "suite": "nightly", "suite_run": record.id,
+            "suite_entry": "hello --mode single -p long", "harness": "kilo", "status": "running"}))
+        suite = self.suites.parse(self.root, "nightly", Settings.load())
+        self.assertEqual(len(suite.entries[0].failed), 1)
+        self.assertEqual(suite.entries[0].failed[0][1]["status"], "failed")
+        self.assertTrue(suite.entries[0].failed[0][1]["stale"])
+        rc, out = self.capture(evals.collection.list_runs, self.root)
+        self.assertIn("failed", out)
+        self.assertNotIn("running", out)
 
     def test_interrupted_run_stops_the_suite_and_is_retried(self):
         with mock.patch.object(evals.run, "run", return_value=130) as fake:
@@ -614,10 +700,12 @@ class SuiteTests(_EvalBase):
         self.assertEqual(rc, 130)
         self.assertEqual(fake.call_count, 1)
         self.assertIn("eval suite nightly` to continue", out)
-        # an unfinished run of an entry doesn't count: the next call runs it again
+        # an interrupted run belongs to the pass that was stopped: the next call resumes that pass
+        run_id = self.suites.read_suite_runs(self.root, "nightly")[0].id
         rdir = self.root / "runs" / "x"
         rdir.mkdir()
-        (rdir / "run.json").write_text(json.dumps({"suite": "nightly", "suite_entry": "hello --mode single -p long",
+        (rdir / "run.json").write_text(json.dumps({"suite": "nightly", "suite_run": run_id,
+                                                   "suite_entry": "hello --mode single -p long",
                                                    "status": "interrupted"}))
         entries = self.suites.parse(self.root, "nightly", Settings.load()).entries
         self.assertEqual([len(e.runs) for e in entries[:2]], [0, 0])

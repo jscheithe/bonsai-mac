@@ -33,7 +33,7 @@ from pathlib import Path
 from .. import config as cfg
 from .. import server, ui
 from ..secretscan import scan_text
-from .collection import REPO_URL, EvalError, read_info, resolve_run
+from .collection import REPO_URL, EvalError, effective_info, resolve_run
 
 UPSTREAM = REPO_URL.removeprefix("https://github.com/")
 DONE = ("complete", "timeout", "stopped")
@@ -83,7 +83,7 @@ def _unshared(root: Path, top: Path) -> set[Path]:
 
 def _info(path: Path) -> dict:
     try:
-        return read_info(path) if path.is_dir() else json.loads(path.read_text())
+        return effective_info(path) if path.is_dir() else json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
 

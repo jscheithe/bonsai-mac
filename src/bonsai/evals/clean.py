@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .. import kilo, ui
 from .. import config as cfg
-from .collection import EvalError, _tracked, read_info, resolve_run
+from .collection import EvalError, _tracked, effective_info, resolve_run
 from .report import _run_sessions
 
 
@@ -56,7 +56,7 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
                 continue
             rdir = resolve_run(root, ref)
             try:
-                status = read_info(rdir).get("status", "?")
+                status = effective_info(rdir).get("status", "?")
             except (OSError, ValueError):
                 status = "unreadable run.json"
             if status == "running" and not force:
@@ -71,7 +71,7 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
                 found.append((folder, "no run.json"))    # e.g. the clone failed
                 continue
             try:
-                status = read_info(folder).get("status", "?")
+                status = effective_info(folder).get("status", "?")
             except (OSError, ValueError):
                 found.append((folder, "unreadable run.json"))
                 continue

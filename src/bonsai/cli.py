@@ -373,8 +373,10 @@ def cmd_eval(a, s: Settings) -> int:
         if a.eval_cmd == "suite":
             if not a.name or a.name == "list":    # `bonsai eval suite list`, like `bonsai eval list`
                 return suites.list_all(root, s)
+            if a.runs:
+                return suites.list_runs(root, a.name, s)
             return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes, unsafe=unsafe,
-                              harness=a.harness, force=a.force)
+                              harness=a.harness, force=a.force, fresh=a.new, run_ref=a.suite_run or "")
         if a.eval_cmd == "report":
             if not a.all and not a.run:
                 for line in incomplete_lines(_subparser("eval", "report")):
@@ -579,14 +581,22 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--dry-run", action="store_true", help="show what the run would do; start nothing")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("suite", help="work through a list of runs in evals/suites/ (resumable)",
-                        description="Run every entry of evals/suites/<name>.txt that has no finished run yet, "
-                                    "one after another. Ctrl-C stops; the same command continues.")
+                        description="Work through one pass (a suite run) over evals/suites/<name>.txt: "
+                                    "every entry that has no finished run in the pass, one after another. "
+                                    "Ctrl-C stops; the same command continues that pass. When it is complete, "
+                                    "the same command starts a new pass.")
     e.add_argument("name", nargs="?", help="suite name; `list` or nothing lists the suites")
     e.add_argument("--list", action="store_true", help="show the entries and their runs; start nothing")
+    e.add_argument("--runs", action="store_true",
+                   help="list the suite's runs (one per pass through it); start nothing")
+    e.add_argument("--new", action="store_true",
+                   help="start a new pass through the suite, even if the last one is unfinished")
+    e.add_argument("--run", dest="suite_run", metavar="RUN",
+                   help="continue or show this suite run (an id or unique part of it)")
     e.add_argument("--harness", choices=cfg.HARNESSES, default=None,
                    help="override the harness for every line (default: each line, else kilo)")
     e.add_argument("--force", action="store_true",
-                   help="rerun every run entry, even ones that already finished (not benchmarks)")
+                   help="start a new pass, so every entry runs again (same as --new)")
     e.add_argument("-y", "--yes", action="store_true", help="start without asking")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("report", help="rerun the checks and rewrite report.md",

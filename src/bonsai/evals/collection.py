@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .. import gitsafe, ui
 from ..config import Settings
+from ..proc import pid_alive
 
 
 class EvalError(RuntimeError):
@@ -69,6 +70,31 @@ def load_problem(root: Path, name: str) -> tuple[Path, dict]:
 def read_info(rdir: Path) -> dict:
     """A run's run.json."""
     return json.loads((rdir / "run.json").read_text())
+
+
+def is_live(rdir: Path, live: set[Path] | None = None) -> bool:
+    """Is a process still working on this run? Every eval run keeps a runner entry
+    for its working copy while it runs (see runners.py)."""
+    from .. import runners
+    try:
+        project = (rdir / "repo").resolve()
+    except OSError:
+        project = rdir / "repo"
+    live = runners.live_projects() if live is None else live
+    return project in live
+
+
+def effective_info(rdir: Path, info: dict | None = None, live: set[Path] | None = None) -> dict:
+    """run.json's info, with a leftover `running` marked failed: its process is gone,
+    since nothing registers the working copy any more. (A run is only ever `running`
+    while its process lives; a killed process cannot correct its own run.json.)"""
+    info = read_info(rdir) if info is None else info
+    if info.get("status") == "running" and not is_live(rdir, live):
+        # Before it registers its working copy (model load, sandbox checks), a run records its pid.
+        pid = info.get("pid")
+        if not (isinstance(pid, int) and pid_alive(pid)):
+            info = {**info, "status": "failed", "stale": True}
+    return info
 
 
 def run_dirs(root: Path) -> list[Path]:
@@ -179,14 +205,13 @@ def overview(root: Path, settings: Settings) -> int:
     for name in suites.names(root):
         try:
             suite = suites.parse(root, name, settings, check_models=False)
-            done = sum(1 for e in suite.entries if e.runs)
-            suite_bits.append(f"{name} {ui.muted(f'{done}/{len(suite.entries)}')}")
+            suite_bits.append(f"{name} {ui.muted(f'{suite.done}/{len(suite.entries)}')}")
         except EvalError:
             suite_bits.append(name)
     newest = ""
     if runs:
         try:
-            status = read_info(runs[0]).get("status", "?")
+            status = effective_info(runs[0]).get("status", "?")
         except (OSError, ValueError):
             status = ""
         newest = (runs[0].name, f" {ui.muted(f'({status})')}" if status else "")
@@ -263,7 +288,7 @@ def list_runs(root: Path) -> int:
     rows = []
     for r in runs:
         try:
-            info = read_info(r)
+            info = effective_info(r)
         except (OSError, ValueError):
             rows.append([ui.accent(r.name), ui.error_text("unreadable run.json")])
             continue

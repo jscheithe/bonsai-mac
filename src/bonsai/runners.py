@@ -69,6 +69,11 @@ def running_tasks() -> list[dict]:
     return _live(include_self=False)
 
 
+def live_projects() -> set[Path]:
+    """The working copies that have a run going on right now, in any process."""
+    return {Path(r["project"]).resolve() for r in _live(include_self=True)}
+
+
 def local_runs() -> list[dict]:
     """The runs of other processes that use the local model server."""
     return [r for r in running_tasks() if r.get("local", True)]

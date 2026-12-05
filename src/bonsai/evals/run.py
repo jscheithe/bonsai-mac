@@ -7,6 +7,7 @@ exports the patch, logs and plan without machine-specific paths, and writes the 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
@@ -31,7 +32,7 @@ MODEL_SLUG_MAX = 28   # run ids stay readable: <date>-<time>-<machine>-<problem>
 
 def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profile_name: str = "",
         variant: str = "high", dry_run: bool = False, model: str = "", max_minutes: float = 0,
-        suite: str = "", suite_entry: str = "", unsafe: bool = False,
+        suite: str = "", suite_entry: str = "", suite_run: str = "", unsafe: bool = False,
         harness: str = "kilo") -> int:
     """One run of `problem`. `unsafe`: without the harness sandbox and the check sandbox."""
     pdir, spec = load_problem(root, problem)
@@ -93,7 +94,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         "variant": variant, "max_minutes": limit,
         "repo": spec["repo"], "commit": spec["commit"], "baseline": baseline,
         "started": datetime.now().isoformat(timespec="seconds"), "status": "running",
-        "bonsai": __version__,
+        "pid": os.getpid(), "bonsai": __version__,
         "kilo": _tool_version([str(k), "--version"]) if harness == "kilo" else None,
         "pi": harnesses.pi_version() if harness == "pi" else None,
         "machine": _machine(), "machine_tag": tag, "macos": cfg.macos_version() or None,
@@ -101,6 +102,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     }
     if suite:
         info.update(suite=suite, suite_entry=suite_entry)
+        if suite_run:
+            info["suite_run"] = suite_run
     _write_info(rdir, info)
 
     start = time.monotonic()
@@ -161,6 +164,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         status = "interrupted"
     finally:
         runners.unregister()
+    info.pop("pid", None)   # only a run that is going on keeps it
     info.update(status=status, finished=datetime.now().isoformat(timespec="seconds"),
                 seconds=round(time.monotonic() - start))
     if not (rdir / "run.json").exists():

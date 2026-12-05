@@ -49,7 +49,7 @@ def _run_choices(parser, newest: int = 6) -> list[str]:
     rows = []
     for r in runs[:newest]:
         try:
-            info = collection.read_info(r)
+            info = collection.effective_info(r)
         except (OSError, ValueError):
             continue
         checks = info.get("checks") or []

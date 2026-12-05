@@ -12,6 +12,7 @@ evals/
     PROMPT.md            the prompt (the goal, for multi-session runs)
     check/               hidden tests the agent never sees, and reference.patch
   suites/<name>.txt      a queue of runs (`bonsai eval suite`)
+  suite-runs/<name>/     one file per pass through a suite, with its status
   benches/<suite>/       results of a suite's `bench` lines, one JSON file each
   runs/<run-id>/         one run: <date>-<machine>-<problem>-<mode>-<profile>,
                          e.g. 2026-12-03-2019-m1pro-16g-parson-json-pointer-multi-long
@@ -73,15 +74,27 @@ session.
 ## Suites
 
 A suite is a text file in `suites/` with one run per line, written like the
-arguments of `bonsai eval run`. `bonsai eval suite <name>` runs every line that
-has no finished run yet, one after another, keeping the Mac awake. Ctrl-C stops
-it; the same command continues. Two runs in a row that fail within two minutes
-stop the suite, since that points at the setup.
+arguments of `bonsai eval run`. `bonsai eval suite <name>` works through one
+*suite run*: a collection of eval runs with its own id, so the same suite can be
+repeated and its passes compared. Each pass skips entries that already have a
+finished run in it and keeps going one after another, keeping the Mac awake.
+Ctrl-C stops it; the same command continues that pass. When the last pass is
+complete, the same command starts a new pass (`--new` starts one early, `--run`
+selects a specific pass). Two runs in a row that fail within two minutes stop the
+suite, since that points at the setup.
+
+A failed eval run ends its entry for that pass: the table shows it as `failed`
+and the pass can finish without retrying it. The next pass, which the same
+command starts once the current one is complete, tries it again. A run left
+`running` by a killed process is treated the same way: it is shown as failed
+(and `bonsai eval list` shows it that way too), not as in progress.
 
 ```sh
-bonsai eval suite list            # the suites and their progress
+bonsai eval suite list            # the suites, their latest pass and progress
 bonsai eval suite local --list    # the lines, their runs, results and cost estimates
-bonsai eval suite local           # start or continue (asks once; -y skips that)
+bonsai eval suite local --runs    # every pass through the suite, newest first
+bonsai eval suite local           # start, or continue the unfinished pass (-y skips the question)
+bonsai eval suite local --new     # start a new pass even if the last one is unfinished
 ```
 
 | suite | what it compares |

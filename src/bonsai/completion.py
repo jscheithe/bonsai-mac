@@ -161,7 +161,7 @@ def _runs(words):
     out = []
     for r in runs:
         try:
-            info = collection.read_info(r)
+            info = collection.effective_info(r)
         except (OSError, ValueError):
             info = {}
         checks = info.get("checks") or []
