@@ -131,7 +131,9 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
         t = threading.Thread(target=reader, daemon=True)
         t.start()
         spinner = ui.Spinner(label).begin()
-        last_beat = last_mem = time.monotonic()
+        last_beat = last_mem = last_event = time.monotonic()
+        last_kind = ""
+        noted = -1      # the compaction count the quiet-context note was last shown for
         mem = server.memory()
         baseline_swap = mem.swap_used if mem else 0
         if mem is not None:   # who else holds memory: the headroom the model has depends on it
@@ -171,6 +173,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                             ui.say("    " + ui.faint(line.rstrip()))
                         continue
                     stats.add(ev, after_end=bool(ended))
+                    last_event = time.monotonic()
+                    last_kind = ev.get("type") or ""
                     if ev.get("type") == "step_finish" and not stats.first_step_s:
                         stats.first_step_s = time.monotonic() - start
                     if ended and events.is_abort(ev):
@@ -199,6 +203,10 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                 if status_every and now - last_beat >= status_every:
                     last_beat = now
                     ui.say(status_line(spinner.elapsed, stats, context_limit, mem, baseline_swap))
+                    note = compaction_note(stats, context_limit, now - last_event, status_every, last_kind)
+                    if note and noted != stats.compactions:
+                        noted = stats.compactions
+                        ui.say(f"    {ui.warn_text('⟳')} {ui.muted(note)}")
         except KeyboardInterrupt:
             interrupted = True
             # A second Ctrl-C must not cut the cleanup short: that would leave
@@ -263,3 +271,20 @@ def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_
     if ui.visible_len(line) > ui.width():
         line = build(full=False)
     return ui.clip(line)
+
+
+NEAR_FULL_TENTHS = 9   # 90% of the window: Kilo is likely to compact next
+
+
+def compaction_note(stats: events.Stats, window: int, quiet: float, every: float,
+                    last_kind: str = "") -> str:
+    """The line after a status tick when a nearly full context has been quiet for a whole
+    tick: Kilo is likely writing its compaction summary, which can take many minutes at
+    local speed; a long-running tool looks the same. Empty when the context is fine, the
+    window is unknown, or events arrived."""
+    if (not window or not every or last_kind == "tool_use" or quiet < every
+            or stats.context * 10 < window * NEAR_FULL_TENTHS):
+        return ""
+    pct = stats.context * 100 // window
+    return (f"no events for {ui.duration(quiet)} at {pct}% context — "
+            "likely a compaction summary or a long tool; either can take minutes")

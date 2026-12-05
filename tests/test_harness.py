@@ -132,3 +132,22 @@ class PiSessionTests(IsolatedTest):
         self.assertIn("step_finish", {l["type"] for l in lines})
         self.assertIn("tool_use", {l["type"] for l in lines})
         self.assertIn("text", {l["type"] for l in lines})
+
+
+class LiveStatusTests(IsolatedTest):
+    def test_a_quiet_full_context_explains_the_compaction(self):
+        import contextlib
+        import io
+        script = self.tmp / "quiet.py"
+        script.write_text(
+            "import json, time\n"
+            "print(json.dumps({'type': 'step_finish', 'part': {'tokens': {"
+            "'total': 95_000, 'input': 94_000, 'output': 1_000}}}), flush=True)\n"
+            "time.sleep(2.5)\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            result = session.run_kilo([sys.executable, "-B", str(script)], self.tmp / "iter.jsonl",
+                                      context_limit=100_000, status_every=0.5)
+        self.assertEqual(result.stats.context, 95_000)
+        self.assertIn("⟳", out.getvalue())
+        self.assertIn("compaction summary", out.getvalue())

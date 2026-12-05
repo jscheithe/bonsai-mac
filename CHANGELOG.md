@@ -85,13 +85,22 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
   whose id contains it, and `--all` takes every finished run. Runs that are
   still going are skipped. With `--model`, bonsai asks once before it sends
   them (`-y` skips the question), skips runs that already have `analysis.md`
-  (`--force` analyzes them again), and sends each run on its own.
+  (`--force` analyzes them again), and sends each run on its own. Before the
+  first run it checks the model against `kilo models` and suggests close names,
+  so a missing gateway prefix such as `kilo/` fails once, not once per run. One
+  Ctrl-C stops the whole batch. Before asking to send several runs, it estimates
+  their cost from earlier analyses with the same model and suggests trying one
+  first to see the actual cost. After writing `analysis.md`, it prints the cost
+  and tokens the analysis used.
 - Runs are listed newest first everywhere: `eval list`, `eval clean`,
   `eval report --all`, `eval analyze`, `eval share` and tab completion.
 - Output fits the terminal width. The `bonsai eval` overview ends long lists
   with "+N more". Tables shorten run ids in the middle, so the date and time
   stay visible. Log lines and the periodic ⏱ line drop their least useful
   details first. The task banner shortens long paths.
+- A session that has been quiet for a whole status interval with its context at
+  least 90% full adds a line after the ⏱ status line: Kilo is likely writing its
+  compaction summary, which can take several minutes at local speed.
 - `eval list` no longer has mode and model columns, because the run id already
   names them (`<date>-<time>-<machine>-<problem>-<mode>-<model>`). New run ids
   cut the model part to 28 characters. The suite view gives each finished run

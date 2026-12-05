@@ -115,7 +115,12 @@ sessions at full context and pays more start-ups.</p>
 <p>[[evals.analyze.analyze]] writes <code>analysis-prompt.md</code>: fixed review instructions ([[evals.analyze.ANALYSIS_INSTRUCTIONS]]),
 the prompt, <code>run.json</code>, check outputs, integrity findings, the patch, commits, plan, journal and a condensed
 transcript ([[evals.analyze.condensed_transcript]]). Paste it into any model, or pass <code>--model</code> to run it through
-Kilo's read-only <code>ask</code> agent; the answer becomes <code>analysis.md</code>.</p>
+Kilo's read-only <code>ask</code> agent; the answer becomes <code>analysis.md</code>, with what the analysis cost
+and processed (dollars, input/output tokens and cache reads) printed under it. With <code>--model</code>, the id is
+checked against <code>kilo models</code> once before the first run (a missing gateway prefix such as <code>kilo/</code>
+is a common mistake, and would otherwise fail once per run), and one Ctrl-C stops the whole batch. When several
+runs are selected, it estimates their cost from earlier analyses with the same model and suggests trying one first,
+so the actual cost is known before sending the rest.</p>
 
 <h2 id="suites">Suites</h2>
 <p>A suite file has one <code>bonsai eval run</code> argument line per run. [[evals.suites.parse]] reads it into a

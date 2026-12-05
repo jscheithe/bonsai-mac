@@ -237,3 +237,17 @@ class FitTests(unittest.TestCase):
         ev = {"type": "reasoning", "part": {"text": "next = json_get" + REASONING_BUDGET_MESSAGE}}
         self.assertEqual([l.strip() for l in events.render(ev)],
                          ["∴ next = json_get", "∴ " + events.BUDGET_NOTE])
+
+    def test_a_quiet_full_context_explains_itself(self):
+        from types import SimpleNamespace as N
+        from bonsai import session
+        full = N(context=123_000)
+        note = session.compaction_note(full, 131_072, 600, 600)
+        self.assertIn("10m", note)
+        self.assertIn("93%", note)
+        self.assertIn("compaction summary", note)
+        self.assertEqual(session.compaction_note(full, 131_072, 300, 600), "")   # not quiet yet
+        self.assertEqual(session.compaction_note(full, 0, 600, 600), "")         # unknown window
+        self.assertEqual(session.compaction_note(full, 131_072, 600, 0), "")     # status lines off
+        self.assertEqual(session.compaction_note(full, 131_072, 600, 600, "tool_use"), "")   # a long tool
+        self.assertEqual(session.compaction_note(N(context=100_000), 131_072, 600, 600), "")

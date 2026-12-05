@@ -133,7 +133,9 @@ Eval reports get the same sessions table.</p>
     compressed, and the model server's footprint, [[server.model_footprint]]: RSS would leave
     out what is compressed or swapped). Every
     <code>status_minutes</code> ([[session.status_interval]]) it prints a [[session.status_line]] that stays in the output,
-    in a terminal or a log file alike.</li>
+    in a terminal or a log file alike. If such a tick follows a whole interval without events while the context
+    is at least 90% full, it adds [[session.compaction_note]]: Kilo is likely writing its compaction summary, which
+    takes several minutes at local speed.</li>
   <li>Ending a session: if it runs in the daemon, [[kilo.abort_session]] asks the daemon to abort it first (otherwise
     the agent would keep working inside the daemon); then [[session._terminate]] sends SIGTERM to the process group,
     and SIGKILL if it hasn't gone after five seconds.</li>

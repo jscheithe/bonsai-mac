@@ -4,14 +4,16 @@ One run, several (every run a name part matches, or several names), or --all; ne
 from __future__ import annotations
 
 import json
+import statistics
 from datetime import datetime
 from pathlib import Path
 
+from .. import config as cfg
 from .. import events, kilo, ui
 from ..secretscan import scan_tree
 from ..session import run_kilo
 from .checks import hidden_access
-from .collection import EvalError, effective_info, load_problem, resolve_run, resolve_runs, run_dirs
+from .collection import EvalError, effective_info, load_problem, resolve_run, resolve_runs, run_dirs, short_ref
 from .report import PATCH_LIMIT
 
 
@@ -53,6 +55,50 @@ def condensed_transcript(rdir: Path) -> str:
     return "\n".join(out)
 
 
+def _check_model(model: str) -> str:
+    """Why `model` isn't one Kilo lists, with the close names; "" if it is (or can't be asked).
+
+    Kilo resolves `provider/model`; a missing gateway prefix such as `kilo/` selects a
+    different provider and fails the same way for every run, so check once before sending."""
+    k = cfg.find_kilo()
+    if not k:
+        return ""
+    known = kilo.list_models(k)
+    if not known or model in known:
+        return ""
+    known = kilo.list_models(k, fresh=True)
+    if not known or model in known:
+        return ""
+    last = model.rsplit("/", 1)[-1]
+    similar = sorted(m for m in known if m.endswith("/" + model) or m.rsplit("/", 1)[-1] == last)
+    why = f"model `{model}` is not one Kilo lists"
+    if similar:
+        why += f"; did you mean: {', '.join(similar[:5])}"
+    return why
+
+
+def _analysis_costs(root: Path, model: str) -> list[float]:
+    """What earlier analyses with `model` cost, from their analysis.md header and log. The
+    header names the model; the log has what Kilo charged for each step."""
+    costs = []
+    for rdir in run_dirs(root):
+        analysis = rdir / "analysis.md"
+        log = rdir / "analysis.log.jsonl"
+        if not analysis.exists() or not log.exists():
+            continue
+        try:
+            with analysis.open() as fh:
+                first = fh.readline()
+        except OSError:
+            continue
+        if f"with {model} on " not in first:
+            continue
+        _, stats = events.read_log(log)
+        if stats.cost > 0:
+            costs.append(stats.cost)
+    return costs
+
+
 def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bool = False,
                  every: bool = False, redo: bool = False, assume_yes: bool = False) -> int:
     """`bonsai eval analyze`: the runs `refs` match (each a run id or any part of one), or with
@@ -85,7 +131,26 @@ def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bo
     if not todo:
         ui.ok("nothing to analyze")
         return 0
+    if model:
+        why = _check_model(model)
+        if why:
+            ui.fail(why)
+            ui.hint("list them:  kilo models")
+            return 1
     if model and len(todo) > 1:
+        costs = _analysis_costs(root, model)
+        if costs:
+            lo, hi, med = min(costs), max(costs), statistics.median(costs)
+            per = f"${lo:.3f}" if lo == hi else f"${lo:.3f}–${hi:.3f}"
+            ui.hint(f"earlier analyses with this model cost {per} each "
+                    f"(median ${med:.3f}, {len(costs)} runs)")
+            total = med * len(todo)
+            span = "" if lo == hi else f" (range ${lo * len(todo):.2f}–${hi * len(todo):.2f})"
+            ui.hint(f"{len(todo)} runs ≈ ${total:.2f}{span}; each report prints what it cost")
+        else:
+            ui.hint(f"no earlier analysis with {model} to estimate the cost from")
+        first = short_ref(todo[0].name, [r.name for r in runs])
+        ui.hint(f"try one first to see the actual cost:  bonsai eval analyze {first} --model {model}")
         ui.hint(f"each run is sent to {model} on its own (a bundle of up to about 100K characters)")
         if not ui.confirm(f"Analyze {len(todo)} runs with {model}?", default=True, assume_yes=assume_yes):
             ui.info("nothing sent")
@@ -101,7 +166,10 @@ def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bo
             ui.fail(str(exc))
             rc = 1
         except KeyboardInterrupt:
-            ui.warn(f"stopped after {i - 1} of {len(todo)} runs")
+            ui.warn(f"stopped at run {i} of {len(todo)}")
+            return 130
+        if rc == 130:      # the session caught Ctrl-C and stopped; don't start the next run
+            ui.warn(f"stopped at run {i} of {len(todo)}")
             return 130
         failed += rc != 0
     if len(todo) > 1:
@@ -170,6 +238,8 @@ def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False,
             "Follow the instructions in the attached evaluation bundle and reply with the report only.",
             "-f", str(prompt_path)]
     result = run_kilo(argv, rdir / "analysis.log.jsonl", root=str(rdir), label=f"analyzing with {model}")
+    if result.interrupted:      # run_kilo handles Ctrl-C to stop the child; end the batch too
+        return 130
     evs, _ = events.read_log(rdir / "analysis.log.jsonl")
     # The answer is the text of the final step.
     texts, current = [], []
@@ -187,4 +257,14 @@ def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False,
     header = f"<!-- generated by `bonsai eval analyze` with {model} on {datetime.now():%Y-%m-%d} -->\n\n"
     (rdir / "analysis.md").write_text(header + answer + "\n")
     ui.ok(f"wrote {ui.home_path(rdir / 'analysis.md')}")
+    bits = []
+    if result.stats.cost:
+        bits.append(f"${result.stats.cost:.4f}")
+    cached = result.stats.cache_read_tokens
+    total_in = result.stats.input_tokens + cached
+    if total_in or result.stats.output_tokens:
+        bits.append(f"{ui.tokens(total_in)} in" + (f" ({ui.tokens(cached)} from cache)" if cached else ""))
+        bits.append(f"{ui.tokens(result.stats.output_tokens)} out")
+    if bits:
+        ui.say(f"    {ui.muted(f' {ui.DOT} '.join(bits))}")
     return 0
