@@ -52,6 +52,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower().rsplit("/", 1)[-1]).strip("-")
         slug = slug[:MODEL_SLUG_MAX].rstrip("-.")
     tag = cfg.machine_tag()
+    if harness != cfg.DEFAULT_HARNESS:      # runs of both harnesses sit side by side
+        slug = f"{harness}-{slug}"
     run_id = f"{datetime.now():%Y-%m-%d-%H%M}-{tag}-{problem}-{mode}-{slug}"
     rdir = root / "runs" / run_id
     n = 2
@@ -91,6 +93,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         "profile": target.profile.name if target.profile else None,
         "model": target.kilo_model, "local": target.profile is not None,
         "context": target.context or None, "kv": target.profile.kv if target.profile else None,
+        "kv_v": (target.profile.kv_v or None) if target.profile else None,
+        "ubatch": target.profile.ubatch if target.profile else None,
         "variant": variant, "max_minutes": limit,
         "repo": spec["repo"], "commit": spec["commit"], "baseline": baseline,
         "started": datetime.now().isoformat(timespec="seconds"), "status": "running",

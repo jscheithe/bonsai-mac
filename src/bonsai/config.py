@@ -80,7 +80,7 @@ def package_data(name: str) -> Path:
 class Profile:
     name: str
     context: int
-    kv: str                 # KV cache type for both K and V
+    kv: str                 # KV cache type for K (and for V unless kv_v is set)
     output: int             # Kilo output reserve (includes reasoning tokens)
     reasoning_budget: int   # server-side thinking cap
     wired_gb: float         # measured or estimated system wired memory, 16 GB M1 Pro
@@ -89,6 +89,8 @@ class Profile:
     experimental: bool = False   # works, but not reliably on a 16 GB Mac: never a default, warned about
     ubatch: int = 0              # llama-server -ub (tokens per GPU batch); 0 = its default, 512.
                                  # Smaller shrinks the wired compute buffers and slows prefill.
+    kv_v: str = ""               # V cache type when it differs from K (an experiment: is it K or V
+                                 # whose dequantization slows decode at long context?)
     # Sampling: the model card's recommendation for thinking mode
     # (huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF). Kilo sends none of
     # these, so the server's values are what the model uses.
@@ -120,7 +122,8 @@ class Profile:
 
     @property
     def label(self) -> str:
-        return f"{self.context // 1024}K {DOT} {self.kv} KV"
+        kv = self.kv if not self.kv_v or self.kv_v == self.kv else f"K {self.kv}/V {self.kv_v}"
+        return f"{self.context // 1024}K {DOT} {kv} KV"
 
 
 DOT = "·"
@@ -136,8 +139,10 @@ PROFILES: dict[str, Profile] = {
                 "everyday default; leaves ~4 GB for a browser"),
         Profile("long", 98304, "q4_0", 8192, 2048, 12.8, "6.5 → 3.1 tok/s",
                 "long tasks (default for `bonsai task`)"),
+        # -ub 256: in the debug-16g benchmarks wired memory stayed at 11.9 GB up to 120K tokens
+        # (12.8-12.9 GB with the default 512) at the same prefill and decode speed.
         Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "5.8 tok/s at 24K",
-                "largest window; at the edge of 16 GB, can stall the Mac", experimental=True),
+                "largest window; at the edge of 16 GB, can stall the Mac", experimental=True, ubatch=256),
     )
 }
 

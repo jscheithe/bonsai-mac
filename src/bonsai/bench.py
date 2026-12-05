@@ -24,6 +24,11 @@ PARAGRAPH = ("The engineer reviews the repository, reads the build logs, runs th
 CHARS_PER_TOKEN = 4.6
 
 
+def kv_text(profile) -> str:
+    """'q4_0', or 'f16/q4_0' when K and V differ."""
+    return profile.kv if not profile.kv_v or profile.kv_v == profile.kv else f"{profile.kv}/{profile.kv_v}"
+
+
 @dataclass
 class Sample:
     profile: str
@@ -116,12 +121,12 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
             load_s = server.load_model(settings, profile.model_id)
         except server.ServerError as exc:
             sp.failed(f"{profile.name}: {exc}")
-            return [Sample(profile.name, profile.context, profile.kv, 0, error=str(exc))]
+            return [Sample(profile.name, profile.context, kv_text(profile), 0, error=str(exc))]
         sp.update(text=f"{profile.name}: loaded in {load_s:.1f}s")
     for size in sizes:
         if size > usable(profile, max_tokens):
             continue
-        s = Sample(profile.name, profile.context, profile.kv, size, load_s=round(load_s, 1), ubatch=profile.ubatch)
+        s = Sample(profile.name, profile.context, kv_text(profile), size, load_s=round(load_s, 1), ubatch=profile.ubatch)
         base = server.memory()
         with ui.Spinner(f"{profile.name}: {ui.tokens(size)}-token prompt") as sp, MemorySampler() as mem:
             start = time.monotonic()

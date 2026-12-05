@@ -49,7 +49,7 @@ def server_command(settings: Settings, profile: Profile, llama_server: Path, mod
         # llama-swap passes the client's key on; without this, the model process's own
         # port (10001 and up) answered anyone on 127.0.0.1 and allowed every origin
         "--api-key-file", str(api_key_file()),
-        "-c", str(profile.context), "-ctk", profile.kv, "-ctv", profile.kv,
+        "-c", str(profile.context), "-ctk", profile.kv, "-ctv", profile.kv_v or profile.kv,
         *cfg.SERVER_FLAGS,
         *profile.sampling_args,
         "--chat-template-file", str(template or cfg.chat_template_path()),

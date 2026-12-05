@@ -34,6 +34,16 @@ class SwapConfigTests(IsolatedTest):
         self.assertIn("ttl: 3600", text)
         self.assertNotIn("routing:", text)  # llama-swap swaps by default; no group needed
 
+    def test_v_cache_type_and_ubatch(self):
+        from dataclasses import replace
+        s = Settings.load()
+        s.profiles = {"mixed": replace(s.profiles["lite"], name="mixed", kv="f16", kv_v="q4_0", ubatch=256)}
+        text = server.swap_config(s, Path("/opt/llama-server"), Path("/models/b.gguf"))
+        self.assertIn("-ctk f16 -ctv q4_0", text)
+        self.assertIn("-ub 256", text)
+        self.assertEqual(s.profiles["mixed"].label, "48K · K f16/V q4_0 KV")
+        self.assertEqual(Settings.load().profiles["max"].ubatch, 256)
+
     def test_requests_need_the_api_key(self):
         _, text = self.render()
         key = server.api_key()

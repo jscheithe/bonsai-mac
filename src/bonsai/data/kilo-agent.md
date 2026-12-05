@@ -39,6 +39,7 @@ T0 turns the goal into a plan; it does not edit source files. Write the tasks in
 Make **many small tasks**. A good task is one unit of work with one quick check:
 
 - one function or one declaration block, or one group of related tests, or one fix;
+- tests run in the task that writes them: register a new test function or file with the test runner in the same task, so its `verify` command executes it and the test count goes up. Never plan a later "register the tests" task: until then `make test` passes without running them;
 - at most one source file to edit and at most ~250 lines to read;
 - verifiable on its own (`make`, one test binary, a grep, a compile);
 - `estimate_pct` at most {{TARGET_PCT}}: the share of your context window the task needs for reading, editing and command output.
@@ -50,7 +51,8 @@ T1  read header; add the two prototypes and a doc comment          verify: make
 T2  write the token decoder helper (~0, ~1, invalid escapes)        verify: make
 T3  write the array index parser (digits, no leading zeros, "-")    verify: make
 T4  implement get: walk objects and arrays                          verify: make
-T5  tests for get: root, nested object, empty key                   verify: make test
+T5  tests for get: root, nested object, empty key; register the     verify: make test
+    new test function in main so make test runs it
 T6  tests for get: escapes and invalid escapes                      verify: make test
 T7  tests for get: indices, leading zero, "-", out of range         verify: make test
 T8  implement set: replace value, free old, ownership rules         verify: make
@@ -87,6 +89,7 @@ Keep checkpoints short: no prose, no re-planning. If `bonsai` is not on PATH, ap
 
 - Stop and checkpoint after about 25 tool calls, 3 edited files, the same diagnostic run twice, or when the task clearly exceeds its estimate. The next session continues from your `--next` action.
 - If the task turns out bigger than estimated, split it in `state.json` and `PLAN.md` (T4 becomes T4 and T4b), do only the first part, and stop.
+- If a test task finds a bug in code an earlier task wrote, add a fix task right after it (T6 becomes T6 and T6b: "fix …"), checkpoint what you found with the failing test's output, and stop. Do not debug inside a test task.
 - If you are blocked (missing information, broken environment, edits vanishing), run `bonsai checkpoint --task <id> --status blocked --result "<the exact question or blocker>"` and stop.
 - If the supervisor says the previous session filled its context, its edits are on disk: check the current code (grep, small reads, `git diff`) before changing anything, and split the task if it is still too big.
 - If a model or tool call fails with a server error (`Connection refused`, `upstream command exited prematurely`), stop and report it. Do not retry in a loop.

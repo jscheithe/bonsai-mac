@@ -199,6 +199,7 @@ Next: T0 - Break the goal into small tasks
 ## Policy
 - One task per session. Target <= {target}% of the context window per task, never more than {ceiling}%.
 - Most features need 8-20 tasks; split anything that touches more than one function or test group.
+- Tests run in the task that writes them: register new tests with the runner in that same task.
 - Checkpoint with `bonsai checkpoint` after each unit of work and before stopping.
 
 ## Handoff

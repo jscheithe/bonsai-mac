@@ -125,7 +125,8 @@ class Entry:
 
     @property
     def who(self) -> str:
-        return self.model or self.profile or "default"
+        who = self.model or self.profile or "default"
+        return f"{who} · {self.harness}" if self.kind != "bench" and self.harness != cfg.DEFAULT_HARNESS else who
 
     @property
     def size_list(self) -> list[int]:
@@ -860,7 +861,7 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
     info = {
         "kind": "bench", "suite": suite.name, "suite_run": suite.run.id if suite.run else LEGACY,
         "suite_entry": e.key, "status": "complete" if ok else "failed",
-        "profile": profile.name, "context": profile.context, "kv": profile.kv, "ubatch": profile.ubatch,
+        "profile": profile.name, "context": profile.context, "kv": bench.kv_text(profile), "ubatch": profile.ubatch,
         "sizes": e.size_list, "max_tokens": e.max_tokens,
         "started": started.isoformat(timespec="seconds"), "seconds": round(time.monotonic() - t0),
         "bonsai": __version__, "machine": f"{chip} · {mem:.0f} GB" if mem else str(chip),
