@@ -151,3 +151,26 @@ class LiveStatusTests(IsolatedTest):
         self.assertEqual(result.stats.context, 95_000)
         self.assertIn("⟳", out.getvalue())
         self.assertIn("compaction summary", out.getvalue())
+
+
+class PiCodeTests(IsolatedTest):
+    def test_code_argv_uses_its_own_config_and_extra_args(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from bonsai.config import Settings
+        settings = Settings.load()
+        profile = settings.profile("lite")
+        target = SimpleNamespace(profile=profile, kilo_model=profile.kilo_model)
+        project = self.tmp / "proj"
+        project.mkdir()
+        with mock.patch.object(harness, "require_pi", return_value="/bin/pi"), \
+                mock.patch.object(harness.server, "api_key", return_value="key"), \
+                mock.patch.object(harness.sandbox, "check_env", return_value={}):
+            argv, env, cwd = harness.code_argv(project, settings, target, "low",
+                                               unsafe=True, extra=["--continue"])
+        self.assertEqual(cwd, project)
+        self.assertEqual(argv[argv.index("--thinking") + 1], "low")
+        self.assertEqual(argv[-1], "--continue")
+        self.assertTrue(any("pi-code" in a for a in argv))
+        self.assertTrue((project / ".bonsai/harness/pi-code/models.json").exists())
+        self.assertFalse((project / ".bonsai/harness/pi").exists())

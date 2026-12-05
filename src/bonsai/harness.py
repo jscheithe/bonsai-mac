@@ -29,6 +29,7 @@ PI_TOOLS = "bash,read,grep,find,ls,edit,write"
 PI_THINKING = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 PI_SESSION_PREFIX = "bonsai-"
 PI_STATE = Path(".bonsai") / "harness" / "pi"
+PI_CODE_STATE = Path(".bonsai") / "harness" / "pi-code"
 
 
 class HarnessError(RuntimeError):
@@ -69,20 +70,20 @@ def require_pi() -> str:
     return exe
 
 
-def state_dir(project: Path) -> Path:
-    return project / PI_STATE
+def state_dir(project: Path, kind: str = "task") -> Path:
+    return project / (PI_CODE_STATE if kind == "code" else PI_STATE)
 
 
-def agent_dir(project: Path) -> Path:
-    return state_dir(project)
+def agent_dir(project: Path, kind: str = "task") -> Path:
+    return state_dir(project, kind)
 
 
-def session_dir(project: Path) -> Path:
-    return state_dir(project) / "sessions"
+def session_dir(project: Path, kind: str = "task") -> Path:
+    return state_dir(project, kind) / "sessions"
 
 
-def tmp_dir(project: Path) -> Path:
-    return state_dir(project) / "tmp"
+def tmp_dir(project: Path, kind: str = "task") -> Path:
+    return state_dir(project, kind) / "tmp"
 
 
 def _write(project: Path, path: Path, text: str) -> None:
@@ -94,7 +95,8 @@ def _write(project: Path, path: Path, text: str) -> None:
         fh.write(text)
 
 
-def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_prompt: bool = True) -> Path:
+def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_prompt: bool = True,
+                     kind: str = "task") -> Path:
     """Write the model, settings and worker prompt for this project's Pi runs."""
     profile = target.profile
     if profile is None:
@@ -127,19 +129,21 @@ def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_promp
     }
     lean = {
         "$schema": "https://pi.dev/schemas/settings.schema.json",
-        "defaultProjectTrust": "never",
         "quietStartup": True,
         "defaultTools": PI_TOOLS.split(","),
-        "compaction": {"enabled": False},
     }
-    _write(project, agent_dir(project) / "models.json", json.dumps(models, indent=2) + "\n")
-    _write(project, agent_dir(project) / "settings.json", json.dumps(lean, indent=2) + "\n")
-    _write(project, agent_dir(project) / "APPEND_SYSTEM.md",
-           worker_system_prompt(target) if worker_prompt else "")
+    if kind == "task":
+        lean["defaultProjectTrust"] = "never"
+        lean["compaction"] = {"enabled": False}
+    _write(project, agent_dir(project, kind) / "models.json", json.dumps(models, indent=2) + "\n")
+    _write(project, agent_dir(project, kind) / "settings.json", json.dumps(lean, indent=2) + "\n")
+    if kind == "task":
+        _write(project, agent_dir(project, kind) / "APPEND_SYSTEM.md",
+               worker_system_prompt(target) if worker_prompt else "")
     from .plan import ensure_dir
-    ensure_dir(project, tmp_dir(project))
-    ensure_dir(project, session_dir(project))
-    return agent_dir(project)
+    ensure_dir(project, tmp_dir(project, kind))
+    ensure_dir(project, session_dir(project, kind))
+    return agent_dir(project, kind)
 
 
 def worker_system_prompt(target) -> str:
@@ -172,7 +176,7 @@ def _pi_paths() -> list[Path]:
     return [p for p in paths if p.exists()]
 
 
-def sandbox_for(project: Path, settings: cfg.Settings) -> sandbox.Sandbox | None:
+def sandbox_for(project: Path, settings: cfg.Settings, kind: str = "task") -> sandbox.Sandbox | None:
     """Best-effort fence for the whole Pi process.
 
     Pi has no sandbox of its own. On macOS we wrap the process in Seatbelt with
@@ -181,15 +185,15 @@ def sandbox_for(project: Path, settings: cfg.Settings) -> sandbox.Sandbox | None
     --unsafe-no-sandbox.
     """
     sb = sandbox.Sandbox(writable=[project], readable=_pi_paths(),
-                         tmp=tmp_dir(project),
+                         tmp=tmp_dir(project, kind),
                          # SBPL matches host:port; * on this one port is the model server.
                          network=(f"*:{settings.port}",))
     return sb if sb.kind == "seatbelt" else None
 
 
 def require_pi_sandbox(project: Path, settings: cfg.Settings, unsafe: bool = False,
-                       quiet: bool = False) -> bool:
-    sb = sandbox_for(project, settings)
+                       quiet: bool = False, kind: str = "task") -> bool:
+    sb = sandbox_for(project, settings, kind)
     if sb is not None:
         try:
             probe = subprocess.run(sb.wrap(["/usr/bin/true"]), capture_output=True, text=True, timeout=15)
@@ -248,6 +252,34 @@ def build_argv(project: Path, settings: cfg.Settings, target, variant: str, titl
     elif not unsafe:
         raise HarnessError("no Pi sandbox available; run with --unsafe-no-sandbox in a VM or throwaway account")
     return argv, env, project, sb
+
+
+def code_argv(project: Path, settings: cfg.Settings, target, variant: str = "high",
+              *, unsafe: bool = False, extra: list[str] | None = None) -> tuple[list[str], dict, Path]:
+    """(argv, env, cwd) for Pi's interactive TUI on a local profile. Its own config dir
+    (`pi-code`) keeps the task worker's models/settings/prompt untouched."""
+    exe = str(Path(require_pi()).resolve())
+    if target.profile is None:
+        raise HarnessError("the pi harness currently supports bonsai's local profiles only")
+    ensure_pi_config(project, settings, target, worker_prompt=False, kind="code")
+    argv = [exe, "--offline",
+            "--agent-dir", str(agent_dir(project, "code")),
+            "--session-dir", str(session_dir(project, "code")),
+            "--model", target.kilo_model,
+            "--thinking", variant if variant in PI_THINKING else "high",
+            *(extra or [])]
+    env = sandbox.check_env()
+    tmp = tmp_dir(project, "code")
+    cache = tmp / "cache"
+    env.update({"BONSAI_PI_API_KEY": server.api_key(), "TMPDIR": str(tmp),
+                "XDG_CACHE_HOME": str(cache), "NODE_COMPILE_CACHE": str(cache / "node"),
+                "PYTHONDONTWRITEBYTECODE": "1", "PI_OFFLINE": "1"})
+    sb = None if unsafe else sandbox_for(project, settings, kind="code")
+    if sb is not None:
+        argv = sb.wrap(argv)
+    elif not unsafe:
+        raise HarnessError("no Pi sandbox available; run with --unsafe-no-sandbox in a VM or throwaway account")
+    return argv, env, project
 
 
 def delete_session(project: Path, sid: str) -> bool:

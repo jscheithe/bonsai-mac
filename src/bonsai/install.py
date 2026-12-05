@@ -393,7 +393,7 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
         return 1
     ui.say(ui.rule(ui.style("ready", "leaf", "bold")))
     ui.say("")
-    for cmd, desc in (("bonsai code", "open Kilo on the local model in this directory"),
+    for cmd, desc in (("bonsai code", "open Kilo or Pi on the local model in this directory"),
                       ('bonsai task "…"', "let it work through a bigger job, one small task at a time"),
                       ("bonsai status", "see what is loaded and how much memory is left"),
                       ("bonsai autostart on", "start the model server at login (optional)")):

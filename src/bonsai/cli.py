@@ -15,7 +15,7 @@ from .plan import Plan, PlanError
 COMMANDS = [
     ("Start here", [
         ("setup", "install the runtime and model, connect Kilo"),
-        ("code [dir]", "open Kilo on the local model"),
+        ("code [dir]", "open Kilo or Pi in a project"),
         ('task ["goal"]', "work through a big job, one small task per session; alone: resume"),
     ]),
     ("While it works", [
@@ -252,15 +252,48 @@ def cmd_profiles(a, s: Settings) -> int:
 
 
 def cmd_code(a, s: Settings) -> int:
-    from .preflight import Target, ensure_target, require_kilo_setup
-    k = require_kilo_setup()
-    profile = s.profile(a.profile)
-    ensure_target(s, Target.local(profile))     # also brings Kilo's provider up to date
+    from . import harness as harnesses
+    from .preflight import ensure_target, require_kilo_setup, resolve_target
+    from .sandbox import SandboxError
+    try:
+        harness = harnesses.normalize(a.harness or s.harness)
+    except harnesses.HarnessError as exc:
+        ui.fail(str(exc))
+        return 2
+    k = require_kilo_setup() if harness == "kilo" else cfg.find_kilo()
+    if harness == "pi":
+        harnesses.require_pi()
+    target = resolve_target(s, k, a.profile or "", a.model or "", default_profile=s.default_profile)
+    if harness == "pi" and target.profile is None:
+        ui.fail("the pi harness currently supports bonsai's local profiles only")
+        return 2
     directory = Path(a.dir).expanduser().resolve()
-    argv = [str(k), str(directory), "--model", profile.kilo_model, *a.kilo_args]
-    ui.info(f"opening Kilo with {profile.kilo_model} in {ui.home_path(directory)}")
+    if not directory.is_dir():
+        ui.fail(f"no directory {ui.home_path(directory)}")
+        return 2
+    if harness == "kilo":
+        if a.variant:
+            ui.hint("Kilo's TUI has no --variant; choose the reasoning effort there (Pi takes --variant)")
+        if a.unsafe_no_sandbox:
+            ui.hint("--unsafe-no-sandbox is for --harness pi; Kilo's TUI has its own sandbox")
+        ensure_target(s, target)                # also brings Kilo's provider up to date
+        argv = [str(k), str(directory), "--model", target.kilo_model, *a.extra_args]
+        ui.info(f"opening Kilo with {target.kilo_model} in {ui.home_path(directory)}")
+        sys.stdout.flush()
+        os.execv(argv[0], argv)
+    if not harnesses.require_pi_sandbox(directory, s, a.unsafe_no_sandbox, kind="code"):
+        return 1
+    ensure_target(s, target, sync_kilo=False)
+    try:
+        argv, env, cwd = harnesses.code_argv(directory, s, target, a.variant or "high",
+                                             unsafe=a.unsafe_no_sandbox, extra=a.extra_args)
+    except (harnesses.HarnessError, SandboxError) as exc:
+        ui.fail(str(exc))
+        return 1
+    ui.info(f"opening Pi with {target.kilo_model} in {ui.home_path(directory)}")
     sys.stdout.flush()
-    os.execv(argv[0], argv)
+    os.chdir(cwd)
+    os.execve(argv[0], argv, {**os.environ, **env})
 
 
 def cmd_task(a, s: Settings) -> int:
@@ -479,11 +512,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-v", "--verbose", action="store_true", help="also query the Kilo daemon")
     add("profiles", cmd_profiles, "List profiles: context size, KV cache, memory and speed.")
 
-    sp = add("code", cmd_code, "Open the Kilo TUI on the local model.")
+    sp = add("code", cmd_code, "Open the Kilo (or Pi) TUI in a project.")
     sp.add_argument("dir", nargs="?", default=".", help="project directory (default: current)")
     sp.add_argument("-p", "--profile", help=PROFILE_HELP.format(key="default_profile", default="lite"))
-    sp.set_defaults(kilo_args=[])
-    sp.epilog = "extra Kilo arguments go after --, e.g. bonsai code -- --continue"
+    sp.add_argument("-m", "--model", help=MODEL_HELP)
+    sp.add_argument("--variant", help="Pi thinking level, e.g. low, medium or high (default high); "
+                                      "Kilo's TUI has no flag for it")
+    sp.add_argument("--harness", choices=cfg.HARNESSES, help=HARNESS_HELP + " (default: config)")
+    sp.add_argument("--unsafe-no-sandbox", action="store_true",
+                    help="run Pi even if its sandbox is off (only in a VM or a throwaway account)")
+    sp.set_defaults(extra_args=[])
+    sp.epilog = "extra harness arguments go after --, e.g. bonsai code -- --continue"
 
     sp = add("task", cmd_task,
              "Work through a big job: a plan in .bonsai/, one small task per fresh Kilo session.",
@@ -751,7 +790,7 @@ def main(argv: list[str] | None = None) -> int:
     ARGV[:] = argv
     args = parser.parse_args(argv)
     if passthrough:
-        args.kilo_args = passthrough
+        args.extra_args = passthrough
     if not getattr(args, "func", None):
         print_help()
         return 0

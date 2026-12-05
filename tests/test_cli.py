@@ -44,6 +44,49 @@ class CliTests(IsolatedTest):
             parser = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices[w]
         return parser
 
+    def test_code_takes_the_task_model_and_harness_options(self):
+        parser = self._parser(["code"])
+        options = {o for a in parser._actions for o in a.option_strings}
+        for option in ("--harness", "--model", "--variant", "--unsafe-no-sandbox"):
+            self.assertIn(option, options)
+
+    def test_code_kilo_gets_the_model_and_extra_args(self):
+        from types import SimpleNamespace as N
+        target = N(profile=None, kilo_model="kilo/deepseek/x")
+        a = N(dir=".", profile=None, model="kilo/deepseek/x", harness="kilo", variant=None,
+              unsafe_no_sandbox=False, extra_args=["--continue"])
+        with mock.patch("bonsai.preflight.require_kilo_setup", return_value=Path("/bin/kilo")), \
+                mock.patch("bonsai.preflight.resolve_target", return_value=target), \
+                mock.patch("bonsai.preflight.ensure_target"), \
+                mock.patch.object(cli.os, "execv") as run:
+            self.capture(cli.cmd_code, a, cli.Settings.load())
+        argv = run.call_args.args[1]
+        self.assertEqual(argv[:3], ["/bin/kilo", str(Path(".").resolve()), "--model"])
+        self.assertEqual(argv[3], "kilo/deepseek/x")
+        self.assertEqual(argv[-1], "--continue")
+
+    def test_code_pi_uses_the_pi_tui_and_its_own_config(self):
+        from types import SimpleNamespace as N
+        target = N(profile=mock.Mock(), kilo_model="bonsai/bonsai-lite")
+        a = N(dir=".", profile=None, model="", harness="pi", variant="low",
+              unsafe_no_sandbox=False, extra_args=[])
+        cwd = Path(".").resolve()
+        with mock.patch("bonsai.harness.normalize", return_value="pi"), \
+                mock.patch("bonsai.harness.require_pi"), \
+                mock.patch("bonsai.config.find_kilo", return_value=None), \
+                mock.patch("bonsai.preflight.resolve_target", return_value=target), \
+                mock.patch("bonsai.harness.require_pi_sandbox", return_value=True) as sandbox, \
+                mock.patch("bonsai.preflight.ensure_target") as ensure, \
+                mock.patch("bonsai.harness.code_argv", return_value=(["/bin/pi"], {"X": "1"}, cwd)) as code, \
+                mock.patch.object(cli.os, "chdir") as chdir, \
+                mock.patch.object(cli.os, "execve") as run:
+            self.capture(cli.cmd_code, a, cli.Settings.load())
+        code.assert_called_once()
+        sandbox.assert_called_once_with(cwd, cli.Settings.load(), False, kind="code")
+        ensure.assert_called_once()
+        chdir.assert_called_once_with(cwd)
+        self.assertEqual(run.call_args.args[0], "/bin/pi")
+
     def test_command_help(self):
         with self.assertRaises(SystemExit):
             self.capture(cli.main, ["eval", "report", "--help"])

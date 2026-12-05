@@ -49,7 +49,7 @@ Then, in a project:
 
 ```sh
 cd ~/code/my-project
-bonsai code                    # Kilo on the local model, for quick changes
+bonsai code                    # Kilo or Pi on the local model, for quick changes
 bonsai task "Add JSON Pointer (RFC 6901) get/set to parson.c with tests; make test must pass"
 ```
 
@@ -92,7 +92,7 @@ parson-json-pointer eval, and every line is bonsai's own output.</sub>
 | command | what it does |
 |---|---|
 | `bonsai setup` | install the runtime and model, connect Kilo |
-| `bonsai code [dir]` | open Kilo on the local model (`-p fast` for another profile) |
+| `bonsai code [dir]` | open Kilo or Pi in a project (`-p fast`, `-m model`, `--harness pi`) |
 | `bonsai task ["goal"]` | plan a big job and work through it; alone: resume |
 | `bonsai status` · `watch` | server, model, memory and task · follow the running task |
 | `bonsai clean [--all]` | delete the agent sessions task runs left behind |

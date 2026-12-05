@@ -96,6 +96,10 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 
 ### Command line
 
+- `bonsai code` takes the harness and model options `bonsai task` has: `--harness`
+  (`kilo` or `pi`), `-m/--model`, `--variant` (Pi's thinking level), and
+  `--unsafe-no-sandbox` (Pi). Pi gets its own project config under
+  `.bonsai/harness/pi-code`, so its TUI does not touch the task worker's config.
 - `bonsai eval analyze` takes several runs: each name part stands for every run
   whose id contains it, and `--all` takes every finished run. Runs that are
   still going are skipped. With `--model`, bonsai asks once before it sends
