@@ -1,0 +1,421 @@
+"""Harness selection: Kilo (the default) and Pi.
+
+The task loop and eval runner only need two things from a harness: the command
+to start a session, and a stream of events in the shape events.py understands.
+Kilo already emits that shape. Pi's JSON mode is translated by PiAdapter below,
+so the rest of bonsai (guards, statistics, logs, watch) stays harness-agnostic.
+
+Pi sessions are deliberately lean: an agent directory inside the project's
+.bonsai/ with a single local model, a small tool set, no MCP servers, extensions,
+skills, prompt templates or project context files. The worker prompt is the same
+one Kilo uses.
+"""
+from __future__ import annotations
+
+import json
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import config as cfg
+from . import sandbox, server, ui
+
+PI_TOOLS = "bash,read,grep,find,ls,edit,write"
+PI_THINKING = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
+PI_SESSION_PREFIX = "bonsai-"
+PI_STATE = Path(".bonsai") / "harness" / "pi"
+
+
+class HarnessError(RuntimeError):
+    pass
+
+
+def normalize(name: str | None) -> str:
+    name = (name or cfg.DEFAULT_HARNESS).strip().lower()
+    if name not in cfg.HARNESSES:
+        raise HarnessError(f"unknown harness `{name}` (choose from: {', '.join(cfg.HARNESSES)})")
+    return name
+
+
+def find_pi() -> str | None:
+    return shutil.which("pi")
+
+
+def pi_version() -> str | None:
+    try:
+        return (Path.home() / ".pi/agent/install/current-version").read_text().strip() or None
+    except OSError:
+        exe = find_pi()
+        if not exe:
+            return None
+        try:
+            out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10)
+            return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr).strip() else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+
+def require_pi() -> str:
+    exe = find_pi()
+    if not exe:
+        ui.fail("Pi is not installed")
+        ui.hint("install it and put `pi` on PATH, or use the default harness (`--harness kilo`)")
+        raise SystemExit(1)
+    return exe
+
+
+def state_dir(project: Path) -> Path:
+    return project / PI_STATE
+
+
+def agent_dir(project: Path) -> Path:
+    return state_dir(project)
+
+
+def session_dir(project: Path) -> Path:
+    return state_dir(project) / "sessions"
+
+
+def tmp_dir(project: Path) -> Path:
+    return state_dir(project) / "tmp"
+
+
+def _write(project: Path, path: Path, text: str) -> None:
+    # The project may be a clone the agent can edit; do not write through links
+    # planted in .bonsai/ (the same rule as plan.write_text_safe).
+    from .plan import ensure_dir, open_for_write
+    ensure_dir(project, path.parent)
+    with open_for_write(path, project) as fh:
+        fh.write(text)
+
+
+def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_prompt: bool = True) -> Path:
+    """Write the model, settings and worker prompt for this project's Pi runs."""
+    profile = target.profile
+    if profile is None:
+        raise HarnessError("the pi harness currently supports bonsai's local profiles only")
+    base = f"{settings.base_url}/v1"
+    models = {
+        "$schema": "https://pi.dev/schemas/models.schema.json",
+        "providers": {
+            cfg.KILO_PROVIDER: {
+                "baseUrl": base,
+                "api": "openai-completions",
+                "apiKey": "${BONSAI_PI_API_KEY}",
+                "models": [{
+                    "id": profile.model_id,
+                    "name": profile.model_id,
+                    "reasoning": True,
+                    "contextWindow": profile.context,
+                    "maxTokens": profile.output,
+                    "samplingParams": {
+                        "temperature": profile.temp,
+                        "top_p": profile.top_p,
+                        "top_k": profile.top_k,
+                        "min_p": profile.min_p,
+                        "presence_penalty": profile.presence_penalty,
+                        "repeat_penalty": profile.repeat_penalty,
+                    },
+                }],
+            },
+        },
+    }
+    lean = {
+        "$schema": "https://pi.dev/schemas/settings.schema.json",
+        "defaultProjectTrust": "never",
+        "quietStartup": True,
+        "defaultTools": PI_TOOLS.split(","),
+        "compaction": {"enabled": False},
+    }
+    _write(project, agent_dir(project) / "models.json", json.dumps(models, indent=2) + "\n")
+    _write(project, agent_dir(project) / "settings.json", json.dumps(lean, indent=2) + "\n")
+    _write(project, agent_dir(project) / "APPEND_SYSTEM.md",
+           worker_system_prompt(target) if worker_prompt else "")
+    from .plan import ensure_dir
+    ensure_dir(project, tmp_dir(project))
+    ensure_dir(project, session_dir(project))
+    return agent_dir(project)
+
+
+def worker_system_prompt(target) -> str:
+    """The worker rules without the Markdown frontmatter, for Pi's APPEND_SYSTEM.md."""
+    from .plan import TARGET_PCT
+    text = cfg.package_data("kilo-agent.md").read_text()
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            text = text[end + 4:].lstrip("\n")
+    return text.replace("{{TASK_MODEL}}", target.kilo_model).replace("{{TARGET_PCT}}", str(TARGET_PCT))
+
+
+def session_id(n: int) -> str:
+    return f"{PI_SESSION_PREFIX}{datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}-{n:02d}"
+
+
+def _pi_paths() -> list[Path]:
+    """Read-only paths Pi needs when $HOME is hidden by the sandbox.
+
+    Besides its own install and Node runtime, the agent's `bonsai checkpoint`
+    needs the bonsai package, its Python environment and its config.
+    """
+    home = Path.home()
+    paths = [home / ".pi/agent/bin", home / ".pi/agent/install", home / ".local/share/pi-node",
+             home / ".local/bin", Path(__file__).resolve().parent, Path(sys.prefix),
+             Path(sys.base_prefix), Path(sys.executable).resolve().parent,
+             cfg.config_dir(), cfg.state_dir(), Path(__file__).resolve().parent / "data",
+             home / ".gitconfig", home / ".config/git"]
+    return [p for p in paths if p.exists()]
+
+
+def sandbox_for(project: Path, settings: cfg.Settings) -> sandbox.Sandbox | None:
+    """Best-effort fence for the whole Pi process.
+
+    Pi has no sandbox of its own. On macOS we wrap the process in Seatbelt with
+    writes only inside the project and the model server's localhost port open.
+    Elsewhere there is no safe loopback-only fence, so callers must opt in with
+    --unsafe-no-sandbox.
+    """
+    sb = sandbox.Sandbox(writable=[project], readable=_pi_paths(),
+                         tmp=tmp_dir(project),
+                         # SBPL matches host:port; * on this one port is the model server.
+                         network=(f"*:{settings.port}",))
+    return sb if sb.kind == "seatbelt" else None
+
+
+def require_pi_sandbox(project: Path, settings: cfg.Settings, unsafe: bool = False,
+                       quiet: bool = False) -> bool:
+    sb = sandbox_for(project, settings)
+    if sb is not None:
+        try:
+            probe = subprocess.run(sb.wrap(["/usr/bin/true"]), capture_output=True, text=True, timeout=15)
+            error = "" if probe.returncode == 0 else (probe.stderr or probe.stdout).strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            error = str(exc)
+        if not error:
+            if not quiet:
+                ui.ok("Pi sandbox on: writes only inside the project, network only to the local model")
+            return True
+        if not unsafe:
+            ui.fail(f"Pi's sandbox could not start: {ui.shorten(error, 100)}")
+            ui.hint("run bonsai from a normal terminal (not inside another sandbox), in a VM, or "
+                    "use --unsafe-no-sandbox")
+            return False
+        if not quiet:
+            ui.warn("Pi's sandbox could not start; running without it (--unsafe-no-sandbox)")
+        return True
+    if unsafe:
+        if not quiet:
+            ui.warn("no Pi sandbox available here; running anyway (--unsafe-no-sandbox)")
+        return True
+    ui.fail("Pi has no sandbox this system can use (Seatbelt on macOS with loopback only)")
+    ui.hint("bonsai approves every action automatically; without the fence Pi has full access")
+    ui.hint("run in a VM or a throwaway account and add --unsafe-no-sandbox to continue")
+    return False
+
+
+def build_argv(project: Path, settings: cfg.Settings, target, variant: str, title: str,
+               sid: str, message: str, *, worker_prompt: bool = True,
+               unsafe: bool = False) -> tuple[list[str], dict, Path, sandbox.Sandbox | None]:
+    """(argv, env, cwd, sandbox) for one Pi session."""
+    exe = str(Path(require_pi()).resolve())
+    profile = target.profile
+    if profile is None:
+        raise HarnessError("the pi harness currently supports bonsai's local profiles only")
+    ensure_pi_config(project, settings, target, worker_prompt=worker_prompt)
+    argv = [exe, "--mode", "json", "--offline", "--no-approve",
+            "--no-extensions", "--no-mcp", "--no-skills", "--no-prompt-templates",
+            "--no-context-files", "--tools", PI_TOOLS,
+            "--agent-dir", str(agent_dir(project)),
+            "--session-dir", str(session_dir(project)),
+            "--session-id", sid,
+            "--name", title[:100],
+            "--model", target.kilo_model,
+            "--thinking", variant if variant in PI_THINKING else "high"]
+    argv.append(message)
+    env = sandbox.check_env()
+    cache = tmp_dir(project) / "cache"
+    env.update({"BONSAI_PI_API_KEY": server.api_key(), "TMPDIR": str(tmp_dir(project)),
+                "XDG_CACHE_HOME": str(cache), "NODE_COMPILE_CACHE": str(cache / "node"),
+                "PYTHONDONTWRITEBYTECODE": "1", "PI_OFFLINE": "1"})
+    sb = None if unsafe else sandbox_for(project, settings)
+    if sb is not None:
+        argv = sb.wrap(argv)
+    elif not unsafe:
+        raise HarnessError("no Pi sandbox available; run with --unsafe-no-sandbox in a VM or throwaway account")
+    return argv, env, project, sb
+
+
+def delete_session(project: Path, sid: str) -> bool:
+    """Remove a session's JSONL files. True if at least one was removed."""
+    if not sid:
+        return False
+    root = session_dir(project)
+    found = False
+    try:
+        for p in root.rglob(f"*{sid}*.jsonl"):
+            try:
+                p.unlink()
+                found = True
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return found
+
+
+def snapshot(project: Path) -> dict:
+    """Content hashes of Pi's per-project config, for the same check Kilo's config gets."""
+    out = {}
+    for name in ("models.json", "settings.json", "APPEND_SYSTEM.md"):
+        p = agent_dir(project) / name
+        try:
+            out[name] = hashlib.sha256(p.read_bytes()).hexdigest()
+        except OSError:
+            out[name] = None
+    return out
+
+
+# --------------------------------------------------------------------------
+# Pi JSON events -> the Kilo-shaped events the rest of bonsai reads
+
+class PiAdapter:
+    """Translate Pi's JSON mode into Kilo-like step_finish/tool_use/text events."""
+
+    def __init__(self):
+        self._assistant_start: int | None = None
+
+    def feed(self, ev: dict) -> list[dict]:
+        kind = ev.get("type")
+        if kind == "session":
+            return [{"type": "session", "sessionID": ev.get("id"),
+                     "timestamp": _iso_ms(ev.get("timestamp"))}]
+        if kind == "message_start":
+            msg = ev.get("message") or {}
+            if msg.get("role") == "assistant":
+                self._assistant_start = _ms(msg.get("timestamp"))
+            return []
+        if kind == "message_end":
+            msg = ev.get("message") or {}
+            if msg.get("role") != "assistant":
+                return []
+            return self._assistant(msg)
+        if kind == "tool_execution_end":
+            return [self._tool(ev)]
+        if kind == "compaction_end":
+            if ev.get("result"):
+                return [{"type": "text", "part": {"type": "compaction"},
+                         "timestamp": _ms(ev.get("timestamp"))}]
+            if ev.get("errorMessage"):
+                return [_error(ev["errorMessage"], ev.get("timestamp"))]
+            return []
+        if kind == "auto_retry_end" and ev.get("success") is False:
+            return [_error(ev.get("finalError") or "the request failed after retries", ev.get("timestamp"))]
+        return []
+
+    def _assistant(self, msg: dict) -> list[dict]:
+        ts = _ms(msg.get("timestamp"))
+        out = []
+        for block in msg.get("content") or []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "text" and block.get("text"):
+                out.append({"type": "text", "part": {"type": "text", "text": block["text"]},
+                            "timestamp": ts})
+            elif block.get("type") == "thinking" and block.get("thinking"):
+                out.append({"type": "reasoning", "part": {"type": "reasoning", "text": block["thinking"]},
+                            "timestamp": ts})
+        usage = msg.get("usage") or {}
+        input_tokens = int(usage.get("input") or 0)
+        output_tokens = int(usage.get("output") or 0)
+        cache = int(usage.get("cacheRead") or 0) + int(usage.get("cacheWrite") or 0)
+        total = int(usage.get("totalTokens") or (input_tokens + cache + output_tokens))
+        generation = 0.0
+        if self._assistant_start and ts > self._assistant_start and output_tokens:
+            generation = output_tokens / ((ts - self._assistant_start) / 1000)
+        self._assistant_start = None
+        cost = (usage.get("cost") or {}).get("total") or 0
+        out.append({"type": "step_finish", "timestamp": ts, "part": {
+            "tokens": {"total": total, "input": input_tokens, "output": output_tokens,
+                       "cache": {"read": int(usage.get("cacheRead") or 0),
+                                 "write": int(usage.get("cacheWrite") or 0)}},
+            "cost": cost, "metrics": {"generation": round(generation, 2)}}})
+        reason = msg.get("stopReason")
+        if reason in ("error", "aborted"):
+            out.append(_error(msg.get("errorMessage") or reason, ts))
+        return out
+
+    def _tool(self, ev: dict) -> dict:
+        name = _tool_name(ev.get("toolName") or "?")
+        args = ev.get("args") if isinstance(ev.get("args"), dict) else {}
+        result = ev.get("result") or {}
+        content = result.get("content") if isinstance(result, dict) else None
+        output = ""
+        if isinstance(content, list):
+            output = "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict))
+        elif content:
+            output = str(content)
+        details = result.get("details") if isinstance(result, dict) else None
+        structured = result.get("structuredContent") if isinstance(result, dict) else None
+        meta = {}
+        code = None
+        if isinstance(structured, dict) and "exit_code" in structured:
+            code = structured.get("exit_code")
+        elif isinstance(details, dict) and "exitCode" in details:
+            code = details.get("exitCode")
+        try:
+            if code is not None:
+                meta["exit"] = int(code)
+        except (TypeError, ValueError):
+            pass
+        state = {"status": "error" if ev.get("isError") else "completed",
+                 "input": _tool_input(name, args),
+                 "output": output[:4000],
+                 "metadata": meta}
+        if ev.get("isError"):
+            first = next((l for l in output.splitlines() if l.strip()), "failed")
+            state["error"] = first
+        return {"type": "tool_use", "timestamp": _ms(ev.get("timestamp")),
+                "part": {"tool": name, "state": state}}
+
+
+def _tool_name(name: str) -> str:
+    return {"find": "glob", "ls": "list"}.get(name, name)
+
+
+def _tool_input(name: str, args: dict) -> dict:
+    path = args.get("path") or args.get("file_path") or args.get("filePath")
+    if name in ("read", "edit", "write") and path:
+        out = dict(args)
+        out["filePath"] = path
+        return out
+    if name == "glob":
+        return {"pattern": args.get("pattern") or args.get("glob") or "",
+                "path": path or args.get("path")}
+    if name == "list":
+        return {"path": path or "."}
+    return args
+
+
+def _error(message, timestamp=None) -> dict:
+    return {"type": "error", "timestamp": _ms(timestamp) if timestamp else int(time.time() * 1000),
+            "error": {"data": {"message": str(message)}}}
+
+
+def _ms(value) -> int:
+    if isinstance(value, (int, float)):
+        return int(value)
+    return int(time.time() * 1000)
+
+
+def _iso_ms(value) -> int | None:
+    if not value:
+        return None
+    try:
+        return int(datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp() * 1000)
+    except ValueError:
+        return None

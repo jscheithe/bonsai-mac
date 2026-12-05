@@ -267,7 +267,8 @@ def cmd_task(a, s: Settings) -> int:
     from .task import TaskOptions, run_task
     opts = TaskOptions(
         directory=Path(a.dir).expanduser(), goal=" ".join(a.goal).strip(), restart=a.restart,
-        profile=a.profile or "", model=a.model or "", variant=a.variant, max_iter=a.max_iter,
+        profile=a.profile or "", model=a.model or "", harness=a.harness or s.harness,
+        variant=a.variant, max_iter=a.max_iter,
         max_minutes=a.max_minutes,
         commit=a.commit, verbose=a.verbose, keep_failed=a.keep_failed, use_daemon=not a.no_daemon,
         unsafe_no_sandbox=a.unsafe_no_sandbox, assume_yes=a.yes,
@@ -367,11 +368,13 @@ def cmd_eval(a, s: Settings) -> int:
             return authoring.check_problem(root, a.problem, a.against or "", unsafe=unsafe)
         if a.eval_cmd == "run":
             return run.run(root, a.problem, s, mode=a.mode, profile_name=a.profile or "", variant=a.variant,
-                           dry_run=a.dry_run, model=a.model or "", max_minutes=a.max_minutes or 0, unsafe=unsafe)
+                           dry_run=a.dry_run, model=a.model or "", max_minutes=a.max_minutes or 0,
+                           unsafe=unsafe, harness=a.harness or s.harness)
         if a.eval_cmd == "suite":
             if not a.name or a.name == "list":    # `bonsai eval suite list`, like `bonsai eval list`
                 return suites.list_all(root, s)
-            return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes, unsafe=unsafe)
+            return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes, unsafe=unsafe,
+                              harness=a.harness, force=a.force)
         if a.eval_cmd == "report":
             if not a.all and not a.run:
                 for line in incomplete_lines(_subparser("eval", "report")):
@@ -436,6 +439,7 @@ class _Parser(argparse.ArgumentParser):
 PROFILE_HELP = "local profile (default: {key} in config.json, normally `{default}`)"
 MODEL_HELP = "any Kilo model instead of a local profile (see `kilo models`)"
 VARIANT_HELP = "reasoning effort, e.g. low, medium or high (default high)"
+HARNESS_HELP = "agent harness: kilo (default) or pi"
 UNSAFE_HELP = "run without Kilo's sandbox and the check sandbox (only in a VM or a throwaway account)"
 
 
@@ -495,8 +499,9 @@ def build_parser() -> argparse.ArgumentParser:
                          f"running then is stopped (default {cfg.TASK_MAX_MINUTES:g} = 12 h)")
     sp.add_argument("--commit", action="store_true", help="git commit after every session")
     sp.add_argument("--variant", default="high", help=VARIANT_HELP)
+    sp.add_argument("--harness", choices=cfg.HARNESSES, help=HARNESS_HELP + " (default: config)")
     sp.add_argument("-v", "--verbose", action="store_true", help="show all assistant text and raw output")
-    sp.add_argument("--keep-failed", action="store_true", help="keep Kilo sessions of failed runs")
+    sp.add_argument("--keep-failed", action="store_true", help="keep harness sessions of failed runs")
     sp.add_argument("--no-daemon", action="store_true", help="do not use the shared Kilo daemon")
     sp.add_argument("-y", "--yes", action="store_true",
                     help="start even if another task uses the model server")
@@ -562,10 +567,12 @@ def build_parser() -> argparse.ArgumentParser:
     e = esub.add_parser("run", help="start a run of a problem")
     e.add_argument("problem", help="problem name (see `bonsai eval list`)")
     e.add_argument("--mode", choices=("multi", "single"), default="multi",
-                   help="multi: bonsai task loop (default); single: one Kilo session")
+                   help="multi: bonsai task loop (default); single: one agent session")
     e.add_argument("-p", "--profile", help="local profile (default: problem.json's, else task_profile)")
     e.add_argument("-m", "--model", help=MODEL_HELP)
     e.add_argument("--variant", default="high", help=VARIANT_HELP)
+    e.add_argument("--harness", choices=cfg.HARNESSES, default=None,
+                   help=HARNESS_HELP + " (default: config)")
     e.add_argument("--max-minutes", type=float,
                    help="time limit for the whole run, both modes "
                         f"(default from problem.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
@@ -576,6 +583,10 @@ def build_parser() -> argparse.ArgumentParser:
                                     "one after another. Ctrl-C stops; the same command continues.")
     e.add_argument("name", nargs="?", help="suite name; `list` or nothing lists the suites")
     e.add_argument("--list", action="store_true", help="show the entries and their runs; start nothing")
+    e.add_argument("--harness", choices=cfg.HARNESSES, default=None,
+                   help="override the harness for every line (default: each line, else kilo)")
+    e.add_argument("--force", action="store_true",
+                   help="rerun every run entry, even ones that already finished (not benchmarks)")
     e.add_argument("-y", "--yes", action="store_true", help="start without asking")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("report", help="rerun the checks and rewrite report.md",

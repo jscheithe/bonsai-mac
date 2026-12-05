@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .. import __version__, runners, server, ui
 from .. import config as cfg
+from .. import harness as harnesses
 from ..config import Settings
 from ..preflight import ensure_target, require_kilo_setup, require_sandbox, resolve_target
 from ..proc import keep_awake
@@ -30,14 +31,20 @@ MODEL_SLUG_MAX = 28   # run ids stay readable: <date>-<time>-<machine>-<problem>
 
 def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profile_name: str = "",
         variant: str = "high", dry_run: bool = False, model: str = "", max_minutes: float = 0,
-        suite: str = "", suite_entry: str = "", unsafe: bool = False) -> int:
-    """One run of `problem`. `unsafe`: without Kilo's sandbox and the check sandbox (--unsafe-no-sandbox)."""
+        suite: str = "", suite_entry: str = "", unsafe: bool = False,
+        harness: str = "kilo") -> int:
+    """One run of `problem`. `unsafe`: without the harness sandbox and the check sandbox."""
     pdir, spec = load_problem(root, problem)
     if mode not in ("single", "multi"):
         raise EvalError("--mode must be single or multi")
-    k = require_kilo_setup()
+    harness = harnesses.normalize(harness)
+    k = require_kilo_setup() if harness == "kilo" else cfg.find_kilo()
+    if harness == "pi":
+        harnesses.require_pi()
     target = resolve_target(settings, k, profile_name, model,
                             default_profile=spec.get("profile") or settings.task_profile)
+    if harness == "pi" and target.profile is None:
+        raise EvalError("the pi harness currently supports bonsai's local profiles only")
     prompt = (pdir / spec.get("prompt", "PROMPT.md")).read_text()
     slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower()).strip("-")
     if len(slug) > MODEL_SLUG_MAX:     # e.g. openrouter/vendor/model-…: the model's own name is enough
@@ -55,14 +62,17 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
 
     limit = float(max_minutes or spec.get("max_minutes") or cfg.EVAL_MAX_MINUTES)
     ui.title(f"eval {problem}")
-    ui.kv([("run", run_id), ("mode", mode), ("model", target.label),
+    ui.kv([("run", run_id), ("mode", mode), ("harness", harness), ("model", target.label),
            ("time limit", ui.time_limit(limit) + " for the whole run (--max-minutes)"),
            ("source", f"{spec['repo']} @ {spec['commit']}"),
            ("checks", ", ".join(c["name"] for c in spec.get("checks", [])) or "none")])
     if dry_run:
         ui.hint("dry run: nothing cloned or started")
         return 0
-    if not require_sandbox(k, root, unsafe):
+    if harness == "kilo":
+        if not require_sandbox(k, root, unsafe):
+            return 1
+    elif not harnesses.require_pi_sandbox(root, settings, unsafe):
         return 1
     if not runners.local_model_free(target, exclusive=True):
         return 1
@@ -76,14 +86,16 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
 
     (rdir / "prompt.md").write_text(prompt)
     info = {
-        "id": run_id, "problem": problem, "mode": mode,
+        "id": run_id, "problem": problem, "mode": mode, "harness": harness,
         "profile": target.profile.name if target.profile else None,
         "model": target.kilo_model, "local": target.profile is not None,
         "context": target.context or None, "kv": target.profile.kv if target.profile else None,
         "variant": variant, "max_minutes": limit,
         "repo": spec["repo"], "commit": spec["commit"], "baseline": baseline,
         "started": datetime.now().isoformat(timespec="seconds"), "status": "running",
-        "bonsai": __version__, "kilo": _tool_version([str(k), "--version"]),
+        "bonsai": __version__,
+        "kilo": _tool_version([str(k), "--version"]) if harness == "kilo" else None,
+        "pi": harnesses.pi_version() if harness == "pi" else None,
         "machine": _machine(), "machine_tag": tag, "macos": cfg.macos_version() or None,
         "llama_server": llama_version(settings) if target.profile else None,
     }
@@ -99,7 +111,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             opts = TaskOptions(directory=repo, goal=prompt, variant=variant,
                                profile=target.profile.name if target.profile else "",
                                model="" if target.profile else target.kilo_model,
-                               commit=True, max_iter=int(spec.get("max_iter", 30)),
+                               harness=harness, commit=True, max_iter=int(spec.get("max_iter", 30)),
                                max_minutes=limit,
                                unsafe_no_sandbox=unsafe, quiet_preflight=True,
                                label=run_id)   # every working copy is called repo/
@@ -108,20 +120,33 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             if rc == 2 and time.monotonic() - start >= limit * 60:
                 status = "timeout"
         else:
-            if not require_sandbox(k, repo, unsafe, quiet=True):   # the clone's own kilo.json too
-                raise EvalError("Kilo's sandbox is required for auto-approved runs")
+            if harness == "kilo":
+                if not require_sandbox(k, repo, unsafe, quiet=True):   # the clone's own kilo.json too
+                    raise EvalError("Kilo's sandbox is required for auto-approved runs")
+            elif not harnesses.require_pi_sandbox(repo, settings, unsafe, quiet=True):
+                raise EvalError("the Pi sandbox is required for auto-approved runs")
             runners.register(repo, local=target.profile is not None,
                              profile=target.profile.name if target.profile else "", kind="single")
-            ensure_target(settings, target)
+            ensure_target(settings, target, sync_kilo=harness == "kilo")
             log = rdir / "logs" / "iter-01.jsonl"
-            argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", spec.get("agent", "code"),
-                    "--model", target.kilo_model, "--variant", variant, "--dir", str(repo),
-                    "--title", f"eval {run_id}", prompt]
+            if harness == "kilo":
+                argv = [str(k), "run", "--auto", "--format", "json", "--thinking",
+                        "--agent", spec.get("agent", "code"),
+                        "--model", target.kilo_model, "--variant", variant, "--dir", str(repo),
+                        "--title", f"eval {run_id}", prompt]
+                run_env, cwd = None, None
+            else:
+                title = f"eval {run_id}"
+                argv, run_env, cwd, _ = harnesses.build_argv(
+                    repo, settings, target, variant, title, harnesses.session_id(1), prompt,
+                    worker_prompt=False, unsafe=unsafe)
             caffeinate = keep_awake()
             try:
-                result = run_kilo(argv, log, root=str(repo), context_limit=target.context, label="single session",
-                                  deadline=start + limit * 60, status_every=status_interval(settings),
-                                  memory_log=log.with_name("memory-01.jsonl"))
+                result = run_kilo(argv, log, env=run_env, root=str(repo), context_limit=target.context,
+                                  label="single session", deadline=start + limit * 60,
+                                  status_every=status_interval(settings),
+                                  memory_log=log.with_name("memory-01.jsonl"),
+                                  harness=harness, cwd=cwd)
             finally:
                 if caffeinate:
                     caffeinate.terminate()

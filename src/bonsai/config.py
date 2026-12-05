@@ -145,6 +145,8 @@ SAMPLING_KEYS = ("temp", "top_p", "top_k", "min_p", "presence_penalty", "repeat_
 
 DEFAULT_PROFILE = "lite"
 DEFAULT_TASK_PROFILE = "long"
+HARNESSES = ("kilo", "pi")
+DEFAULT_HARNESS = "kilo"
 
 # Host-RAM caches of llama-server, which are not wired and so end up in swap. The model is
 # a hybrid: its 48 linear-attention layers keep a fixed state that cannot be rolled back,
@@ -213,6 +215,7 @@ class Settings:
     model: str = ""             # empty = detect
     default_profile: str = DEFAULT_PROFILE
     task_profile: str = DEFAULT_TASK_PROFILE
+    harness: str = DEFAULT_HARNESS  # "kilo" or "pi"
     idle_unload_minutes: int = 60
     status_minutes: int = 10     # a status line during long sessions (speed, context, memory); 0 = off
     profiles: dict[str, Profile] = field(default_factory=lambda: dict(PROFILES))
@@ -235,6 +238,8 @@ class Settings:
         for key in ("llama_server", "llama_swap", "model", "default_profile", "task_profile"):
             if isinstance(raw.get(key), str):
                 setattr(s, key, raw[key])
+        if raw.get("harness") in HARNESSES:
+            s.harness = raw["harness"]
         for key in ("port", "idle_unload_minutes", "status_minutes"):
             if isinstance(raw.get(key), int) and not isinstance(raw.get(key), bool):
                 setattr(s, key, raw[key])
@@ -249,13 +254,15 @@ class Settings:
             except ValueError:
                 continue
         # Environment wins over the file, but is never written back by save().
-        s._file_values = {k: getattr(s, k) for k in ("port", "llama_server", "llama_swap", "model")}
+        s._file_values = {k: getattr(s, k) for k in ("port", "llama_server", "llama_swap", "model", "harness")}
         env = os.environ
         if env.get("BONSAI_PORT", "").isdigit():
             s.port = int(env["BONSAI_PORT"])
         s.llama_server = env.get("BONSAI_LLAMA_SERVER", s.llama_server)
         s.llama_swap = env.get("BONSAI_LLAMA_SWAP", s.llama_swap)
         s.model = env.get("BONSAI_MODEL", s.model)
+        if env.get("BONSAI_HARNESS") in HARNESSES:
+            s.harness = env["BONSAI_HARNESS"]
         return s
 
     def save(self) -> Path:
@@ -270,9 +277,10 @@ class Settings:
                 raw = {}
         file_values = getattr(self, "_file_values", {})
         env_keys = {"port": "BONSAI_PORT", "llama_server": "BONSAI_LLAMA_SERVER",
-                    "llama_swap": "BONSAI_LLAMA_SWAP", "model": "BONSAI_MODEL"}
+                    "llama_swap": "BONSAI_LLAMA_SWAP", "model": "BONSAI_MODEL",
+                    "harness": "BONSAI_HARNESS"}
         for key in ("port", "llama_server", "llama_swap", "model", "default_profile", "task_profile",
-                    "idle_unload_minutes"):
+                    "harness", "idle_unload_minutes"):
             value = getattr(self, key)
             env_value = os.environ.get(env_keys.get(key, ""), None)
             if key in env_keys and env_value is not None and str(value) == env_value:

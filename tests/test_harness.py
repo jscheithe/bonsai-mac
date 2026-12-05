@@ -1,0 +1,134 @@
+"""Harness selection and the Pi event adapter (no model needed)."""
+import json
+import sys
+import unittest
+
+from helpers import IsolatedTest
+
+from bonsai import harness, session
+
+
+class HarnessNameTests(unittest.TestCase):
+    def test_default_and_known_names(self):
+        self.assertEqual(harness.normalize(""), "kilo")
+        self.assertEqual(harness.normalize(None), "kilo")
+        self.assertEqual(harness.normalize("pi"), "pi")
+
+    def test_unknown_name(self):
+        with self.assertRaises(harness.HarnessError):
+            harness.normalize("nope")
+
+    def test_suite_keys_keep_kilo_stable_and_mark_pi(self):
+        from bonsai.evals.suites import Entry
+        kilo = Entry(line=1, problem="parson", profile="lite")
+        self.assertEqual(kilo.key, "parson --mode multi -p lite")
+        pi = Entry(line=2, problem="parson", profile="lite", harness="pi")
+        self.assertEqual(pi.key, "parson --mode multi -p lite --harness pi")
+
+    def test_worker_prompt_has_no_frontmatter_or_placeholders(self):
+        from types import SimpleNamespace
+        text = harness.worker_system_prompt(SimpleNamespace(kilo_model="bonsai/bonsai-lite"))
+        self.assertFalse(text.startswith("---"))
+        self.assertNotIn("{{", text)
+        self.assertIn("bonsai-task", text)
+
+
+class PiAdapterTests(IsolatedTest):
+    def setUp(self):
+        super().setUp()
+        self.adapter = harness.PiAdapter()
+
+    def feed(self, ev):
+        return self.adapter.feed(ev)
+
+    def test_session_header_carries_the_id(self):
+        out = self.feed({"type": "session", "id": "ses_1", "timestamp": "2026-01-02T03:04:05Z"})
+        self.assertEqual(out[0]["sessionID"], "ses_1")
+
+    def test_assistant_text_usage_and_generation(self):
+        self.feed({"type": "message_start", "message": {"role": "assistant", "timestamp": 1000}})
+        out = self.feed({"type": "message_end", "message": {
+            "role": "assistant", "timestamp": 3000, "stopReason": "stop",
+            "content": [{"type": "text", "text": "done"},
+                        {"type": "thinking", "thinking": "checked"}],
+            "usage": {"input": 900, "output": 100, "cacheRead": 4000, "cacheWrite": 0,
+                      "totalTokens": 5000, "cost": {"total": 0}}}})
+        kinds = [e["type"] for e in out]
+        self.assertEqual(kinds, ["text", "reasoning", "step_finish"])
+        step = out[-1]["part"]
+        self.assertEqual(step["tokens"]["total"], 5000)
+        self.assertEqual(step["tokens"]["input"], 900)
+        self.assertEqual(step["tokens"]["output"], 100)
+        self.assertEqual(step["tokens"]["cache"]["read"], 4000)
+        self.assertEqual(step["metrics"]["generation"], 50.0)
+        self.assertEqual(out[0]["part"]["text"], "done")
+
+    def test_tool_names_and_paths_match_kilo_rendering(self):
+        out = self.feed({"type": "tool_execution_end", "toolName": "find", "timestamp": 5,
+                         "args": {"pattern": "needle", "path": "src"}, "isError": False,
+                         "result": {"content": [{"type": "text", "text": "a"}], "details": {}}})
+        self.assertEqual(out[0]["part"]["tool"], "glob")
+        self.assertEqual(out[0]["part"]["state"]["input"]["pattern"], "needle")
+        out = self.feed({"type": "tool_execution_end", "toolName": "edit", "timestamp": 6,
+                         "args": {"path": "src/a.py", "edits": []}, "isError": False,
+                         "result": {"content": []}})
+        self.assertEqual(out[0]["part"]["tool"], "edit")
+        self.assertEqual(out[0]["part"]["state"]["input"]["filePath"], "src/a.py")
+
+    def test_failed_bash_carries_exit_and_error(self):
+        out = self.feed({"type": "tool_execution_end", "toolName": "bash", "timestamp": 7,
+                         "args": {"command": "make"}, "isError": True,
+                         "result": {"content": [{"type": "text", "text": "boom\nmore"}],
+                                    "structuredContent": {"exit_code": 2}}})
+        state = out[0]["part"]["state"]
+        self.assertEqual(state["status"], "error")
+        self.assertEqual(state["metadata"]["exit"], 2)
+        self.assertEqual(state["error"], "boom")
+
+    def test_compaction_is_shaped_like_kilos(self):
+        out = self.feed({"type": "compaction_end", "timestamp": 8,
+                         "result": {"tokensBefore": 40000, "estimatedTokensAfter": 8000}})
+        self.assertEqual(out[0]["type"], "text")
+        self.assertEqual(out[0]["part"]["type"], "compaction")
+
+    def test_aborted_and_failed_messages_become_errors(self):
+        out = self.feed({"type": "message_end", "message": {
+            "role": "assistant", "timestamp": 9, "stopReason": "aborted", "content": []}})
+        self.assertEqual(out[-1]["type"], "error")
+        out = self.feed({"type": "auto_retry_end", "success": False, "finalError": "overloaded"})
+        self.assertEqual(out[0]["type"], "error")
+        self.assertIn("overloaded", out[0]["error"]["data"]["message"])
+
+
+class PiSessionTests(IsolatedTest):
+    """run_kilo with harness=pi translates the child's JSON into Kilo-shaped logs."""
+
+    def test_events_are_translated_before_they_reach_the_log(self):
+        events = [
+            {"type": "session", "id": "ses_pi", "timestamp": "2026-01-02T03:04:05Z"},
+            {"type": "message_start", "message": {"role": "assistant", "timestamp": 1000}},
+            {"type": "tool_execution_end", "toolName": "edit", "timestamp": 1500,
+             "args": {"path": "a.py", "edits": []}, "isError": False,
+             "result": {"content": [{"type": "text", "text": "ok"}]}},
+            {"type": "message_end", "message": {
+                "role": "assistant", "timestamp": 3000, "stopReason": "stop",
+                "content": [{"type": "text", "text": "done"}],
+                "usage": {"input": 900, "output": 100, "totalTokens": 5000}}},
+            {"type": "agent_settled", "aborted": False},
+        ]
+        script = self.tmp / "fake_pi.py"
+        script.write_text("import json, sys\n"
+                          f"for e in {events!r}:\n"
+                          "    print(json.dumps(e), flush=True)\n")
+        log = self.tmp / "iter-01.jsonl"
+        result = session.run_kilo([sys.executable, "-B", str(script)], log, harness="pi",
+                                  status_every=0)
+        self.assertEqual(result.stats.session_id, "ses_pi")
+        self.assertEqual(result.stats.steps, 1)
+        self.assertEqual(result.stats.tools, 1)
+        self.assertEqual(result.stats.context, 5000)
+        self.assertEqual(result.stats.files_edited, {"a.py"})
+        lines = [json.loads(l) for l in log.read_text().splitlines()]
+        self.assertIn("step_finish", {l["type"] for l in lines})
+        self.assertIn("tool_use", {l["type"] for l in lines})
+        self.assertIn("text", {l["type"] for l in lines})

@@ -143,6 +143,7 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
     seconds = info.get("seconds") or m.get("seconds")
     versions = ", ".join(x for x in (f"bonsai {info.get('bonsai')}" if info.get("bonsai") else "",
                                      f"kilo {info.get('kilo')}" if info.get("kilo") else "",
+                                     f"pi {info.get('pi')}" if info.get("pi") else "",
                                      info.get("machine", "")) if x)
     lines = [
         f"# {info['id']}",
@@ -150,6 +151,7 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
         f"- problem: `{info['problem']}` ({info['mode']}-session), model `{info['model']}` "
         + (f"({info['context'] // 1024}K, {info['kv']} KV, " if info.get("context") else "(")
         + f"variant {info.get('variant')})",
+        f"- harness: {info.get('harness', 'kilo')}",
         f"- source: {info['repo']} @ `{info['commit']}`",
         f"- status: **{info.get('status')}**" + (f", {ui.duration(seconds)} wall clock" if seconds else ""),
     ]

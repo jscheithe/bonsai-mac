@@ -178,7 +178,7 @@ class TaskLoopTests(IsolatedTest):
         other = ContextGuard.for_profile(None)
         self.assertEqual(other(finish(500000)), "")
         compaction = {"type": "text", "part": {"synthetic": True, "text": events.COMPACTION_TEXT}}
-        self.assertIn("Kilo compacted", other(compaction))
+        self.assertIn("compacted the context", other(compaction))
 
     def test_full_context_ends_the_session_and_resumes_the_task(self):
         add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"

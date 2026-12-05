@@ -32,7 +32,7 @@ class Target:
         return cls(model, model, f"{model} (via Kilo; not a local model)")
 
 
-def resolve_target(settings: Settings, k: Path, profile: str = "", model: str = "",
+def resolve_target(settings: Settings, k: Path | None, profile: str = "", model: str = "",
                    default_profile: str = "", announce: bool = True) -> Target:
     """--model wins (validated against `kilo models`), else a local profile."""
     if model and profile:
@@ -42,6 +42,9 @@ def resolve_target(settings: Settings, k: Path, profile: str = "", model: str = 
         return Target.local(settings.profile(profile or default_profile or settings.task_profile))
     if settings.profile_for_model(model):
         return Target.local(settings.profile_for_model(model))
+    if k is None:
+        ui.fail(f"`{model}` is not a local bonsai profile, and the other harness has no Kilo model list")
+        raise SystemExit(1)
     known = kilo.list_models(k)
     if known and model not in known:      # the list may be an hour old: ask Kilo again
         known = kilo.list_models(k, fresh=True)
@@ -58,11 +61,12 @@ def resolve_target(settings: Settings, k: Path, profile: str = "", model: str = 
     return Target.other(model)
 
 
-def ensure_target(settings: Settings, target: Target) -> None:
+def ensure_target(settings: Settings, target: Target, sync_kilo: bool = True) -> None:
     if target.profile is not None:
         if target.profile.experimental:
             warn_experimental(target.profile)
-        sync_kilo_profiles(settings)
+        if sync_kilo:
+            sync_kilo_profiles(settings)
         ensure_server(settings, target.profile)
 
 

@@ -23,7 +23,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from . import config as cfg
-from . import events, gitsafe, kilo, preflight, proc, runners, server, session, summary, ui
+from . import events, gitsafe, harness as harnesses, kilo, preflight, proc, runners, sandbox, server, session, summary, ui
 from .config import Profile, Settings
 from .plan import MAX_PCT, Plan, PlanError, Task, ensure_dir, open_for_write
 
@@ -50,6 +50,7 @@ class TaskOptions:
     restart: bool = False
     profile: str = ""
     model: str = ""         # any Kilo model instead of a local profile
+    harness: str = cfg.DEFAULT_HARNESS
     variant: str = "high"
     max_iter: int = 30
     max_minutes: float = cfg.TASK_MAX_MINUTES
@@ -160,7 +161,7 @@ class ContextGuard:
             if total >= self.limit:
                 reason = f"the context is nearly full ({ui.tokens(total)})"
         elif ev.get("type") == "text" and events.is_compaction(ev):
-            reason = "Kilo compacted the context"
+            reason = "the harness compacted the context"
         if reason:
             self.fired = True
             return reason + "; the next session resumes from the checkpoint"
@@ -314,6 +315,7 @@ def print_banner(plan: Plan, state: dict, target: preflight.Target, daemon: kilo
         "",
         f"{ui.muted('goal    ')}{goal}",
         f"{ui.muted('model   ')}{ui.shorten(target.label, room - 8)}",
+        f"{ui.muted('harness ')}{opts.harness}",
         f"{ui.muted('plan    ')}{ui.num(done)}/{ui.num(total)} tasks done {status}",
         f"{ui.muted('limit   ')}{ui.time_limit(opts.max_minutes)}"
         + ui.muted(f"   (--max-minutes; {opts.max_iter} sessions max)"),
@@ -443,9 +445,20 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
         ui.hint("follow it with: bonsai watch")
         return 1
 
-    k = preflight.require_kilo_setup()
+    try:
+        harness = harnesses.normalize(opts.harness)
+    except harnesses.HarnessError as exc:
+        ui.fail(str(exc))
+        return 2
+    opts.harness = harness
+    k = preflight.require_kilo_setup() if harness == "kilo" else cfg.find_kilo()
+    if harness == "pi":
+        harnesses.require_pi()
     target = preflight.resolve_target(settings, k, opts.profile, opts.model, announce=not opts.quiet_preflight)
     profile = target.profile
+    if harness == "pi" and profile is None:
+        ui.fail("the pi harness currently supports bonsai's local profiles only")
+        return 2
 
     # Runs on other models don't touch the local server, so they can run alongside.
     other = runners.active_project(local_only=True) if profile is not None else None
@@ -459,7 +472,11 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
             return 1
 
     check_dir = plan.project if plan.project.exists() else Path.cwd()
-    if not preflight.require_sandbox(k, check_dir, opts.unsafe_no_sandbox, quiet=opts.quiet_preflight):
+    if harness == "kilo":
+        if not preflight.require_sandbox(k, check_dir, opts.unsafe_no_sandbox, quiet=opts.quiet_preflight):
+            return 1
+    elif not harnesses.require_pi_sandbox(check_dir, settings, opts.unsafe_no_sandbox,
+                                          quiet=opts.quiet_preflight):
         return 1
     if check_git_config(plan.project) is None:
         return 1
@@ -470,7 +487,7 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     # 2. Server and model.
     if not runners.local_model_free(target, exclusive=False):
         return 1
-    preflight.ensure_target(settings, target)
+    preflight.ensure_target(settings, target, sync_kilo=harness == "kilo")
 
     # 3. Plan creation / lock.
     try:
@@ -485,12 +502,13 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     except PlanError as exc:
         ui.fail(str(exc))
         return 1
-    runners.register(plan.project, local=profile is not None, daemon=opts.use_daemon,
+    runners.register(plan.project, local=profile is not None,
+                     daemon=opts.use_daemon and harness == "kilo",
                      profile=profile.name if profile else "")
 
     caffeinate = proc.keep_awake()
     daemon = None
-    if opts.use_daemon:
+    if opts.use_daemon and harness == "kilo":
         with ui.Spinner("connecting to the Kilo daemon") as sp:
             daemon = kilo.ensure_daemon(k)
             if daemon and daemon.stale:
@@ -519,7 +537,8 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
 
 
 def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, target: preflight.Target,
-          k: Path, daemon: kilo.Daemon | None) -> int:
+          k: Path | None, daemon: kilo.Daemon | None) -> int:
+    harness = harnesses.normalize(opts.harness)
     started = time.monotonic()
     identity = folder_identity(plan.project)
     iterations = stalls = fails = lost = 0
@@ -529,7 +548,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
     env = daemon.env() if daemon else None
     # The agent can edit the project's kilo.json and .git/config. Remember how they were
     # before it ran, and check again around every session (see gitsafe, kilo.safety_snapshot).
-    safety = None if opts.unsafe_no_sandbox else kilo.safety_snapshot(k, plan.project)
+    safety = None if opts.unsafe_no_sandbox or harness != "kilo" else kilo.safety_snapshot(k, plan.project)
     git_baseline = gitsafe.snapshot(plan.project)   # accepted by check_git_config in run_task
 
     while True:
@@ -583,26 +602,45 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                 daemon, env = fresh, fresh.env()
 
         title = f"{project} #{n:02d} {task.id}: {task.title}"[:100]
-        argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", cfg.KILO_AGENT,
-                "--model", target.kilo_model, "--variant", opts.variant, "--dir", str(plan.project),
-                "--title", title]
-        if daemon:
-            argv += ["--attach", daemon.url]
-        argv.append(session_message(task, resumed=resume_why if resume_task == task.id else ""))
+        message = session_message(task, resumed=resume_why if resume_task == task.id else "")
+        sid = harnesses.session_id(n) if harness == "pi" else ""
+        if harness == "kilo":
+            argv = [str(k), "run", "--auto", "--format", "json", "--thinking", "--agent", cfg.KILO_AGENT,
+                    "--model", target.kilo_model, "--variant", opts.variant, "--dir", str(plan.project),
+                    "--title", title]
+            if daemon:
+                argv += ["--attach", daemon.url]
+            argv.append(message)
+            run_env, cwd = env, None
+        else:
+            try:
+                argv, run_env, cwd, _ = harnesses.build_argv(
+                    plan.project, settings, target, opts.variant, title, sid, message,
+                    unsafe=opts.unsafe_no_sandbox)
+            except (harnesses.HarnessError, sandbox.SandboxError) as exc:
+                ui.fail(str(exc))
+                exit_code, reason = 1, "Pi could not start"
+                break
+        pi_before = harnesses.snapshot(plan.project) if harness == "pi" else None
 
         before = plan.fingerprint()
         log_path = plan.logs / f"iter-{n:02d}.jsonl"
         cguard = ContextGuard.for_profile(target.profile)
         # Only the local server re-processes a changed prompt at prefill speed.
-        dguard = DateGuard() if target.profile is not None else None
+        dguard = DateGuard() if target.profile is not None and harness == "kilo" else None
         guards = [OneTaskGuard(plan, task.id), cguard] + ([dguard] if dguard else [])
-        result = session.run_kilo(argv, log_path, env=env, root=str(plan.project), context_limit=target.context,
+        result = session.run_kilo(argv, log_path, env=run_env, root=str(plan.project), context_limit=target.context,
                           verbose=opts.verbose, label=f"{task.id} · {ui.shorten(task.title, 40)}",
                           should_end=first_of(*guards),
                           deadline=started + opts.max_minutes * 60,
-                          abort=(lambda sid: kilo.abort_session(daemon, sid, str(plan.project))) if daemon else None,
+                          abort=(lambda sid2: kilo.abort_session(daemon, sid2, str(plan.project))) if daemon else None,
                           log_root=plan.project, status_every=session.status_interval(settings),
-                          memory_log=plan.logs / f"memory-{n:02d}.jsonl")
+                          memory_log=plan.logs / f"memory-{n:02d}.jsonl", harness=harness, cwd=cwd)
+        if harness == "pi" and pi_before is not None and harnesses.snapshot(plan.project) != pi_before:
+            ui.fail("Pi's per-project config changed during the session")
+            ui.hint("the agent can write .bonsai/harness/pi; inspect models.json and settings.json, then resume")
+            exit_code, reason = 1, "Pi's config changed during the run"
+            break
         iterations += 1
         if folder_moved(plan.project, identity):
             ui.fail(f"{ui.home_path(plan.project)} was moved, replaced or deleted during this session")
@@ -627,7 +665,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         s = result.stats
 
         record_iteration(plan, {
-            "n": n, "task": task.id, "title": task.title, "profile": target.name,
+            "n": n, "task": task.id, "title": task.title, "profile": target.name, "harness": harness,
             "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - result.seconds)),
             "seconds": round(result.seconds, 1), "rc": result.rc, "interrupted": result.interrupted,
             "ended_early": result.ended_early, "timed_out": result.timed_out, "context_full": cguard.fired,
@@ -665,7 +703,11 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             if target.profile is not None and preflight.SERVER_GONE in str(why):
                 preflight.explain_server_failure()
             ui.hint(f"log: {ui.home_path(log_path)}")
-            if s.session_id and not opts.keep_failed:
+            if harness == "pi":
+                if s.session_id and not opts.keep_failed:
+                    if harnesses.delete_session(plan.project, s.session_id):
+                        ui.hint("removed the failed Pi session (--keep-failed keeps it)")
+            elif s.session_id and not opts.keep_failed:
                 if kilo.delete_session(k, s.session_id):
                     ui.hint("removed the failed Kilo session (--keep-failed keeps it)")
             if fails >= 2:

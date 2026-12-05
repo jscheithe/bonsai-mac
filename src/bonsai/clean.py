@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from . import kilo, ui
+from . import harness as harnesses
 from .plan import Plan, write_text_safe
 
 # Titles bonsai gives its sessions: `<project or run> #03 T2: <task>` (task loop) and
@@ -72,10 +73,13 @@ def clean(directory: Path, keep: int = 1, assume_yes: bool = False) -> int:
               + (f" (keeping the newest {keep} of {len(sessions)})" if sessions else ""))
         ui.hint("sessions of other projects and of eval runs: bonsai clean --all")
         return 0
-    k = kilo.require_kilo()
-    ui.title(f"{len(candidates)} Kilo session{'s' if len(candidates) != 1 else ''} from task runs")
-    ui.table(["#", "task", "title", "when"],
-             [[f"{r.get('n', 0):02d}", r.get("task", "?"), ui.shorten(r.get("title", ""), 50),
+    pi = [r for r in candidates if r.get("harness") == "pi"]
+    kilo_runs = [r for r in candidates if r.get("harness") != "pi"]
+    k = kilo.require_kilo() if kilo_runs else None
+    ui.title(f"{len(candidates)} agent session{'s' if len(candidates) != 1 else ''} from task runs")
+    ui.table(["#", "task", "harness", "title", "when"],
+             [[f"{r.get('n', 0):02d}", r.get("task", "?"), r.get("harness", "kilo"),
+               ui.shorten(r.get("title", ""), 50),
                str(r.get("started", ""))[:16].replace("T", " ")] for r in candidates], indent=4)
     if keep:
         ui.hint(f"keeping the newest {keep} (--keep N to change)")
@@ -83,11 +87,17 @@ def clean(directory: Path, keep: int = 1, assume_yes: bool = False) -> int:
         ui.info("nothing deleted")
         return 0
     deleted = set()
-    with ui.Spinner("deleting sessions") as sp:
-        for r in candidates:
-            if kilo.delete_session(k, r["session_id"]):
-                deleted.add(r["session_id"])
-        sp.update(text=f"deleted {len(deleted)} of {len(candidates)} sessions")
+    for r in pi:
+        if harnesses.delete_session(plan.project, r["session_id"]):
+            deleted.add(r["session_id"])
+    if kilo_runs:
+        with ui.Spinner("deleting sessions") as sp:
+            for r in kilo_runs:
+                if kilo.delete_session(k, r["session_id"]):
+                    deleted.add(r["session_id"])
+            sp.update(text=f"deleted {len(deleted)} of {len(candidates)} sessions")
+    else:
+        ui.info(f"deleted {len(deleted)} of {len(candidates)} Pi sessions")
     for r in records:
         if r.get("session_id") in deleted:
             r["session_deleted"] = True

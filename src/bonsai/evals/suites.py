@@ -36,6 +36,7 @@ from pathlib import Path
 
 from .. import __version__, bench, kilo, server, ui
 from .. import config as cfg
+from .. import harness as harnesses
 from ..config import Settings
 from ..preflight import require_kilo_setup, require_sandbox
 from ..proc import keep_awake
@@ -64,7 +65,7 @@ def _bench_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _parser() -> argparse.ArgumentParser:
+def _parser(default_harness: str = "") -> argparse.ArgumentParser:
     p = _LineParser(prog="suite line", add_help=False)
     p.add_argument("problem")
     p.add_argument("--mode", choices=("multi", "single"), default="multi")
@@ -72,6 +73,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("-m", "--model", default="")
     p.add_argument("--variant", default="high")
     p.add_argument("--max-minutes", type=float, default=0)
+    p.add_argument("--harness", choices=cfg.HARNESSES, default=default_harness or "kilo")
     return p
 
 
@@ -85,6 +87,7 @@ class Entry:
     model: str = ""
     variant: str = "high"
     max_minutes: float = 0
+    harness: str = "kilo"
     error: str = ""                            # why this line can't run
     kind: str = "run"                          # "run" (an eval run) or "bench"
     sizes: str = ""                            # bench: prompt sizes in tokens
@@ -106,6 +109,8 @@ class Entry:
             parts += ["--variant", self.variant]
         if self.max_minutes:
             parts += ["--max-minutes", f"{self.max_minutes:g}"]
+        if self.harness != "kilo":
+            parts += ["--harness", self.harness]
         return " ".join(parts)
 
     @property
@@ -193,7 +198,8 @@ def _kilo_models(missing: str = "") -> set | None:
 _FRESH: list = []
 
 
-def parse(root: Path, name: str, settings: Settings, check_models: bool = True) -> Suite:
+def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
+          harness: str = "") -> Suite:
     path = suites_dir(root) / f"{name}.txt"
     if not path.exists():
         have = ", ".join(names(root)) or "none"
@@ -201,7 +207,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
     lines = path.read_text().splitlines()
     suite = Suite(name, [], copy.copy(settings), _about(lines), root=root)
     suite.settings.profiles = dict(settings.profiles)
-    parser, bench_parser = _parser(), _bench_parser()
+    parser, bench_parser = _parser(harness or ""), _bench_parser()
     # Profiles and prices first, so a line may use one defined further down.
     for n, raw in enumerate(lines, 1):
         text = raw.split("#", 1)[0].strip()
@@ -237,9 +243,11 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True) 
         try:
             a = parser.parse_args(shlex.split(text))
             e.problem, e.mode, e.profile, e.model = a.problem, a.mode, a.profile, a.model
-            e.variant, e.max_minutes = a.variant, a.max_minutes
+            e.variant, e.max_minutes, e.harness = a.variant, a.max_minutes, a.harness
             if e.profile and e.model:
                 e.error = "use either -p or -m"
+            if e.harness == "pi" and e.model:
+                e.error = "the pi harness currently supports local profiles (-p), not -m"
             load_problem(root, e.problem)
             if e.profile and e.profile not in suite.settings.profiles:
                 e.error = (f"unknown profile `{e.profile}`: define it in the suite with "
@@ -315,6 +323,8 @@ def _match_runs(root: Path, name: str, entries: list[Entry]) -> None:
     for e in entries:   # duplicates: the first entry takes the first finished run, and so on
         for rid, info in infos:
             if info.get("suite_entry") != e.key or any(rid == x for x, _ in e.runs):
+                continue
+            if (info.get("harness") or "kilo") != e.harness:
                 continue
             taken = any(rid == x for other in entries for x, _ in other.runs)
             if taken:
@@ -428,7 +438,7 @@ def list_all(root: Path, settings: Settings) -> int:
     rows = []
     for name in found:
         try:
-            suite = parse(root, name, settings)
+            suite = parse(root, name, settings, harness=settings.harness)
         except EvalError as exc:
             rows.append([ui.accent(name), ui.error_text(str(exc)), "", ""])
             continue
@@ -632,26 +642,33 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
 
 
 def run(root: Path, name: str, settings: Settings, list_only: bool = False, assume_yes: bool = False,
-        unsafe: bool = False) -> int:
-    suite = parse(root, name, settings)
+        unsafe: bool = False, harness: str = "", force: bool = False) -> int:
+    harness = harnesses.normalize(harness or settings.harness)
+    suite = parse(root, name, settings, harness=harness)
     entries = suite.entries
     est = estimates(root, suite)
     show(suite, about=True, est=est)
-    todo = suite.todo
+    todo = [e for e in entries if not e.error and e.kind != "bench"] if force else suite.todo
     cloud = [e for e in todo if is_cloud(suite, e)]
     if list_only:
         for line in cost_lines(suite, est):
             ui.hint(line.strip())
         if todo:
-            ui.hint(f"start or continue: bonsai eval suite {name}")
+            ui.hint(f"start or continue: bonsai eval suite {name} --harness {harness}")
         return 0
     if not todo:
         ui.ok("nothing left to run" + (" (fix the invalid lines first)" if any(e.error for e in entries) else ""))
         return 0
     # Problems every run would hit: report them once instead of failing each run.
-    k = require_kilo_setup()
-    if not require_sandbox(k, root, unsafe):
+    needs_kilo = any(e.kind == "bench" or e.harness == "kilo" for e in todo)
+    needs_pi = any(e.harness == "pi" for e in todo)
+    k = require_kilo_setup() if needs_kilo else cfg.find_kilo()
+    if needs_kilo and not require_sandbox(k, root, unsafe):
         return 1
+    if needs_pi:
+        harnesses.require_pi()
+        if not harnesses.require_pi_sandbox(root, settings, unsafe):
+            return 1
     for line in plan_summary(root, suite, est):
         if line.startswith("  "):
             ui.hint(line.strip())
@@ -690,7 +707,7 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
                 else:
                     rc = eval_run.run(root, e.problem, suite.settings, mode=e.mode, profile_name=e.profile,
                                       variant=e.variant, model=e.model, max_minutes=e.max_minutes, suite=name,
-                                      suite_entry=e.key, unsafe=unsafe)
+                                      suite_entry=e.key, unsafe=unsafe, harness=e.harness)
             except (EvalError, cfg.ConfigError) as exc:
                 ui.fail(str(exc))
                 rc = 1
@@ -716,6 +733,6 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
         if caffeinate:
             caffeinate.terminate()
     ui.say("")
-    show(parse(root, name, settings))
+    show(parse(root, name, settings, harness=harness))
     ui.hint("to add the results to the shared ones (a pull request): bonsai eval share")
     return 1 if failed else 0

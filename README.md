@@ -95,7 +95,7 @@ parson-json-pointer eval, and every line is bonsai's own output.</sub>
 | `bonsai code [dir]` | open Kilo on the local model (`-p fast` for another profile) |
 | `bonsai task ["goal"]` | plan a big job and work through it; alone: resume |
 | `bonsai status` · `watch` | server, model, memory and task · follow the running task |
-| `bonsai clean [--all]` | delete the Kilo sessions task runs left behind |
+| `bonsai clean [--all]` | delete the agent sessions task runs left behind |
 | `bonsai start [profile]` · `stop` | start the server (and load a profile) · free the memory |
 | `bonsai profiles` · `bench` | profiles with memory and speed · measure them on your Mac |
 | `bonsai autostart on\|off` | start the server at login |
@@ -129,6 +129,26 @@ your own profiles go in `~/.config/bonsai/config.json`:
 }
 ```
 
+### Harnesses
+
+Kilo is the default agent harness. Pi is supported as a lighter alternative:
+
+```sh
+curl -fsSL https://pi.dev/install.sh | sh
+bonsai task --harness pi
+bonsai eval suite debug --harness pi
+```
+
+`--harness pi` also works on `bonsai eval run`; put `"harness": "pi"` in
+`~/.config/bonsai/config.json` to make it the default. Pi runs with a minimal
+tool set (`bash`, `read`, `grep`, `find`, `ls`, `edit`, `write`) and no MCP
+servers, extensions, skills, prompt templates or project context files. Its
+config and session files stay under the project's `.bonsai/harness/pi/`, and
+`bonsai clean` removes the sessions. On macOS bonsai wraps Pi in Seatbelt
+(writes only inside the project, network only to the model server); elsewhere
+Pi needs `--unsafe-no-sandbox` or a VM. Existing Kilo runs are unaffected:
+`run.json` records `"harness"`, and runs without the field are treated as Kilo.
+
 All settings are in the [configuration reference](https://jscheithe.github.io/bonsai-mac/configuration.html);
 the measurements behind the profiles are in [docs/measurements.md](docs/measurements.md).
 
@@ -140,7 +160,7 @@ stranger's script in your project.
 
 | risk | protection | what remains |
 |---|---|---|
-| Writes outside the project | Runs only with **Kilo's sandbox** on (`bonsai setup` turns it on): commands and tools write only inside the project. | Anything inside the project can change. Use git, review the diff. |
+| Writes outside the project | Kilo runs only with **Kilo's sandbox** on (`bonsai setup` turns it on); Pi runs wrapped in Seatbelt on macOS, with the model port as its only network route. | Anything inside the project can change. Use git, review the diff. Outside macOS, Pi needs `--unsafe-no-sandbox` or a VM. |
 | Network access | The sandbox denies it; bonsai refuses `sandbox.network: "allow"`. | The model runs locally, so nothing leaves through it. |
 | Reading your secrets (`~/.ssh`, tokens) | **Not prevented**: the sandbox limits writes, not reads. | Review changes before you push. For untrusted code, use a [separate user account](https://jscheithe.github.io/bonsai-mac/security.html#isolation). |
 | Tricking bonsai itself into running or writing something | git runs with hooks off and stops on new program-running settings or a moved `.git`; writes into `.bonsai/` never follow links; the sandbox settings are rechecked before every session. | Look at `.git/` before running git there yourself. |

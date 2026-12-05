@@ -1,10 +1,11 @@
-"""One Kilo session: run `kilo run --format json`, show it live, end it when told to.
+"""One agent session: run Kilo or Pi, show it live, end it when told to.
 
 The task loop (task.py), single-session eval runs and `bonsai eval analyze` all
-run Kilo through run_kilo(). It tees the raw events to a log, renders them
+run sessions through run_kilo(). It tees the events to a log, renders them
 (events.render), keeps the statistics (events.Stats) and samples memory. Callers
 decide when a session should end (`should_end`, `deadline`); ending one that way
-is not a failure (RunResult.ended_early).
+is not a failure (RunResult.ended_early). Pi's JSON events are translated to the
+same shape by harness.PiAdapter before they reach the log and the renderer.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import events, server, ui
+from . import events, harness as harnesses, server, ui
 from .config import Settings
 from .plan import ensure_dir, open_for_write
 
@@ -74,7 +75,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
              context_limit: int = 0, verbose: bool = False, label: str = "working",
              should_end=None, abort=None, deadline: float | None = None,
              log_root: Path | None = None, status_every: float | None = None,
-             memory_log: Path | None = None) -> RunResult:
+             memory_log: Path | None = None, harness: str = "kilo",
+             cwd: Path | None = None) -> RunResult:
     """Run kilo with --format json, tee raw events to `log_path`, render a live view.
 
     `should_end(event)` may return a reason to end the session early (the
@@ -88,6 +90,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
     Memory is sampled every MEMORY_SAMPLE_SECS for the session's peaks (macOS).
     `memory_log`: also write a reading a minute there (JSON lines), to see memory grow
     over a session, not just its peak.
+    `harness`: "kilo" (raw events already in Kilo's shape) or "pi" (translated on the way in).
+    `cwd`: the child's working directory; Pi needs the project as cwd.
     """
     if status_every is None:
         status_every = status_interval()
@@ -103,14 +107,25 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
     with open_for_write(log_path, trusted) as log, open_for_write(err_path, trusted) as err:
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err, stdin=subprocess.DEVNULL,
                                 text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
-                                start_new_session=True)
+                                cwd=str(cwd) if cwd else None, start_new_session=True)
+        adapter = harnesses.PiAdapter() if harness == "pi" else None
 
         def reader():
             assert proc.stdout is not None
             for line in proc.stdout:
-                log.write(line)
+                if adapter is None:
+                    log.write(line)
+                    log.flush()
+                    lines.put(line)
+                    continue
+                ev = events.parse(line)
+                if ev is None:
+                    continue
+                for out in adapter.feed(ev):
+                    text = json.dumps(out, ensure_ascii=False) + "\n"
+                    log.write(text)
+                    lines.put(text)
                 log.flush()
-                lines.put(line)
             lines.put(None)
 
         t = threading.Thread(target=reader, daemon=True)
