@@ -99,7 +99,7 @@ bonsai eval suite local --new     # start a new pass even if the last one is unf
 
 | suite | what it compares |
 |---|---|
-| `debug` | data to choose profiles from: benchmarks of every window and KV type (~7 h), then overnight runs of the candidates and a repeat of one. About 4 days. |
+| `debug-16g` | data to choose profiles from: benchmarks of every window and KV type (~7 h), then overnight runs of the candidates and a repeat of one. About 4 days. |
 | `local` | Bonsai on this Mac: task setup vs one session, and window vs speed (`fast`, a 36K `fast36`). About 2–4 days. |
 | `qwen3.8-27b` | the full-precision model Bonsai 2.5 compresses, so the cost of ternary compression shows |
 | `ternary-bonsai-2-27b` | Bonsai 2, the previous release |

@@ -542,7 +542,7 @@ def process_footprint(pid: int) -> int:
 def model_footprint() -> int:
     """The footprint of the model processes bonsai started, in bytes. Their caches in
     ordinary memory count; whether the GPU buffers (KV cache, compute) do as well is
-    for the debug suite's benchmarks to show. The mapped weights don't."""
+    for the debug-16g suite's benchmarks to show. The mapped weights don't."""
     return sum(process_footprint(pid) for pid, _, _ in model_processes())
 
 

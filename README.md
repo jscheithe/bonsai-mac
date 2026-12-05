@@ -136,7 +136,7 @@ Kilo is the default agent harness. Pi is supported as a lighter alternative:
 ```sh
 curl -fsSL https://pi.dev/install.sh | sh
 bonsai task --harness pi
-bonsai eval suite debug --harness pi
+bonsai eval suite debug-16g --harness pi
 ```
 
 `--harness pi` also works on `bonsai eval run`; put `"harness": "pi"` in

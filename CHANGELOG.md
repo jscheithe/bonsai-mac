@@ -50,7 +50,9 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 - Suites take `bench -p <profile> --sizes 4000,32000` lines: the measurement of
   `bonsai bench` for one profile, saved to `evals/benches/<suite>/`. Suite
   profiles can set `ubatch` (llama-server `-ub`).
-- The `debug` suite: benchmarks of every window and KV cache type, then
+- The `debug` suite is now `debug-16g`; its existing runs and benchmarks moved
+  with it, so it keeps its history.
+- The `debug-16g` suite: benchmarks of every window and KV cache type, then
   overnight runs of the candidates and a repeat of one, to choose the profiles
   from.
 - Local runs keep a memory reading a minute (`logs/memory-NN.jsonl`) and the

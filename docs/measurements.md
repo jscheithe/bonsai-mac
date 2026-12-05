@@ -59,9 +59,9 @@ tokens, 5.0 at 35K, 4.0 at 55K and 3.1 at 85K, the same in the first hour and th
 fourteenth. `max` reached 13.4 GB wired, at the cliff, so it is marked
 experimental.
 
-### Decode speed by KV type (debug suite)
+### Decode speed by KV type (debug-16g suite)
 
-The `debug` suite's benchmarks (`evals/benches/debug/`, December 2026, with the
+The `debug-16g` suite's benchmarks (`evals/benches/debug-16g/`, December 2026, with the
 host caches off) show that the slowdown with context comes mostly from the
 quantized KV cache. f16 hardly slows down; q8_0 slows down the most. Prefill
 speed is the same for all three.
@@ -174,7 +174,7 @@ without its presence penalty of 1.5. A `parson-json-pointer` multi run took unde
 8 hours on the old settings and 13.9 hours on the new ones. Two of its tasks took
 9.6 of those hours: one fixed a bug the task before had left, the other needed two
 sessions near full context. One run against one can't tell sampling from luck.
-The `debug` suite runs that job twice on the same settings to show how much
+The `debug-16g` suite runs that job twice on the same settings to show how much
 identical runs differ.
 
 ## Reasoning budget and output limits
@@ -213,7 +213,7 @@ How much it matters: in the 13.9-hour `parson-json-pointer` run, reasoning was
 think briefly (median 331 characters), but the 27 steps (11%) that ran into the
 2,048-token budget hold half of all reasoning. Decode took 11.9 of the 13.9
 hours, so reasoning took roughly half the run's time. Whether `medium` saves that
-without costing quality is what the `debug` suite's `--variant medium` run tests.
+without costing quality is what the `debug-16g` suite's `--variant medium` run tests.
 
 ## Compaction
 

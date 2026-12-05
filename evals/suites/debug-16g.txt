@@ -2,13 +2,13 @@
 # then how the candidates hold up in overnight task runs. About 7 h of
 # benchmarks, then 4-5 days of runs; stop and continue whenever you like.
 #
-# Start or continue:  bonsai eval suite debug
-# Progress:           bonsai eval suite debug --list
+# Start or continue:  bonsai eval suite debug-16g
+# Progress:           bonsai eval suite debug-16g --list
 #
 # Reboot first and keep other apps closed: swap and compressed memory carry over
 # between runs, and a browser changes the numbers. Every line here records memory
 # once a minute (logs/memory-NN.jsonl) and the model server's log (logs/server.log);
-# the benchmarks go to evals/benches/debug/.
+# the benchmarks go to evals/benches/debug-16g/.
 
 # Profiles that exist only in this suite. q8-64k: q8_0 KV decoded 22% slower than
 # q4_0 in an older measurement; is that the KV type or the context? max-ub256:

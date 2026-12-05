@@ -13,13 +13,73 @@
   "commit": "ec53fb6",
   "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
   "started": "2026-12-05T06:39:59",
-  "status": "running",
+  "status": "complete",
   "bonsai": "0.3.0",
   "kilo": "7.8.40",
-  "machine": "Apple M1 Pro · 16 GB",
+  "machine": "Apple M1 Pro \u00b7 16 GB",
   "machine_tag": "m1pro-16g",
   "macos": "26.7.3",
   "llama_server": "",
-  "suite": "debug",
-  "suite_entry": "parson-json-pointer --mode single -p max"
+  "suite": "debug-16g",
+  "suite_entry": "parson-json-pointer --mode single -p max",
+  "finished": "2026-12-05T13:35:28",
+  "seconds": 24928,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 0,
+    "seconds": 24924,
+    "tools": 90,
+    "tool_errors": 8,
+    "input_tokens": 166399,
+    "cache_read_tokens": 6552126,
+    "output_tokens": 67332,
+    "cost": 0,
+    "peak_context": 122994,
+    "compactions": 1,
+    "first_compaction": {
+      "session": 1,
+      "step": 81,
+      "tools": 86,
+      "context": 122994,
+      "minutes": 398.1
+    },
+    "context_full": 0,
+    "startup_seconds": 284,
+    "tasks_done": null,
+    "avg_tok_per_s": 3.45,
+    "peak_wired_gb": 13.5,
+    "min_available_gb": 0.41,
+    "swap_growth_gb": 2.41,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 3.25,
+    "peak_server_footprint_gb": 3.72
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 410",
+      "seconds": 1.2,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "pointer tests: 44 passed, 0 failed",
+      "seconds": 0.5,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
 }
