@@ -9,10 +9,11 @@ from .. import config as cfg
 from .. import kilo, ui
 from ..plan import Plan
 from ..secretscan import scan_tree
-from ..summary import session_table
+from ..summary import session_result, session_table
 from .checks import hidden_access, run_checks
 from .collection import (NOISE_PATHSPEC, EvalError, NoSandbox, _write_info, effective_info, git, load_problem,
                          read_info, run_dirs, require_clean_git, resolve_run, scrub)
+from .timing import run_stats, time_lines
 
 
 def session_records(rdir: Path) -> list[dict]:
@@ -56,7 +57,9 @@ def metrics(rdir: Path) -> dict:
         pass
     return {
         "sessions": len(recs),
-        "failed_sessions": sum(1 for r in recs if r.get("rc", 0) != 0),
+        # A session the runner ended on purpose (task done, context nearly full, midnight)
+        # exits non-zero too; only the others failed.
+        "failed_sessions": sum(1 for r in recs if session_result(r) == "failed"),
         "seconds": round(sum(r.get("seconds", 0) for r in recs)),
         "tools": sum(r.get("tools", 0) for r in recs),
         "tool_errors": sum(r.get("tool_errors", 0) for r in recs),
@@ -72,6 +75,7 @@ def metrics(rdir: Path) -> dict:
         "startup_seconds": round(sum(r.get("first_step_s") or 0 for r in recs)),
         "tasks_done": tasks_done,
         **_speed_and_memory(recs),
+        **run_stats(rdir),
     }
 
 
@@ -138,6 +142,9 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
     info["hidden_access"] = access
     _write_info(rdir, info)
 
+    if session_records(rdir):      # recount: older runs stored fewer (or miscounted) metrics
+        info["metrics"] = metrics(rdir)
+        _write_info(rdir, info)
     m = info.get("metrics") or {}
     checks = info.get("checks") or []
     seconds = info.get("seconds") or m.get("seconds")
@@ -148,7 +155,7 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
     lines = [
         f"# {info['id']}",
         "",
-        f"- problem: `{info['problem']}` ({info['mode']}-session), model `{info['model']}` "
+        f"- problem: `{info['problem']}` ({info.get('mode', '?')}-session), model `{info['model']}` "
         + (f"({info['context'] // 1024}K, {info['kv']} KV, " if info.get("context") else "(")
         + f"variant {info.get('variant')})",
         f"- harness: {info.get('harness', 'kilo')}",
@@ -188,6 +195,7 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
                          f"{ui.duration(m['startup_seconds'] / max(1, m['sessions']))} per session")
         if m.get("avg_tok_per_s"):
             lines.append(f"- generation speed: {m['avg_tok_per_s']:.1f} tokens/s on average")
+        lines += time_lines(m)
         if m.get("peak_wired_gb"):
             mem = f"- memory: wired peak {m['peak_wired_gb']:.1f} GB"
             if m.get("min_available_gb") is not None:
