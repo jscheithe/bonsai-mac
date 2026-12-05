@@ -121,7 +121,8 @@ class EvalTests(_EvalBase):
         done = next((self.root / "runs").iterdir())
         live = self.root / "runs" / "2026-01-01-hello-multi-long"     # status running: left alone
         live.mkdir()
-        (live / "run.json").write_text(json.dumps({"id": live.name, "problem": "hello", "status": "running"}))
+        (live / "run.json").write_text(json.dumps({"id": live.name, "problem": "hello", "status": "running",
+                                                   "pid": os.getpid()}))   # its process lives
         bad = self.root / "runs" / "2026-01-02-hello-broken"
         bad.mkdir()
         (bad / "run.json").write_text("{not json")
@@ -168,7 +169,9 @@ class EvalTests(_EvalBase):
         def fake_run(name, status, sessions=()):
             rdir = runs / name
             (rdir / "logs").mkdir(parents=True)
-            (rdir / "run.json").write_text(json.dumps({"id": name, "problem": "hello", "status": status}))
+            # a running run's process is alive; without a live pid it counts as failed
+            (rdir / "run.json").write_text(json.dumps({"id": name, "problem": "hello", "status": status,
+                                                       **({"pid": os.getpid()} if status == "running" else {})}))
             (rdir / "logs" / "iterations.jsonl").write_text(
                 "".join(json.dumps({"n": i + 1, "session_id": sid}) + "\n" for i, sid in enumerate(sessions)))
             return rdir
@@ -363,10 +366,17 @@ class EvalTests(_EvalBase):
 
 
 class AnalyzeManyTests(_EvalBase):
+    def no_model_check(self):
+        """Whether Kilo knows the model depends on the machine's Kilo; these tests are about batching."""
+        patcher = mock.patch.object(evals.analyze, "_check_model", return_value="")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _run(self, name, status="complete"):
         rdir = self.root / "runs" / name
         (rdir / "logs").mkdir(parents=True)
-        (rdir / "run.json").write_text(json.dumps({"id": name, "problem": "hello", "status": status}))
+        (rdir / "run.json").write_text(json.dumps({"id": name, "problem": "hello", "status": status,
+                                                   **({"pid": os.getpid()} if status == "running" else {})}))
         (rdir / "prompt.md").write_text("Write hello.txt")
         return rdir
 
@@ -404,6 +414,7 @@ class AnalyzeManyTests(_EvalBase):
         a = self._run("2026-01-01-0900-hello-single-long")
         b = self._run("2026-01-02-0900-hello-single-long")
         (b / "analysis.md").write_text("done")
+        self.no_model_check()
         with mock.patch.object(evals.analyze, "analyze", return_value=0) as one:
             rc, out = self.capture(evals.analyze.analyze_many, self.root, ["hello"], model="cloud/model",
                                    assume_yes=True)
@@ -431,6 +442,7 @@ class AnalyzeManyTests(_EvalBase):
     def test_one_ctrl_c_stops_the_batch(self):
         self._run("2026-01-01-0900-hello-single-long")
         self._run("2026-01-02-0900-hello-single-long")
+        self.no_model_check()
         with mock.patch.object(evals.analyze, "analyze", return_value=130) as one:
             rc, out = self.capture(evals.analyze.analyze_many, self.root, ["hello"], model="cloud/model",
                                    assume_yes=True)
