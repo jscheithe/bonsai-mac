@@ -1,0 +1,25 @@
+=== bonsai start 2026-12-04 11:17:32 (only=all) ===
+0.00.093.948 I srv  llama_server: initializing ...
+0.00.096.842 I srv    load_model: loading model '~/.lmstudio/models/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/Ternary-Bonsai-2.5-27B-Q2_0.gguf'
+0.01.623.769 I cmn          init: llama threadpool init, n_threads = 6
+0.02.062.192 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 98304, kv_unified = 'false'
+0.02.062.289 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.02.067.153 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.02.067.362 I srv  server_run_i: model loaded
+0.02.067.640 I srv  server_on_li: listening on http://127.0.0.1:10003
+[INFO] <bonsai-long> Health check passed on http://127.0.0.1:10003/health
+0.02.267.806 W srv    operator(): unauthorized: Invalid API Key
+0.02.276.564 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.02.277.091 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.02.776.346 I slot print_timing: id  0 | task 0 | prompt eval time =     499.04 ms /    11 tokens (   45.37 ms per token,    22.04 tokens per second)
+0.02.776.349 I slot print_timing: id  0 | task 0 |        eval time =       0.00 ms /     1 tokens (    0.00 ms per token,     0.00 tokens per second)
+0.02.776.349 I slot print_timing: id  0 | task 0 |       total time =     499.04 ms /    12 tokens
+0.02.776.371 I slot      release: id  0 | task 0 | stop processing: n_tokens = 11, truncated = 0
+0.14.479.709 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 11, t_last = 81216418456
+0.14.482.566 I slot launch_slot_: id  0 | task 3 | processing task, is_child = 0
+0.32.195.927 W srv    operator(): unauthorized: Invalid API Key
+0.37.935.074 I slot print_timing: id  0 | task 3 | prompt processing, n_tokens =   2048, progress = 0.13, t =  23.45 s / 87.33 tokens per second
+1.10.725.086 I slot print_timing: id  0 | task 3 | prompt processing, n_tokens =   4096, progress = 0.26, t =  56.24 s / 72.83 tokens per second
+1.44.148.960 I slot print_timing: id  0 | task 3 | prompt processing, n_tokens =   6144, progress = 0.39, t =  89.66 s / 68.52 tokens per second
+2.19.045.242 I slot print_timing: id  0 | task 3 | prompt processing, n_tokens =   8192, progress = 0.52, t = 124.56 s / 65.77 tokens per second
+2.54.248.484 I slot print_timing: id  0 | task 3 | prompt processing, n_tokens =  10240, progress = 0.65, t = 159.77 s / 64.09 tokens per second

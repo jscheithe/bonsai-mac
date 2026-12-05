@@ -1,0 +1,82 @@
+{
+  "id": "2026-12-05-0021-m1pro-16g-parson-json-pointer-multi-lite",
+  "problem": "parson-json-pointer",
+  "mode": "multi",
+  "profile": "lite",
+  "model": "bonsai/bonsai-lite",
+  "local": true,
+  "context": 49152,
+  "kv": "q4_0",
+  "variant": "high",
+  "max_minutes": 1440.0,
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-05T00:21:06",
+  "status": "failed",
+  "bonsai": "0.3.0",
+  "kilo": "7.8.40",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "suite": "debug",
+  "suite_entry": "parson-json-pointer --mode multi -p lite",
+  "finished": "2026-12-05T06:39:25",
+  "seconds": 22699,
+  "changed_files": [
+    "check",
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 13,
+    "failed_sessions": 6,
+    "seconds": 22656,
+    "tools": 221,
+    "tool_errors": 11,
+    "input_tokens": 205274,
+    "cache_read_tokens": 5030739,
+    "output_tokens": 94768,
+    "cost": 0,
+    "peak_context": 45111,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 6,
+    "startup_seconds": 904,
+    "tasks_done": "7/10",
+    "avg_tok_per_s": 5.48,
+    "peak_wired_gb": 10.56,
+    "min_available_gb": 1.55,
+    "swap_growth_gb": 0,
+    "memory_pressure": "normal",
+    "peak_swap_gb": 0.98,
+    "peak_server_footprint_gb": 2.14
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": false,
+      "exit": 2,
+      "summary": "make: *** [test] Abort trap: 6",
+      "seconds": 0.5,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": false,
+      "exit": 133,
+      "summary": "/Users/jakob/s/bonsai/evals/problems/parson-json-pointer/check/run.sh: line 16:…",
+      "seconds": 0.5,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [
+    "check"
+  ],
+  "secret_findings": [],
+  "hidden_access": []
+}

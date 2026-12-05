@@ -13,7 +13,7 @@
   "commit": "ec53fb6",
   "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
   "started": "2026-12-04T11:10:51",
-  "status": "running",
+  "status": "interrupted",
   "bonsai": "0.3.0",
   "kilo": "7.8.40",
   "machine": "Apple M1 Pro · 16 GB",
@@ -21,5 +21,55 @@
   "macos": "26.7.3",
   "llama_server": "",
   "suite": "debug",
-  "suite_entry": "parson-json-pointer --mode multi -p long --variant medium"
+  "suite_entry": "parson-json-pointer --mode multi -p long --variant medium",
+  "finished": "2026-12-04T11:16:55",
+  "seconds": 364,
+  "changed_files": [],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 1,
+    "seconds": 357,
+    "tools": 8,
+    "tool_errors": 1,
+    "input_tokens": 4481,
+    "cache_read_tokens": 87050,
+    "output_tokens": 1226,
+    "cost": 0,
+    "peak_context": 21218,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 34,
+    "tasks_done": "0/1",
+    "avg_tok_per_s": 6.12,
+    "peak_wired_gb": 12.28,
+    "min_available_gb": 0.69,
+    "swap_growth_gb": 0.46,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 4.29,
+    "peak_server_footprint_gb": 2.81
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 362",
+      "seconds": 1.0,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": false,
+      "exit": 1,
+      "summary": "FAIL: pointer tests do not link (missing or misdeclared API?)",
+      "seconds": 0.2,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
 }

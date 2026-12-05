@@ -1,0 +1,32 @@
+1228898 16:23 bonsai: #02 T1 Add json_value_get_pointer / json_value_set_pointer proto
+
+ parson.h | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+851a14c 16:53 bonsai: #03 T2 Write static pointer token decoder in parson.c (~1 -> /,
+
+ parson.c | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+8674ef7 17:22 bonsai: #04 T3 Write static array index parser in parson.c (decimal digi
+
+ parson.c | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+7943fe1 18:17 bonsai: #05 T4 Implement json_value_get_pointer: root, token walk, objec
+
+ parson.c | 63 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 63 insertions(+)
+84c78bb 18:48 bonsai: #06 T5 Implement json_value_set_pointer: root "" -> 0, walk, rep
+
+ parson.c | 99 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 99 insertions(+)
+cb32916 19:08 bonsai: #07 T6 Test get pointer: root, nested object, empty key, ~0, ~1,
+
+ tests.c | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+12ed1b8 19:30 bonsai: #08 T7 Test get pointer: array index, leading zero, "-", out of
+
+ tests.c | 41 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
+f20e63e 19:59 bonsai: #09 T8 Test set pointer: success, missing parent, root "", owner
+
+ tests.c | 58 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)

@@ -1,0 +1,273 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nImplement RFC 6901 JSON Pointer support and add it to the public API:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);\n\nRequired semantics:\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\";\n  \"-\" is invalid for get and set.\n- get returns a borrowed pointer into root, or NULL if the path is missing,\n  malformed, or traversal reaches a scalar.\n- set replaces the existing value at the path and frees the old value. It must not\n  create missing containers. It returns 0 for root \"\", malformed pointers, missing\n  paths, or a non-container parent. On success new_value becomes owned by the tree;\n  on failure the caller still owns it.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan of at most 10 lines naming the functions/files you\n   will change.\n2. Implement, then add tests to tests.c covering: root, nested object, empty key,\n   ~0, ~1, invalid ~ escape, array index, leading zero, \"-\", out of range, scalar\n   traversal, set success, set missing parent, set root, and ownership on failure.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about. ",
+  "status": "in_progress",
+  "next_task_id": "T7",
+  "created": "2026-12-04T23:21:11Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [
+        ".bonsai/state.json",
+        ".bonsai/PLAN.md"
+      ],
+      "read_files": [
+        "parson.h",
+        "parson.c",
+        "tests.c",
+        "Makefile"
+      ],
+      "read_ranges": [
+        "parson.h:107-260",
+        "parson.c:412-426",
+        "parson.c:1418-1560",
+        "parson.c:1569-1622",
+        "parson.c:1943-2011",
+        "parson.c:2092-2140",
+        "tests.c:41-150",
+        "tests.c:630-660",
+        "tests.c:820-945"
+      ],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "10 tasks T0-T9 written to state.json and PLAN.md",
+        "time": "2026-12-05T00:17:30Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "Add json_value_get_pointer / json_value_set_pointer prototypes to parson.h",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 4,
+      "estimate": "2 prototypes + doc comments in parson.h",
+      "files": [
+        "parson.h"
+      ],
+      "read_files": [
+        "parson.h"
+      ],
+      "read_ranges": [
+        "parson.h:240-270"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 362 passed, 0 failed",
+        "time": "2026-12-05T00:25:35Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "Implement json_value_get_pointer in parson.c with static token decoder helper",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "1 public fn + static json_pointer_decode_token helper (~100 lines)",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "parson.h"
+      ],
+      "read_ranges": [
+        "parson.c:1418-1423",
+        "parson.c:1526-1531",
+        "parson.c:1569-1601",
+        "parson.c:2092-2140"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 362 passed, 0 failed",
+        "time": "2026-12-05T01:29:36Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "Implement json_value_set_pointer in parson.c (no new containers, ownership rules)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "1 public fn reusing token decoder (~90 lines)",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1418-1423",
+        "parson.c:1526-1531",
+        "parson.c:1943-1951",
+        "parson.c:2092-2140"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 362 passed, 0 failed (json_value_set_pointer already present at parson.c:1722-1808 from previous session, committed as 3c10372; verified semantics against spec)",
+        "time": "2026-12-05T02:33:23Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "Add test_suite_13 to tests.c: get pointer root, nested object, empty key",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "1 test fn + 3 groups of TEST macros",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:54-73",
+        "tests.c:137-150",
+        "tests.c:630-660"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 362 passed, 0 failed (test_suite_13 compiles clean under -Wall -Wextra -std=c89 -pedantic-errors; not yet registered in main, that is T8)",
+        "time": "2026-12-05T02:55:36Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "Add get tests: ~0, ~1, invalid ~ escape, missing key, missing index",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "5 TEST groups in test_suite_13",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:630-660"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 362 passed, 0 failed",
+        "time": "2026-12-05T03:10:13Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "Add get tests: array index, leading zero, \"-\", out of range, scalar traversal",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "5 TEST groups in test_suite_13",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:630-660"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 362 passed, 0 failed (test_suite_13 not yet registered in main; standalone behavior check of all 5 T6 groups against parson.c: ALL PASS)",
+        "time": "2026-12-05T03:34:52Z"
+      }
+    },
+    {
+      "id": "T7",
+      "title": "Add set tests: set success, set missing parent, set root, ownership on failure",
+      "status": "in_progress",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "4 TEST groups incl. ownership check in test_suite_13",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:630-660"
+      ],
+      "verify": "make test",
+      "progress": {
+        "time": "2026-12-05T05:11:09Z",
+        "done": [
+          "verified T7 set TEST groups already on disk from previous session (tests.c:769-812",
+          "committed as af37a43)"
+        ],
+        "remaining": [
+          "verify make test passes",
+          "verify set groups execute and pass"
+        ],
+        "files_changed": [
+          "tests.c"
+        ],
+        "last_command": "",
+        "result": "",
+        "next_action": "run make test, then verify set TEST groups actually pass (temporarily register test_suite_13 in main, run, revert)",
+        "read_ranges": []
+      },
+      "next_action": "run make test, then verify set TEST groups actually pass (temporarily register test_suite_13 in main, run, revert)"
+    },
+    {
+      "id": "T8",
+      "title": "Register test_suite_13 in tests.c main and run full suite",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 4,
+      "estimate": "1 call in main + full make test run",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:54-73",
+        "tests.c:137-150"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T9",
+      "title": "Final verification: make test, make testcpp, make test_hash_collisions clean",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "run all three make targets; fix any regressions",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "make test && make testcpp && make test_hash_collisions",
+      "progress": null
+    }
+  ],
+  "last_result": "OK: 362 passed, 0 failed (test_suite_13 not yet registered in main; standalone behavior check of all 5 T6 groups against parson.c: ALL PASS)"
+}
