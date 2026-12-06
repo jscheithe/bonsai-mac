@@ -190,7 +190,7 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
         if info.get("mode") == "multi":
             lines.append(f"- sessions ended at full context: {m.get('context_full', 0)}")
         if m.get("startup_seconds"):
-            lines.append(f"- session start-up (until the first answer, mostly prefill of Kilo's prompt): "
+            lines.append(f"- session start-up (until the first answer, mostly prefill of the agent's prompt): "
                          f"{ui.duration(m['startup_seconds'])} in total, "
                          f"{ui.duration(m['startup_seconds'] / max(1, m['sessions']))} per session")
         if m.get("avg_tok_per_s"):

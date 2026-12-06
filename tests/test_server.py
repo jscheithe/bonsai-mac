@@ -42,7 +42,6 @@ class SwapConfigTests(IsolatedTest):
         self.assertIn("-ctk f16 -ctv q4_0", text)
         self.assertIn("-ub 256", text)
         self.assertEqual(s.profiles["mixed"].label, "48K · K f16/V q4_0 KV")
-        self.assertEqual(Settings.load().profiles["max"].ubatch, 256)
 
     def test_requests_need_the_api_key(self):
         _, text = self.render()

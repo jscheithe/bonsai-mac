@@ -15,12 +15,23 @@ from ..session import run_kilo
 from .checks import hidden_access
 from .collection import EvalError, effective_info, load_problem, resolve_run, resolve_runs, run_dirs, short_ref
 from .report import PATCH_LIMIT
+from .timing import run_stats, time_lines
 
 
 ANALYSIS_INSTRUCTIONS = """You are reviewing one run of a small local coding model (Ternary Bonsai 2.5 27B,
-a 2-bit 27B model on a 16 GB Mac) driven by the Kilo agent through `bonsai`.
-In multi-session mode the work is split into one task per fresh session with a
-durable plan in .bonsai/ (state.json, PLAN.md, JOURNAL.jsonl).
+a 2-bit 27B model on a 16 GB Mac) driven by a coding agent (Kilo or Pi; see
+run.json `harness`) through `bonsai`. In multi-session mode the work is split
+into one task per fresh session with a durable plan in .bonsai/ (state.json,
+PLAN.md, JOURNAL.jsonl).
+
+How to read the data:
+- The runner ends sessions on purpose: when the task is done, when the context
+  is nearly full, or at a time limit. Such a session exits non-zero (often -15)
+  with `ended_early` set; that is not a failure. Only metrics.failed_sessions
+  counts failures.
+- "Where the time went" below is measured from the model server's log. Use it
+  for any claim about time; do not derive time from the session table.
+- Generation slows as the context fills; a slow session is often a deep one.
 
 Write a concise markdown report with these sections:
 
@@ -39,7 +50,9 @@ Write a concise markdown report with these sections:
 5. **What to change in bonsai**: concrete, small changes to the agent prompt,
    task sizing, profiles or runner that would most likely have improved this run.
 
-Be specific and skeptical; do not restate the bundle.
+Be specific and skeptical; do not restate the bundle. Before you name the root
+cause of a failed check, quote the lines of the patch that produce it and trace
+the failing case through them. Say so when you could not.
 """
 
 
@@ -216,6 +229,8 @@ def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False,
         ANALYSIS_INSTRUCTIONS,
         "---", "## Prompt", read("prompt.md"),
         "## Run metadata (run.json)", "```json", json.dumps(info, indent=2), "```",
+        "## Where the time went (model server log and session logs)",
+        "\n".join(time_lines(run_stats(rdir))) or "(not measured for this run)",
         "## Check outputs", "```", checks, "```",
         "## Integrity (automatic scan of tool calls for hidden checks / other runs)",
         "\n".join(f"- {a['session']} {a['tool']}: {a['call']} ({a['where']} mentions {a['marker']})"

@@ -139,10 +139,8 @@ PROFILES: dict[str, Profile] = {
                 "everyday default; leaves ~4 GB for a browser"),
         Profile("long", 98304, "q4_0", 8192, 2048, 12.8, "6.5 → 3.1 tok/s",
                 "long tasks (default for `bonsai task`)"),
-        # -ub 256: in the debug-16g benchmarks wired memory stayed at 11.9 GB up to 120K tokens
-        # (12.8-12.9 GB with the default 512) at the same prefill and decode speed.
         Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "5.8 tok/s at 24K",
-                "largest window; at the edge of 16 GB, can stall the Mac", experimental=True, ubatch=256),
+                "largest window; at the edge of 16 GB, can stall the Mac", experimental=True),
     )
 }
 

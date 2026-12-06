@@ -95,12 +95,21 @@ def steps(rdir: Path) -> list[dict]:
             if not isinstance(ev, dict):
                 continue
             kind, part = ev.get("type"), ev.get("part") or {}
-            if kind == "step_start":
+            if kind not in ("step_start", "reasoning", "text", "tool_use", "step_finish"):
+                continue
+            if cur is not None and cur.get("reopened") and kind != "tool_use":
+                out.append(cur)         # a reopened step ends at the next non-tool event
+                cur = None
+            if kind == "tool_use" and cur is None and out and out[-1]["session"] == p.stem:
+                cur = out.pop()         # Pi reports a step's tool calls after its step_finish
+                cur["reopened"] = True
+            elif kind == "step_start" or cur is None:
+                # Kilo opens each step with step_start; Pi's translated events have none
                 cur = {"session": p.stem, "reasoning": 0, "text": 0, "budget": False, "tools": 0,
                        "tool_errors": 0, "tool_s": 0.0}
-            elif cur is None:
-                continue
-            elif kind == "reasoning":
+                if kind == "step_start":
+                    continue
+            if kind == "reasoning":
                 text = str(part.get("text") or "")
                 cur["reasoning"] += len(text)
                 cur["budget"] = cur["budget"] or cfg.REASONING_BUDGET_MESSAGE in text
@@ -121,6 +130,11 @@ def steps(rdir: Path) -> list[dict]:
                 cur["finish"] = part.get("reason") or ""
                 out.append(cur)
                 cur = None
+        if cur is not None and cur.get("reopened"):
+            out.append(cur)
+            cur = None
+        elif cur is not None:
+            cur = None          # a step the session ended in the middle of
     return out
 
 
