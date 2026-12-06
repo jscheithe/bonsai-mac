@@ -615,6 +615,26 @@ class SuiteTests(_EvalBase):
         (rdir / "run.json").write_text(json.dumps(info))
         return rdir
 
+    def test_report_of_a_pass(self):
+        from bonsai.evals import suitereport
+        (self.root / "suites" / "small.txt").write_text("# two lines\nhello --mode single -p long\n"
+                                                         "hello --mode single -p lite\n")
+        rdir = self._reference_run("2026-01-01-0900-hello-single-long", "bonsai/bonsai-long")
+        info = json.loads((rdir / "run.json").read_text())
+        info.update({"suite": "small", "suite_entry": "hello --mode single -p long", "suite_run": "p1",
+                     "harness": "kilo", "seconds": 3600, "bonsai": "0.3.0", "kilo": "7.8",
+                     "checks": [{"name": "hidden", "passed": False,
+                                 "summary": "/Users/someone/evals/problems/hello/check/run.sh: 2 failed"}]})
+        (rdir / "run.json").write_text(json.dumps(info))
+        self.suites.write_suite_run(self.root, self.suites.SuiteRun("p1", "small", status="stopped"))
+        self.assertEqual(suitereport.write(self.root, "small", Settings.load()), 0)
+        text = (self.root / "suite-runs" / "small" / "p1" / "report.md").read_text()
+        self.assertIn("# small, pass `p1`", text)
+        self.assertIn("| 1 | hello | single | long · kilo · high | FAIL: hidden (~/evals/problems/", text)
+        self.assertNotIn("/Users/someone", text)
+        self.assertIn("line 2 (hello single lite · kilo · high): not run", text)
+        self.assertFalse((self.root / "suite-runs" / "small" / "p1" / "analysis.md").exists())
+
     def test_cost_estimate_from_earlier_runs(self):
         self._reference_run("2026-01-01-hello-single-long", "bonsai/bonsai-long")
         (self.root / "suites" / "paid.txt").write_text(

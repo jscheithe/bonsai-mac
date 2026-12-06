@@ -410,6 +410,9 @@ def cmd_eval(a, s: Settings) -> int:
                 return suites.list_all(root, s)
             if a.runs:
                 return suites.list_runs(root, a.name, s)
+            if a.report:
+                from .evals import suitereport
+                return suitereport.write(root, a.name, s, run_ref=a.suite_run or "")
             return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes, unsafe=unsafe,
                               harness=a.harness, force=a.force, fresh=a.new, run_ref=a.suite_run or "",
                               verbose=a.verbose)
@@ -636,6 +639,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--list", action="store_true", help="show the entries and their runs; start nothing")
     e.add_argument("--runs", action="store_true",
                    help="list the suite's runs (one per pass through it); start nothing")
+    e.add_argument("--report", action="store_true",
+                   help="write suite-runs/<name>/<pass>/report.md for the latest pass (or --run); start nothing")
     e.add_argument("--new", action="store_true",
                    help="start a new pass through the suite, even if the last one is unfinished")
     e.add_argument("--run", dest="suite_run", metavar="RUN",
