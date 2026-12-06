@@ -634,6 +634,19 @@ class SuiteTests(_EvalBase):
         self.assertNotIn("/Users/someone", text)
         self.assertIn("line 2 (hello single lite · kilo · high): not run", text)
         self.assertFalse((self.root / "suite-runs" / "small" / "p1" / "analysis.md").exists())
+        # --run takes part of a pass id; the runs are matched by the full id
+        self.suites.write_suite_run(self.root, self.suites.SuiteRun("2026-01-02-0800-m1-16g", "small"))
+        (self.root / "suite-runs" / "small" / "p1" / "report.md").unlink()
+        self.assertEqual(suitereport.write(self.root, "small", Settings.load(), run_ref="p1"), 0)
+        self.assertIn("| 1 | hello |", (self.root / "suite-runs" / "small" / "p1" / "report.md").read_text())
+        info["suite_run"] = "2026-01-02-0800-m1-16g"
+        (rdir / "run.json").write_text(json.dumps(info))
+        with mock.patch.object(self.suites, "show") as show:
+            self.assertEqual(self.suites.run(self.root, "small", Settings.load(), list_only=True,
+                                             run_ref="2026-01-02"), 0)
+        suite = show.call_args[0][0]
+        self.assertEqual(suite.run.id, "2026-01-02-0800-m1-16g")
+        self.assertEqual(suite.done, 1)
 
     def test_cost_estimate_from_earlier_runs(self):
         self._reference_run("2026-01-01-hello-single-long", "bonsai/bonsai-long")

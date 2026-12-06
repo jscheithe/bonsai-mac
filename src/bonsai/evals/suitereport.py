@@ -158,7 +158,8 @@ def build(root: Path, suite) -> str:
 def write(root: Path, name: str, settings: Settings, run_ref: str = "") -> int:
     from . import suites   # suites imports this module's caller; avoid a cycle at import time
     try:
-        suite = suites.parse(root, name, settings, check_models=False, suite_run=run_ref)
+        full = suites.resolve_suite_run(root, name, ref=run_ref)[0].id if run_ref else ""
+        suite = suites.parse(root, name, settings, check_models=False, suite_run=full)
     except EvalError as exc:
         ui.fail(str(exc))
         return 1

@@ -888,13 +888,16 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
         run_ref: str = "", verbose: bool = False) -> int:
     harness = harnesses.normalize(harness or settings.harness)
     if list_only:   # show the latest pass (or --run), never start one
-        suite = parse(root, name, settings, harness=harness, suite_run=run_ref)
+        # --run takes any unique part of a pass id; entries match the full one
+        full = resolve_suite_run(root, name, ref=run_ref)[0].id if run_ref else ""
+        suite = parse(root, name, settings, harness=harness, suite_run=full)
         est = estimates(root, suite)
         show(suite, about=True, est=est)
         for line in cost_lines(suite, est):
             ui.hint(line.strip())
         if suite.todo:
-            ui.hint(f"start or continue: bonsai eval suite {name} --harness {harness}")
+            again = f" --run {suite.run.id}" if run_ref and suite.run else ""
+            ui.hint(f"start or continue: bonsai eval suite {name}{again} --harness {harness}")
         return 0
     target, is_new = resolve_suite_run(root, name, ref=run_ref, fresh=fresh or force)
     suite = parse(root, name, settings, harness=harness, suite_run=target.id)
