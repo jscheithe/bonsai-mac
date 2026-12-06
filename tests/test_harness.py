@@ -5,7 +5,7 @@ import unittest
 
 from helpers import IsolatedTest
 
-from bonsai import harness, session
+from bonsai import events, harness, session
 
 
 class HarnessNameTests(unittest.TestCase):
@@ -118,6 +118,20 @@ class PiAdapterTests(IsolatedTest):
         self.assertEqual(state["metadata"]["exit"], 2)
         self.assertEqual(state["error"], "boom")
 
+    def test_edit_keeps_its_diff_and_duration_for_verbose_render(self):
+        self.feed({"type": "tool_execution_start", "toolCallId": "c4", "toolName": "edit",
+                   "args": {"path": "a.c", "edits": []}})
+        out = self.feed({"type": "tool_execution_end", "toolCallId": "c4", "toolName": "edit",
+                         "timestamp": 8, "durationMs": 1250, "isError": False,
+                         "result": {"content": [{"type": "text", "text": "ok"}],
+                                    "details": {"diff": "@@ -1 +1 @@\n-old\n+new"}}})
+        state = out[0]["part"]["state"]
+        self.assertEqual(state["metadata"]["diff"], "@@ -1 +1 @@\n-old\n+new")
+        self.assertEqual(state["metadata"]["duration_ms"], 1250)
+        verbose = "\n".join(events.render(out[0], root="", verbose=True))
+        self.assertIn("-old", verbose)
+        self.assertIn("1.2s", verbose)
+
     def test_compaction_is_shaped_like_kilos(self):
         out = self.feed({"type": "compaction_end", "timestamp": 8,
                          "result": {"tokensBefore": 40000, "estimatedTokensAfter": 8000}})
@@ -182,6 +196,15 @@ class PiSessionTests(IsolatedTest):
         self.assertGreater(result.stats.tok_per_s, 0.0)
         self.assertEqual(result.stats.steps, 1)
 
+    def test_session_meta_is_logged_for_watch(self):
+        log = self.tmp / "meta.jsonl"
+        session.run_kilo([sys.executable, "-B", "-c", ""], log, harness="pi",
+                         context_limit=49_152, label="T2 · Parse the pointer", status_every=0)
+        meta = next(l for l in map(json.loads, log.read_text().splitlines())
+                    if l.get("type") == "session_meta")
+        self.assertEqual(meta["label"], "T2 · Parse the pointer")
+        self.assertEqual(meta["context_limit"], 49_152)
+
 
 class LiveStatusTests(IsolatedTest):
     def test_a_quiet_full_context_explains_the_compaction(self):
@@ -200,6 +223,18 @@ class LiveStatusTests(IsolatedTest):
         self.assertEqual(result.stats.context, 95_000)
         self.assertIn("⟳", out.getvalue())
         self.assertIn("compaction summary", out.getvalue())
+        lines = [json.loads(l) for l in (self.tmp / "iter.jsonl").read_text().splitlines()]
+        status = [l for l in lines if l.get("type") == "status"]
+        self.assertTrue(status)
+        self.assertTrue(any("⏱" in l["text"] for l in status))
+
+    def test_log_event_appends_to_an_existing_log(self):
+        path = self.tmp / "log.jsonl"
+        path.write_text('{"type": "text"}\n')
+        session.log_event(path, {"type": "session_end", "outcome": "done"})
+        lines = [json.loads(l) for l in path.read_text().splitlines()]
+        self.assertEqual(lines[-1]["type"], "session_end")
+        self.assertEqual(lines[-1]["outcome"], "done")
 
 
 class PiCodeTests(IsolatedTest):

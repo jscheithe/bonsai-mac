@@ -76,9 +76,11 @@ parson-json-pointer eval, and every line is bonsai's own output.</sub>
 
 - **Stop and resume** with Ctrl-C and `bonsai task`. Every project keeps its own
   plan; only one task should use the model at a time (bonsai asks first).
-- **Follow it** from any terminal with `bonsai watch` (`--tui` opens the running
-  session in Kilo's view), or `bonsai status`. It finds the running task or eval
-  run from any folder and moves on to the next run of an eval suite.
+- **Follow it** from any terminal with `bonsai watch` (`--verbose` keeps every
+  thought, tool command, output, diff, status line and session summary; `--tui`
+  opens the running session in Kilo's view), or `bonsai status`. It finds the
+  running task or eval run from any folder and moves on to the next run of an
+  eval suite.
 - **Limits.** A call runs for at most 12 hours (`--max-minutes`); the run stops
   when the plan is done or blocked, after repeated failures or no progress, and
   the last lines say why. The Mac stays awake, but closing the lid still sleeps it.

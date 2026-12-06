@@ -464,6 +464,10 @@ class Spinner:
     def elapsed(self) -> float:
         return time.monotonic() - self.start
 
+    def set_elapsed(self, seconds: float) -> None:
+        """Show this much time as already elapsed (e.g. a session watch attaches to)."""
+        self.start = time.monotonic() - max(0.0, seconds)
+
     def _line(self, frame: str) -> str:
         extra = f" {muted(DOT)} {muted(self.detail)}" if self.detail else ""
         line = f"  {leaf(frame)} {self.text}{extra} {faint(duration(self.elapsed))}"

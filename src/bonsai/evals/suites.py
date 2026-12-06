@@ -885,7 +885,7 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
 
 def run(root: Path, name: str, settings: Settings, list_only: bool = False, assume_yes: bool = False,
         unsafe: bool = False, harness: str = "", force: bool = False, fresh: bool = False,
-        run_ref: str = "") -> int:
+        run_ref: str = "", verbose: bool = False) -> int:
     harness = harnesses.normalize(harness or settings.harness)
     if list_only:   # show the latest pass (or --run), never start one
         suite = parse(root, name, settings, harness=harness, suite_run=run_ref)
@@ -985,7 +985,8 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
                 else:
                     rc = eval_run.run(root, e.problem, suite.settings, mode=e.mode, profile_name=e.profile,
                                       variant=e.variant, model=e.model, max_minutes=e.max_minutes, suite=name,
-                                      suite_entry=e.key, suite_run=target.id, unsafe=unsafe, harness=e.harness)
+                                      suite_entry=e.key, suite_run=target.id, unsafe=unsafe, harness=e.harness,
+                                      verbose=verbose)
             except (EvalError, cfg.ConfigError) as exc:
                 ui.fail(str(exc))
                 rc = 1

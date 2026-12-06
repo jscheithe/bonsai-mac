@@ -20,7 +20,7 @@ from .. import harness as harnesses
 from ..config import Settings
 from ..preflight import ensure_target, require_kilo_setup, require_sandbox, resolve_target
 from ..proc import keep_awake
-from ..session import run_kilo, status_interval
+from ..session import log_event, run_kilo, status_interval
 from ..summary import session_details, session_summary
 from ..task import TaskOptions, run_task
 from .collection import BUILD_NOISE, EvalError, _write_info, git, load_problem
@@ -33,7 +33,7 @@ MODEL_SLUG_MAX = 28   # run ids stay readable: <date>-<time>-<machine>-<problem>
 def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profile_name: str = "",
         variant: str = "high", dry_run: bool = False, model: str = "", max_minutes: float = 0,
         suite: str = "", suite_entry: str = "", suite_run: str = "", unsafe: bool = False,
-        harness: str = "kilo") -> int:
+        harness: str = "kilo", verbose: bool = False) -> int:
     """One run of `problem`. `unsafe`: without the harness sandbox and the check sandbox."""
     pdir, spec = load_problem(root, problem)
     if mode not in ("single", "multi"):
@@ -119,7 +119,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
                                profile=target.profile.name if target.profile else "",
                                model="" if target.profile else target.kilo_model,
                                harness=harness, commit=True, max_iter=int(spec.get("max_iter", 30)),
-                               max_minutes=limit,
+                               max_minutes=limit, verbose=verbose,
                                unsafe_no_sandbox=unsafe, quiet_preflight=True,
                                label=run_id)   # every working copy is called repo/
             rc = run_task(opts, settings)
@@ -151,7 +151,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             try:
                 result = run_kilo(argv, log, env=run_env, root=str(repo), context_limit=target.context,
                                   label="single session", deadline=start + limit * 60,
-                                  status_every=status_interval(settings),
+                                  status_every=status_interval(settings), verbose=verbose,
                                   memory_log=log.with_name("memory-01.jsonl"),
                                   harness=harness, cwd=cwd)
             finally:
@@ -160,9 +160,15 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             status = ("timeout" if result.timed_out else "interrupted" if result.interrupted
                       else "failed" if result.failed else "complete")
             st = result.stats
-            ui.say(f"  {ui.muted('session ended')}  "
-                   + session_summary(result.seconds, st.compactions, ended=datetime.now()))
-            ui.kv(session_details(st, target.context))
+            summary_text = session_summary(result.seconds, st.compactions, ended=datetime.now())
+            ui.say(f"  {ui.muted('session ended')}  " + summary_text)
+            details = session_details(st, target.context)
+            ui.kv(details)
+            log_event(log, {
+                "type": "session_end", "timestamp": int(time.time() * 1000),
+                "outcome": ui.strip_ansi(f"session ended  {summary_text}").lstrip(),
+                "rows": [[k, ui.strip_ansi(v)] for k, v in details],
+                "seconds": round(result.seconds, 1)})
             _append_iteration(rdir, 1, result, target.name)
     except KeyboardInterrupt:
         status = "interrupted"

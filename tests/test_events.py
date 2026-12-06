@@ -107,6 +107,106 @@ class EventTests(unittest.TestCase):
         self.assertIn("Decision: run make test.", lines[4])
         self.assertTrue(lines[5].endswith("Tests pass."))  # short thoughts are shown whole
 
+    def test_verbose_thinking_keeps_every_line(self):
+        text = "\n".join(f"thought {i}" for i in range(10))
+        ev = {"type": "reasoning", "part": {"text": text}}
+        normal = events.render(ev)
+        verbose = events.render(ev, verbose=True)
+        self.assertTrue(any("more lines" in l for l in normal))
+        self.assertNotIn("thought 5", "\n".join(normal))
+        self.assertEqual(len(verbose), 10)
+        self.assertIn("thought 5", "\n".join(verbose))
+
+    def test_verbose_tool_keeps_the_whole_command_output_and_duration(self):
+        ev = {"type": "tool_use", "part": {"tool": "bash", "state": {
+            "status": "completed", "input": {"command": "echo one\necho two"},
+            "output": "one\ntwo", "metadata": {"exit": 0},
+            "time": {"start": 1000, "end": 2000}}}}
+        normal = "\n".join(events.render(ev))
+        verbose = "\n".join(events.render(ev, verbose=True))
+        self.assertNotIn("echo two", normal)
+        self.assertNotIn("one\ntwo", normal)
+        self.assertIn("echo two", verbose)
+        self.assertIn("one", verbose)
+        self.assertIn("two", verbose)
+        self.assertIn("1.0s", verbose)
+
+    def test_verbose_wraps_a_long_tool_command_instead_of_shortening_it(self):
+        command = "gcc " + "-Wall " * 40
+        ev = {"type": "tool_use", "part": {"tool": "bash", "state": {
+            "status": "completed", "input": {"command": command},
+            "output": "", "metadata": {"exit": 0}}}}
+        normal = "\n".join(events.render(ev))
+        verbose = "\n".join(events.render(ev, verbose=True))
+        self.assertIn("…", normal)
+        self.assertNotIn("…", verbose)
+        self.assertGreater(len(events.render(ev, verbose=True)), 1)
+        self.assertGreater(verbose.count("-Wall"), normal.count("-Wall"))
+        self.assertTrue(all(len(line) <= 120 for line in events.render(ev, verbose=True)))
+
+    def test_verbose_tool_shows_the_diff(self):
+        ev = {"type": "tool_use", "part": {"tool": "edit", "state": {
+            "status": "completed", "input": {"filePath": "/p/a.c"},
+            "output": "Edit applied successfully.",
+            "metadata": {"diff": "@@ -1 +1 @@\n-old\n+new"}}}}
+        normal = "\n".join(events.render(ev))
+        verbose = "\n".join(events.render(ev, verbose=True))
+        self.assertNotIn("-old", normal)
+        self.assertIn("-old", verbose)
+        self.assertIn("+new", verbose)
+
+    def test_verbose_edit_falls_back_to_the_input_diff(self):
+        # Older Pi logs (and harnesses without details.diff) only have the edit arguments.
+        ev = {"type": "tool_use", "part": {"tool": "edit", "state": {
+            "status": "completed",
+            "input": {"path": "parson.c", "edits": [
+                {"oldText": "JSON_Value *current;", "newText": "const JSON_Value *current;"}]},
+            "output": "Successfully replaced 1 block(s) in parson.c.", "metadata": {}}}}
+        normal = "\n".join(events.render(ev))
+        verbose = "\n".join(events.render(ev, verbose=True))
+        self.assertNotIn("const JSON_Value", normal)
+        self.assertIn("-JSON_Value *current;", verbose)
+        self.assertIn("+const JSON_Value *current;", verbose)
+
+    def test_verbose_log_keeps_raw_diagnostics(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "iter-01.jsonl"
+            path.write_text(json.dumps({"type": "text", "part": {"text": "hello"}}) + "\n"
+                            + "warning: a raw harness line\n")
+            normal, _ = events.render_log(path)
+            verbose, _ = events.render_log(path, verbose=True)
+        self.assertNotIn("raw harness line", "\n".join(normal))
+        self.assertIn("raw harness line", "\n".join(verbose))
+
+    def test_verbose_replays_logged_status_and_session_summary(self):
+        status = {"type": "status", "text": "    ⏱ 10m00s  step 3 · ctx 25.2K/96K (26%)"}
+        end = {"type": "session_end",
+               "outcome": "✓ T11 done  12m55s · no tasks left · 12/12 done",
+               "rows": [["work", "8 steps · 10 tool calls"], ["speed", "5.7 t/s average"]],
+               "lines": ["committed"]}
+        self.assertEqual(events.render(status), [])
+        self.assertEqual(events.render(end), [])
+        status_out = "\n".join(events.render(status, verbose=True))
+        end_out = "\n".join(events.render(end, verbose=True))
+        self.assertIn("10m00s", status_out)
+        self.assertIn("T11 done", end_out)
+        self.assertIn("8 steps", end_out)
+        self.assertIn("5.7 t/s", end_out)
+        self.assertIn("committed", end_out)
+
+    def test_session_meta_gives_the_spinner_the_task_label_and_window(self):
+        st = events.Stats()
+        st.add({"type": "session_meta", "label": "T2 · Parse the pointer", "context_limit": 49_152})
+        st.add({"type": "step_finish", "part": {"tokens": {"total": 14_336, "input": 14_000, "output": 336}}})
+        self.assertEqual(st.label, "T2 · Parse the pointer")
+        self.assertEqual(st.context_limit, 49_152)
+        detail = events.live_detail(st)
+        self.assertIn("48K", detail)
+        self.assertIn("29%", detail)
+
     def test_failed_command_shows_last_output_line(self):
         ev = {"type": "tool_use", "part": {"tool": "bash", "state": {
             "status": "completed", "input": {"command": "make test"},

@@ -189,4 +189,7 @@ and <code>interrupted</code>.</p>
 <p><code>bonsai watch</code> ([[watch.watch]]) finds the project through the registry ([[runners.resolve_task_dir]]),
 replays the last lines of the newest <code>iter-NN.jsonl</code>, then tails it, switching to the next file when a new
 session starts. It reads the same events through the same renderer, so it looks like the runner's own output.
+<code>--verbose</code> keeps every thought line, the whole tool command, full tool output and diffs, the
+periodic status lines, each session's summary and raw non-JSON diagnostics instead of the shortened
+live view.
 <code>--tui</code> ([[watch.watch_tui]]) instead attaches Kilo's TUI to the shared daemon.</p>

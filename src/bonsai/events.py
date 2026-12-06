@@ -62,6 +62,10 @@ def error_message(ev: dict) -> str:
 class Stats:
     """Aggregates for one `kilo run` (one iteration)."""
     session_id: str = ""
+    label: str = ""            # what the runner called this session (task title, "single session")
+    context_limit: int = 0     # the session's context window, from the runner
+    meta_seen: bool = False    # the log came from a runner that writes session_meta/status events
+    status_seen: bool = False  # at least one periodic status line was logged
     steps: int = 0
     tools: int = 0
     tool_errors: int = 0
@@ -115,6 +119,18 @@ class Stats:
             self.started_ms = int(ts)
         kind = ev.get("type")
         part = ev.get("part") or {}
+        if kind == "session_meta":
+            self.meta_seen = True
+            if ev.get("label"):
+                self.label = str(ev["label"])
+            try:
+                self.context_limit = int(ev.get("context_limit") or self.context_limit or 0)
+            except (TypeError, ValueError):
+                pass
+            return
+        if kind == "status":
+            self.status_seen = True
+            return
         if kind == "step_finish":
             self.steps += 1
             tok = part.get("tokens") or {}
@@ -196,8 +212,28 @@ def _first_line(text: str) -> str:
     return ""
 
 
-def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
-    """(detail, suffix) for a tool_use part."""
+def _tool_seconds(part: dict) -> float | None:
+    """How long the tool took, from Kilo's state.time or a harness's duration."""
+    state = part.get("state") or {}
+    t = state.get("time") or {}
+    try:
+        start, end = float(t.get("start")), float(t.get("end"))
+        if end >= start:
+            return (end - start) / 1000
+    except (TypeError, ValueError):
+        pass
+    try:
+        ms = (state.get("metadata") or {}).get("duration_ms")
+        if ms is not None:
+            return max(0.0, float(ms) / 1000)
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def tool_summary(part: dict, root: str = "", verbose: bool = False) -> tuple[str, str]:
+    """(detail, suffix) for a tool_use part. `verbose` keeps commands, patterns and
+    titles whole instead of fitting them to one short line."""
     tool = part.get("tool") or "?"
     state = part.get("state") or {}
     inp = state.get("input") or {}
@@ -210,7 +246,8 @@ def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
             start = int(off or 1)
             detail += ui.muted(f":{start}-{start + int(lim or 0) - 1}" if lim else f":{start}-")
     elif tool in ("grep", "glob"):
-        detail = f'"{ui.shorten(ui.safe(inp.get("pattern", "")), 60)}"'
+        pattern = ui.safe(inp.get("pattern", ""))
+        detail = f'"{pattern if verbose else ui.shorten(pattern, 60)}"'
         where = inp.get("path") or inp.get("include")
         if where:
             detail += ui.muted(f" in {_rel(str(where), root)}")
@@ -220,11 +257,12 @@ def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
     elif tool == "list":
         detail = _rel(str(inp.get("path") or "."), root)
     elif tool == "bash":
-        detail = _first_line(inp.get("command", ""))   # render() fits it to the line
+        command = ui.safe(inp.get("command", ""))
+        detail = command if verbose else _first_line(command)   # render() fits it to the line
         code = meta.get("exit")
         if isinstance(code, int):
             suffix = ui.leaf(ui.OK) if code == 0 else ui.error_text(f"exit {code}")
-            if code != 0:
+            if code != 0 and not verbose:
                 tail = [ui.safe(l) for l in str(state.get("output") or meta.get("output") or "").splitlines()
                         if ui.safe(l).strip()]
                 if tail:
@@ -238,10 +276,22 @@ def tool_summary(part: dict, root: str = "") -> tuple[str, str]:
     elif tool in ("webfetch",):
         detail = ui.safe(inp.get("url", ""))
     else:
-        detail = ui.safe(state.get("title") or json.dumps(inp)[:200])
+        title = ui.safe(state.get("title") or "")
+        raw = title or json.dumps(inp)
+        detail = ui.safe(raw if verbose else raw[:200])
     if state.get("status") == "error":
-        msg = _first_line(state.get("error") or "failed")
-        suffix = ui.error_text(f"{ui.FAIL} {ui.shorten(msg, 70)}")
+        code = meta.get("exit")
+        if verbose:
+            # The full error text is in the output block below; keep the line short.
+            suffix = ui.error_text(ui.FAIL + (f" exit {code}" if isinstance(code, int) else ""))
+        else:
+            msg = _first_line(state.get("error") or "failed")
+            suffix = ui.error_text(f"{ui.FAIL} {ui.shorten(msg, 70)}")
+    if verbose:
+        seconds = _tool_seconds(part)
+        if seconds is not None:
+            suffix += ui.muted(("  " if suffix else "") + (ui.duration(seconds) if seconds >= 60
+                                                           else f"{seconds:.1f}s"))
     return detail, suffix
 
 
@@ -279,6 +329,12 @@ def _wrap(line: str, room: int) -> list[str]:
                          drop_whitespace=True) or [line]
 
 
+def _hard_wrap(line: str, room: int) -> list[str]:
+    """Break one line at exactly `room` columns without changing a character of it."""
+    room = max(1, room)
+    return [line[i:i + room] for i in range(0, len(line), room)] or [""]
+
+
 def _message(text) -> list[str]:
     """The agent's text: every line, wrapped, never shortened. It is what the agent tells
     you (its report, an edge case it is unsure about), so none of it is left out."""
@@ -289,16 +345,162 @@ def _message(text) -> list[str]:
 
 def _thinking(text, verbose: bool) -> list[str]:
     """Reasoning: the first and last two lines, the middle elided (all of them with
-    `verbose`); each line cut at the end of the terminal."""
+    `verbose`); each line cut at the end of the terminal unless `verbose` wraps it."""
     lines = [l.strip() for l in _lines(text)]
     if not lines:
         return []
     bar, room = ui.faint("∴"), ui.width() - len(PAD) - 2
-    first, hidden, last = (lines, 0, []) if verbose else head_tail(lines)
+    if verbose:
+        return [f"{PAD}{bar} {ui.muted(w)}" for l in lines for w in _wrap(l, room)]
+    first, hidden, last = head_tail(lines)
     out = [f"{PAD}{bar} {ui.muted(ui.shorten(l, room))}" for l in first]
     if hidden:
         out.append(f"{PAD}{bar} {ui.faint(f'… {hidden} more line' + ('s' if hidden != 1 else ''))}")
     out += [f"{PAD}{bar} {ui.muted(ui.shorten(l, room))}" for l in last]
+    return out
+
+
+def _tool_lines(part: dict, root: str, verbose: bool) -> list[str]:
+    tool = ui.safe(part.get("tool") or "?")
+    detail, suffix = tool_summary(part, root, verbose)
+    icon = ICONS.get(tool, "•")
+    name = {"todowrite": "todo", "multiedit": "edit", "apply_patch": "patch"}.get(tool, tool)
+    head = f"{PAD}{ui.accent(icon)} {ui.muted(name.ljust(5))} "
+    tail = f"  {suffix}" if suffix else ""
+    if not verbose:
+        room = ui.width() - ui.visible_len(head) - ui.visible_len(tail)
+        if ui.visible_len(detail) > room and tail and ui.visible_len(detail) > 24:
+            # a long command and its exit status: the command gives way first
+            if "\x1b" in detail:
+                detail = ui.clip(detail, max(24, room))
+            else:
+                detail = ui.shorten(detail, max(24, room))
+        return [ui.clip(head + detail + tail)]
+    # Verbose: every line of a multi-line command, pattern or title, whole; long
+    # lines wrap instead of being shortened, with the status on the last line.
+    detail = ui.strip_ansi(str(detail))
+    raw = detail.splitlines() or [""]
+    room = max(20, ui.width() - ui.visible_len(head))
+    tail_room = ui.visible_len(tail)
+    indent = " " * ui.visible_len(head)
+    out = []
+    for i, line in enumerate(raw):
+        limit = max(20, room - (tail_room if i == len(raw) - 1 else 0))
+        for piece in _hard_wrap(line, limit):
+            out.append((head if not out else indent) + piece)
+    out[-1] += tail
+    return out
+
+
+def _tool_output(part: dict) -> list[str]:
+    """A tool's full output, diff and (for old logs without metadata) its edit input."""
+    state = part.get("state") or {}
+    meta = state.get("metadata") or {}
+    out = state.get("output")
+    if out is None:
+        out = meta.get("output")
+    output = str(out) if out and str(out).strip() else ""
+    diff = meta.get("diff")
+    if not diff and isinstance(meta.get("filediff"), dict):
+        diff = meta["filediff"].get("patch")
+    diff = str(diff) if diff and str(diff).strip() and str(diff).strip() not in output else ""
+    if not diff:
+        diff = _input_diff(part)
+    if not output and not diff:
+        return []
+    bar = ui.faint("│")
+    room = max(20, ui.width() - len(PAD) - 2)
+    lines = []
+    if output:
+        raw = [ui.safe(l).rstrip() for l in output.splitlines()]
+        while raw and not raw[-1].strip():
+            raw.pop()
+        while raw and not raw[0].strip():
+            raw.pop(0)
+        lines += [f"{PAD}{bar} {ui.muted(piece)}" for l in raw for piece in _hard_wrap(l, room)]
+    if diff:
+        if lines:
+            lines.append(f"{PAD}{bar}")
+        raw = [ui.safe(l).rstrip() for l in diff.splitlines()]
+        while raw and not raw[-1].strip():
+            raw.pop()
+        lines += [f"{PAD}{bar} {_diff_line(l)}" for l in raw]
+    return lines
+
+
+def _input_diff(part: dict) -> str:
+    """A diff built from the edit tool's input, for logs that carry no metadata.diff
+    (older Pi logs, and harnesses that only log the call)."""
+    tool = part.get("tool") or ""
+    if tool not in ("edit", "multiedit", "apply_patch", "patch"):
+        return ""
+    inp = (part.get("state") or {}).get("input") or {}
+    chunks: list[str] = []
+
+    def edit(old, new, more: bool) -> None:
+        old, new = str(old or ""), str(new or "")
+        if not old.strip() and not new.strip():
+            return
+        if chunks:
+            chunks.append("@@")
+        else:
+            chunks.append("@@ edit" if not more else "@@")
+        chunks.extend("-" + line for line in old.splitlines())
+        chunks.extend("+" + line for line in new.splitlines())
+
+    if tool in ("apply_patch", "patch"):
+        patch = inp.get("patch") or inp.get("text") or ""
+        return str(patch) if str(patch).strip() else ""
+    edits = inp.get("edits")
+    if isinstance(edits, list) and edits:
+        for e in edits:
+            if isinstance(e, dict):
+                edit(e.get("oldText") or e.get("oldString") or "",
+                     e.get("newText") or e.get("newString") or "", len(edits) > 1)
+    else:
+        edit(inp.get("oldString") or inp.get("oldText") or "",
+             inp.get("newString") or inp.get("newText") or "", False)
+    return "\n".join(chunks)
+
+
+def _diff_line(line: str) -> str:
+    if line.startswith(("+++", "---", "Index:", "===")):
+        return ui.muted(line)
+    if line.startswith("+"):
+        return ui.leaf(line)
+    if line.startswith("-"):
+        return ui.error_text(line)
+    if line.startswith("@@"):
+        return ui.accent(line)
+    return ui.muted(line)
+
+
+def _session_end(ev: dict) -> list[str]:
+    """The summary `bonsai task` prints under a session, replayed in `watch --verbose`."""
+    out = []
+    outcome = ui.safe(ev.get("outcome") or "").strip()
+    if outcome:
+        if ev.get("failed"):
+            prefix = f"{PAD}{ui.error_text(ui.FAIL)} "
+            pieces = _wrap(outcome, ui.width() - ui.visible_len(prefix))
+            out.append(prefix + ui.safe(pieces[0]))
+            out += [" " * ui.visible_len(prefix) + ui.safe(p) for p in pieces[1:]]
+        else:
+            pieces = _wrap(outcome, ui.width() - len(PAD))
+            out += [f"{PAD}{ui.safe(p)}" for p in pieces]
+    rows = ev.get("rows") or []
+    rows = [r for r in rows if isinstance(r, (list, tuple)) and len(r) >= 2]
+    if rows:
+        pad = max(len(str(r[0])) for r in rows)
+        room = max(20, ui.width() - len(PAD) - pad - 2)
+        for key, value in rows:
+            pieces = _wrap(str(value), room)
+            out.append(f"{PAD}{ui.muted(str(key).ljust(pad))}  {ui.safe(pieces[0])}")
+            out += [" " * (len(PAD) + pad + 2) + ui.safe(p) for p in pieces[1:]]
+    for line in ev.get("lines") or []:
+        text = ui.safe(str(line)).strip()
+        if text:
+            out.append(f"{PAD}{ui.muted(text)}")
     return out
 
 
@@ -308,34 +510,47 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
     part = ev.get("part") or {}
     pad = PAD
     if kind == "tool_use":
-        tool = ui.safe(part.get("tool") or "?")
-        detail, suffix = tool_summary(part, root)
-        icon = ICONS.get(tool, "•")
-        name = {"todowrite": "todo", "multiedit": "edit", "apply_patch": "patch"}.get(tool, tool)
-        head = f"{pad}{ui.accent(icon)} {ui.muted(name.ljust(5))} "
-        tail = f"  {suffix}" if suffix else ""
-        room = ui.width() - ui.visible_len(head) - ui.visible_len(tail)
-        if ui.visible_len(detail) > room and tail and ui.visible_len(detail) > 24:
-            # a long command and its exit status: the command gives way first
-            if "\x1b" in detail:
-                detail = ui.clip(detail, max(24, room))
-            else:
-                detail = ui.shorten(detail, max(24, room))
-        return [ui.clip(head + detail + tail)]
+        out = _tool_lines(part, root, verbose)
+        if verbose:
+            out += _tool_output(part)
+        return out
+    if kind == "status":
+        if not verbose:
+            return []
+        text = ui.safe(ev.get("text") or "").strip()
+        if not text:
+            return []
+        return [f"{PAD}{ui.muted(w)}" for w in _wrap(text, ui.width() - len(PAD))]
+    if kind == "session_end":
+        return _session_end(ev) if verbose else []
     if kind == "text":
         if is_compaction(ev):
+            note = ("context compacted — the summary may be lossy; "
+                    "the plan in .bonsai/ is the source of truth")
+            if verbose:
+                room = ui.width() - len(PAD) - 2
+                pieces = _wrap(note, room)
+                return [f"{pad}{ui.warn_text('⟳')} {ui.warn_text(pieces[0])}"] + \
+                       [f"{pad}  {ui.warn_text(p)}" for p in pieces[1:]]
             return [f"{pad}{ui.warn_text('⟳')} {ui.warn_text('context compacted')} "
                     f"{ui.muted('— the summary may be lossy; the plan in .bonsai/ is the source of truth')}"]
         return _message(part.get("text"))
     if kind == "reasoning":
         return _thinking(part.get("text"), verbose)
     if kind == "error":
-        return [f"{pad}{ui.error_text(ui.FAIL)} {ui.error_text('error:')} {error_message(ev)}"]
+        msg = error_message(ev)
+        if verbose:
+            prefix = f"{pad}{ui.error_text(ui.FAIL)} {ui.error_text('error:')} "
+            pieces = _wrap(msg, ui.width() - ui.visible_len(prefix))
+            return [prefix + pieces[0]] + \
+                   [" " * ui.visible_len(prefix) + p for p in pieces[1:]]
+        return [f"{pad}{ui.error_text(ui.FAIL)} {ui.error_text('error:')} {msg}"]
     return []
 
 
 def live_detail(stats: Stats, context_limit: int = 0) -> str:
     """Spinner detail: 'step 4 · ctx 21.9K/96K (22%) · 6.0 t/s'."""
+    context_limit = context_limit or stats.context_limit
     bits = [f"step {stats.steps + 1}"]
     if stats.context:
         ctx = f"ctx {ui.tokens(stats.context)}"
@@ -361,3 +576,22 @@ def read_log(path: str | os.PathLike) -> tuple[list[dict], Stats]:
     except OSError:
         pass
     return events, stats
+
+
+def render_log(path: str | os.PathLike, root: str = "",
+               verbose: bool = False) -> tuple[list[str], Stats]:
+    """Render a whole session log in order. With `verbose`, non-JSON diagnostics from
+    the harness are kept too instead of being skipped like noise."""
+    lines, stats = [], Stats()
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                ev = parse(raw)
+                if ev:
+                    stats.add(ev)
+                    lines += render(ev, root, verbose)
+                elif verbose and raw.strip():
+                    lines.append(f"{PAD}{ui.faint(ui.safe(raw.rstrip()))}")
+    except OSError:
+        pass
+    return lines, stats

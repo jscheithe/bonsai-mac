@@ -100,7 +100,8 @@ def _analysis_costs(root: Path, model: str) -> list[float]:
 
 
 def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bool = False,
-                 every: bool = False, redo: bool = False, assume_yes: bool = False) -> int:
+                 every: bool = False, redo: bool = False, assume_yes: bool = False,
+                 verbose: bool = False) -> int:
     """`bonsai eval analyze`: the runs `refs` match (each a run id or any part of one), or with
     `every` all finished runs; newest first. With a model, runs that already have analysis.md
     are skipped unless `redo`."""
@@ -161,7 +162,8 @@ def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bo
             ui.say("")
             ui.say(ui.rule(f"{ui.accent(ui.middle(rdir.name, ui.width() - 24, 15))}  {ui.muted(f'{i}/{len(todo)}')}"))
         try:
-            rc = analyze(root, rdir, model=model, force=allow_secrets, hint=len(todo) == 1)
+            rc = analyze(root, rdir, model=model, force=allow_secrets, hint=len(todo) == 1,
+                         verbose=verbose)
         except EvalError as exc:
             ui.fail(str(exc))
             rc = 1
@@ -184,7 +186,8 @@ def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bo
     return 1 if failed else 0
 
 
-def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False, hint: bool = True) -> int:
+def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False, hint: bool = True,
+            verbose: bool = False) -> int:
     """One run (a folder, or a run id or unique part of one). `force`: send it despite possible secrets."""
     rdir = run if isinstance(run, Path) else resolve_run(root, run)
     info = effective_info(rdir)
@@ -237,7 +240,8 @@ def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False,
             "--title", f"analyze {rdir.name}",
             "Follow the instructions in the attached evaluation bundle and reply with the report only.",
             "-f", str(prompt_path)]
-    result = run_kilo(argv, rdir / "analysis.log.jsonl", root=str(rdir), label=f"analyzing with {model}")
+    result = run_kilo(argv, rdir / "analysis.log.jsonl", root=str(rdir),
+                      label=f"analyzing with {model}", verbose=verbose)
     if result.interrupted:      # run_kilo handles Ctrl-C to stop the child; end the batch too
         return 130
     evs, _ = events.read_log(rdir / "analysis.log.jsonl")

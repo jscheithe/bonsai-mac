@@ -434,9 +434,18 @@ class PiAdapter:
                 meta["exit"] = int(code)
         except (TypeError, ValueError):
             pass
+        if isinstance(details, dict):
+            diff = details.get("diff") or details.get("patch")
+            if diff:
+                meta["diff"] = str(diff)
+        try:
+            if ev.get("durationMs") is not None:
+                meta["duration_ms"] = max(0, int(ev["durationMs"]))
+        except (TypeError, ValueError):
+            pass
         state = {"status": "error" if ev.get("isError") else "completed",
                  "input": _tool_input(name, args),
-                 "output": output[:4000],
+                 "output": output,
                  "metadata": meta}
         if ev.get("isError"):
             first = next((l for l in output.splitlines() if l.strip()), "failed")

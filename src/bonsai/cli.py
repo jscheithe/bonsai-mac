@@ -323,7 +323,9 @@ TASK_LOOKALIKES = {"list", "ls", "status", "resume", "continue", "watch", "clean
 
 def cmd_watch(a, s: Settings) -> int:
     from .watch import watch, watch_target
-    return watch(watch_target(a.dir), s, tui=a.tui, replay=a.lines, follow=not a.dir)
+    if a.tui and a.verbose:
+        ui.hint("--verbose is for the terminal view; --tui opens Kilo's own UI")
+    return watch(watch_target(a.dir), s, tui=a.tui, replay=a.lines, follow=not a.dir, verbose=a.verbose)
 
 
 def cmd_clean(a, s: Settings) -> int:
@@ -402,14 +404,15 @@ def cmd_eval(a, s: Settings) -> int:
         if a.eval_cmd == "run":
             return run.run(root, a.problem, s, mode=a.mode, profile_name=a.profile or "", variant=a.variant,
                            dry_run=a.dry_run, model=a.model or "", max_minutes=a.max_minutes or 0,
-                           unsafe=unsafe, harness=a.harness or s.harness)
+                           unsafe=unsafe, harness=a.harness or s.harness, verbose=a.verbose)
         if a.eval_cmd == "suite":
             if not a.name or a.name == "list":    # `bonsai eval suite list`, like `bonsai eval list`
                 return suites.list_all(root, s)
             if a.runs:
                 return suites.list_runs(root, a.name, s)
             return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes, unsafe=unsafe,
-                              harness=a.harness, force=a.force, fresh=a.new, run_ref=a.suite_run or "")
+                              harness=a.harness, force=a.force, fresh=a.new, run_ref=a.suite_run or "",
+                              verbose=a.verbose)
         if a.eval_cmd == "report":
             if not a.all and not a.run:
                 for line in incomplete_lines(_subparser("eval", "report")):
@@ -430,7 +433,7 @@ def cmd_eval(a, s: Settings) -> int:
                     ui.say(line)
                 return 2
             return analyze.analyze_many(root, a.runs, model=a.model or "", allow_secrets=a.allow_secrets,
-                                        every=a.all, redo=a.force, assume_yes=a.yes)
+                                        every=a.all, redo=a.force, assume_yes=a.yes, verbose=a.verbose)
         if a.eval_cmd == "share":
             return share.share(root, a.runs, dry_run=a.dry_run, assume_yes=a.yes, force=a.force)
     except EvalError as exc:
@@ -541,7 +544,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--commit", action="store_true", help="git commit after every session")
     sp.add_argument("--variant", default="high", help=VARIANT_HELP)
     sp.add_argument("--harness", choices=cfg.HARNESSES, help=HARNESS_HELP + " (default: config)")
-    sp.add_argument("-v", "--verbose", action="store_true", help="show all assistant text and raw output")
+    sp.add_argument("-v", "--verbose", action="store_true",
+                    help="show every thought, the whole tool command, its output and raw lines")
     sp.add_argument("--keep-failed", action="store_true", help="keep harness sessions of failed runs")
     sp.add_argument("--no-daemon", action="store_true", help="do not use the shared Kilo daemon")
     sp.add_argument("-y", "--yes", action="store_true",
@@ -554,6 +558,8 @@ def build_parser() -> argparse.ArgumentParser:
                                         "and the ones after it; else this directory)")
     sp.add_argument("--tui", action="store_true", help="attach the Kilo TUI to the shared daemon instead")
     sp.add_argument("-n", "--lines", type=int, default=30, help="lines of history to replay (default 30)")
+    sp.add_argument("-v", "--verbose", action="store_true",
+                    help="show every thought, the whole tool command, its output and diffs")
 
     sp = add("clean", cmd_clean, "Delete the Kilo sessions created by `bonsai task` in this project, "
              "or with --all every session bonsai left in Kilo.",
@@ -618,6 +624,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="time limit for the whole run, both modes "
                         f"(default from problem.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
     e.add_argument("--dry-run", action="store_true", help="show what the run would do; start nothing")
+    e.add_argument("-v", "--verbose", action="store_true",
+                   help="show every thought, the whole tool command, its output and raw lines")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("suite", help="work through a list of runs in evals/suites/ (resumable)",
                         description="Work through one pass (a suite run) over evals/suites/<name>.txt: "
@@ -637,6 +645,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--force", action="store_true",
                    help="start a new pass, so every entry runs again (same as --new)")
     e.add_argument("-y", "--yes", action="store_true", help="start without asking")
+    e.add_argument("-v", "--verbose", action="store_true",
+                   help="show every thought, the whole tool command, its output and raw lines")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("report", help="rerun the checks and rewrite report.md",
                         epilog="examples:\n  bonsai eval report 1411-parson     # one run, always rewritten\n"
@@ -672,6 +682,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="with --model and several runs: also analyze runs that have analysis.md")
     e.add_argument("-y", "--yes", action="store_true", help="with --model and several runs: start without asking")
     e.add_argument("--allow-secrets", action="store_true", help="send it even if it may contain secrets")
+    e.add_argument("-v", "--verbose", action="store_true",
+                   help="show every thought, the whole tool command, its output and raw lines")
     e = esub.add_parser("share", help="offer finished runs and benchmarks as a pull request to bonsai-mac",
                         description="Check finished runs and benchmark results for personal details and keys, "
                                     "then open a pull request with them (gh), without touching your working copy.",

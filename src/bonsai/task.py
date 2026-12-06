@@ -698,8 +698,15 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         if result.failed:
             fails += 1
             why = s.errors[-1] if s.errors else (result.stderr_tail[-1] if result.stderr_tail else f"exit {result.rc}")
-            ui.fail(f"{task.id} failed: {ui.shorten(ui.safe(ui.strip_ansi(str(why))), 100)}  {ui.muted(took)}")
-            ui.kv(summary.session_details(s, target.context))
+            fail_text = f"{task.id} failed: {ui.shorten(ui.safe(ui.strip_ansi(str(why))), 100)}  {ui.muted(took)}"
+            ui.fail(fail_text)
+            details = summary.session_details(s, target.context)
+            ui.kv(details)
+            session.log_event(log_path, {
+                "type": "session_end", "timestamp": int(time.time() * 1000), "failed": True,
+                "outcome": ui.strip_ansi(fail_text).lstrip(),
+                "rows": [[k, ui.strip_ansi(v)] for k, v in details],
+                "seconds": round(result.seconds, 1)})
             if target.profile is not None and preflight.SERVER_GONE in str(why):
                 preflight.explain_server_failure()
             ui.hint(f"log: {ui.home_path(log_path)}")
@@ -718,20 +725,31 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
 
         done_now = after_task is not None and after_task.status == "done"
         d, t = Plan.counts(after_state)
-        ui.say(outcome_line(task.id, after_task.status if after_task else "split", took,
-                            nxt.id if nxt else None, d, t))
-        ui.kv(summary.session_details(s, target.context))
+        outcome = outcome_line(task.id, after_task.status if after_task else "split", took,
+                               nxt.id if nxt else None, d, t)
+        ui.say(outcome)
+        details = summary.session_details(s, target.context)
+        ui.kv(details)
 
         if task.id == "T0" and done_now:
             for note in plan_quality_notes(after_state):
                 ui.warn(note)
 
+        commit_line = ""
         if opts.commit:
             res = git_commit(plan.project, f"bonsai: #{n:02d} {task.id} {task.title}"[:72])
             if res == "ok":
                 ui.hint("committed")
+                commit_line = "committed"
             elif res:
                 ui.warn(f"--commit: {res}")
+                commit_line = f"--commit: {res}"
+        session.log_event(log_path, {
+            "type": "session_end", "timestamp": int(time.time() * 1000),
+            "outcome": ui.strip_ansi(outcome).lstrip(),
+            "rows": [[k, ui.strip_ansi(v)] for k, v in details],
+            "lines": [commit_line] if commit_line else [],
+            "seconds": round(result.seconds, 1)})
 
         if cguard.fired and not done_now and after_task is not None:
             full_count = full_count + 1 if full_task == task.id else 1

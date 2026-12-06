@@ -1013,6 +1013,33 @@ class WatchTests(IsolatedTest):
         path.write_text("".join(json.dumps(l) + "\n" for l in lines))
         return path
 
+    def test_spinner_label_and_window_match_the_task_session(self):
+        from bonsai import watch
+        project = self.tmp / "proj"
+        Plan(project).create("g")
+        log = self._log(project / ".bonsai" / "logs", n=3)
+        (project / ".bonsai" / "logs" / "iterations.jsonl").write_text(
+            json.dumps({"n": 3, "task": "T2", "title": "Parse the pointer", "profile": "lite"}) + "\n")
+        settings = Settings.load()
+        self.assertEqual(watch.spinner_label(log, project, True), "T2 · Parse the pointer")
+        self.assertEqual(watch.context_limit(log, project, settings), settings.profile("lite").context)
+
+    def test_memory_fallback_builds_a_status_line_for_old_runs(self):
+        from bonsai import watch
+        project = self.tmp / "proj"
+        log = self._log(project / ".bonsai" / "logs", n=3)
+        (project / ".bonsai" / "logs" / "memory-03.jsonl").write_text(
+            json.dumps({"s": 0, "step": 0, "context": 0, "wired_gb": 13.0, "available_gb": 0.5}) + "\n"
+            + json.dumps({"s": 601, "step": 4, "context": 24_000, "wired_gb": 13.1,
+                          "available_gb": 0.7, "pressure": "warn"}) + "\n")
+        readings, pos = watch._read_memory(watch._memory_log(log))
+        self.assertEqual(len(readings), 2)
+        self.assertEqual(pos, watch._memory_log(log).stat().st_size)
+        line = watch._memory_status_line(600, readings, 0, [], 49_152)
+        self.assertIn("⏱ 10m00s", line)
+        self.assertIn("/48K", line)
+        self.assertIn("wired", line)
+
     def test_nothing_running_shows_where_the_last_session_stopped(self):
         from bonsai import watch
         project = self.tmp / "proj"
@@ -1027,6 +1054,44 @@ class WatchTests(IsolatedTest):
         self.assertIn("Reading parson.c", out)
         self.assertIn("ended", out)
         self.assertIn("bonsai task", out)
+
+    def test_verbose_shows_full_thinking_tool_output_and_raw_lines(self):
+        from bonsai import watch
+        project = self.tmp / "proj"
+        Plan(project).create("g")
+        logs = project / ".bonsai" / "logs"
+        logs.mkdir(parents=True)
+        thought = "\n".join(f"thought {i}" for i in range(10))
+        tool = {"type": "tool_use", "part": {"tool": "bash", "state": {
+            "status": "completed", "input": {"command": "make test\nmake testcpp"},
+            "output": "Tests passed: 427\nsecond line", "metadata": {"exit": 0},
+            "time": {"start": 0, "end": 1000}}}}
+        status = {"type": "status", "text": "    ⏱ 10m00s  step 3 · ctx 25.2K/96K (26%)"}
+        end = {"type": "session_end", "outcome": "✓ T0 done  41m43s · next T1 · 1/11 done",
+               "rows": [["work", "16 steps · 17 tool calls"]], "lines": ["committed"]}
+        (logs / "iter-01.jsonl").write_text(
+            json.dumps({"type": "reasoning", "part": {"text": thought}}) + "\n"
+            + json.dumps(status) + "\n"
+            + json.dumps(tool) + "\n"
+            + json.dumps(end) + "\n"
+            + "warning: a raw harness line\n")
+        rc, out = self.capture(watch.watch, project, Settings.load(), verbose=True, replay=200)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("thought 5", out)
+        self.assertIn("10m00s", out)
+        self.assertIn("make testcpp", out)
+        self.assertIn("Tests passed: 427", out)
+        self.assertIn("T0 done", out)
+        self.assertIn("16 steps", out)
+        self.assertIn("committed", out)
+        self.assertIn("warning: a raw harness line", out)
+        rc, out = self.capture(watch.watch, project, Settings.load(), replay=200)
+        self.assertNotIn("thought 5", out)
+        self.assertIn("more lines", out)
+        self.assertNotIn("10m00s", out)
+        self.assertNotIn("Tests passed: 427", out)
+        self.assertNotIn("T0 done", out)
+        self.assertNotIn("warning: a raw harness line", out)
 
     def test_finds_a_single_session_eval_run(self):
         from bonsai import watch

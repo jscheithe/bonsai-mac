@@ -17,11 +17,12 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
-from . import events, harness as harnesses, server, ui
+from . import events, harness as harnesses, server, summary, ui
 from .config import Settings
-from .plan import ensure_dir, open_for_write
+from .plan import PlanError, ensure_dir, open_for_write
 
 MEMORY_SAMPLE_SECS = 15   # how often run_kilo reads memory (macOS: vm_stat, sysctl and ps, a few ms)
 MEMORY_LOG_EVERY = 4      # every 4th reading (a minute) also goes to the session's memory log
@@ -71,6 +72,17 @@ def _terminate(proc: subprocess.Popen) -> None:
             pass
 
 
+def log_event(log_path: Path, ev: dict, root: Path | None = None) -> None:
+    """Append a synthetic event (status line, session summary) to a session log so
+    `bonsai watch --verbose` can show what the live terminal showed. `root` defaults
+    to the log's folder, which is the directory `run_kilo` trusts for it."""
+    try:
+        with open_for_write(log_path, Path(root) if root else log_path.parent, append=True) as fh:
+            fh.write(json.dumps(ev, ensure_ascii=False) + "\n")
+    except (OSError, PlanError, ValueError):
+        pass
+
+
 def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: str = "",
              context_limit: int = 0, verbose: bool = False, label: str = "working",
              should_end=None, abort=None, deadline: float | None = None,
@@ -109,13 +121,21 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                                 text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
                                 cwd=str(cwd) if cwd else None, start_new_session=True)
         adapter = harnesses.PiAdapter() if harness == "pi" else None
+        log_lock = threading.Lock()
+
+        def write_log(text: str) -> None:
+            with log_lock:
+                log.write(text)
+                log.flush()
+
+        write_log(json.dumps({"type": "session_meta", "timestamp": int(time.time() * 1000),
+                              "label": label, "context_limit": context_limit}, ensure_ascii=False) + "\n")
 
         def reader():
             assert proc.stdout is not None
             for line in proc.stdout:
                 if adapter is None:
-                    log.write(line)
-                    log.flush()
+                    write_log(line)
                     lines.put(line)
                     continue
                 ev = events.parse(line)
@@ -123,9 +143,8 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                     continue
                 for out in adapter.feed(ev):
                     text = json.dumps(out, ensure_ascii=False) + "\n"
-                    log.write(text)
+                    write_log(text)
                     lines.put(text)
-                log.flush()
             lines.put(None)
 
         t = threading.Thread(target=reader, daemon=True)
@@ -202,11 +221,17 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                     sample(mem)
                 if status_every and now - last_beat >= status_every:
                     last_beat = now
-                    ui.say(status_line(spinner.elapsed, stats, context_limit, mem, baseline_swap))
+                    status = status_line(spinner.elapsed, stats, context_limit, mem, baseline_swap)
+                    ui.say(status)
+                    write_log(json.dumps({"type": "status", "timestamp": int(time.time() * 1000),
+                                          "text": ui.strip_ansi(status)}, ensure_ascii=False) + "\n")
                     note = compaction_note(stats, context_limit, now - last_event, status_every, last_kind)
                     if note and noted != stats.compactions:
                         noted = stats.compactions
-                        ui.say(f"    {ui.warn_text('⟳')} {ui.muted(note)}")
+                        shown = f"    {ui.warn_text('⟳')} {ui.muted(note)}"
+                        ui.say(shown)
+                        write_log(json.dumps({"type": "status", "timestamp": int(time.time() * 1000),
+                                              "text": ui.strip_ansi(shown)}, ensure_ascii=False) + "\n")
         except KeyboardInterrupt:
             interrupted = True
             # A second Ctrl-C must not cut the cleanup short: that would leave
