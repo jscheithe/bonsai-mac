@@ -1,0 +1,13 @@
+$ make test >/dev/null && ./test
+(exit 0)
+
+################################################################################
+Running parson tests
+Testing failing allocations: OK (tested 536 failing allocations)
+Tests failed: 0
+Tests passed: 362
+################################################################################
+parson.c:1569:15: warning: unused function 'json_pointer_decode_token' [-Wunused-function]
+ 1569 | static char * json_pointer_decode_token(const char *token) {
+      |               ^~~~~~~~~~~~~~~~~~~~~~~~~
+1 warning generated.

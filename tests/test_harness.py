@@ -33,6 +33,18 @@ class HarnessNameTests(unittest.TestCase):
         self.assertIn("bonsai-task", text)
 
 
+class PiPathsTests(unittest.TestCase):
+    def test_the_package_parent_is_readable_for_editable_installs(self):
+        # A .pth points Python at the src directory, so listing that directory
+        # (not just the package) must be allowed or `bonsai checkpoint` fails
+        # with ModuleNotFoundError inside Pi's sandbox.
+        from pathlib import Path
+        package = Path(harness.__file__).resolve().parent
+        paths = harness._pi_paths()
+        self.assertIn(package, paths)
+        self.assertIn(package.parent, paths)
+
+
 class PiAdapterTests(IsolatedTest):
     def setUp(self):
         super().setUp()
@@ -46,6 +58,8 @@ class PiAdapterTests(IsolatedTest):
         self.assertEqual(out[0]["sessionID"], "ses_1")
 
     def test_assistant_text_usage_and_generation(self):
+        times = iter([0.0, 2.0])
+        self.adapter = harness.PiAdapter(clock=lambda: next(times))
         self.feed({"type": "message_start", "message": {"role": "assistant", "timestamp": 1000}})
         out = self.feed({"type": "message_end", "message": {
             "role": "assistant", "timestamp": 3000, "stopReason": "stop",
@@ -63,24 +77,43 @@ class PiAdapterTests(IsolatedTest):
         self.assertEqual(step["metrics"]["generation"], 50.0)
         self.assertEqual(out[0]["part"]["text"], "done")
 
+    def test_generation_starts_at_the_first_streamed_token(self):
+        # Pi's message timestamp stays at the start, so the wall clock between
+        # message_start and message_end would include the prefill.
+        times = iter([0.0, 1.0, 3.0])
+        self.adapter = harness.PiAdapter(clock=lambda: next(times))
+        self.feed({"type": "message_start", "message": {"role": "assistant", "timestamp": 0}})
+        self.feed({"type": "message_update",
+                   "assistantMessageEvent": {"type": "text_delta", "delta": "x"}})
+        out = self.feed({"type": "message_end", "message": {
+            "role": "assistant", "timestamp": 0, "stopReason": "stop", "content": [],
+            "usage": {"input": 900, "output": 100, "totalTokens": 1000}}})
+        self.assertEqual(out[-1]["part"]["metrics"]["generation"], 50.0)
+
     def test_tool_names_and_paths_match_kilo_rendering(self):
-        out = self.feed({"type": "tool_execution_end", "toolName": "find", "timestamp": 5,
-                         "args": {"pattern": "needle", "path": "src"}, "isError": False,
+        self.feed({"type": "tool_execution_start", "toolCallId": "c1", "toolName": "find",
+                   "args": {"pattern": "needle", "path": "src"}})
+        out = self.feed({"type": "tool_execution_end", "toolCallId": "c1", "toolName": "find",
+                         "timestamp": 5, "isError": False,
                          "result": {"content": [{"type": "text", "text": "a"}], "details": {}}})
         self.assertEqual(out[0]["part"]["tool"], "glob")
         self.assertEqual(out[0]["part"]["state"]["input"]["pattern"], "needle")
-        out = self.feed({"type": "tool_execution_end", "toolName": "edit", "timestamp": 6,
-                         "args": {"path": "src/a.py", "edits": []}, "isError": False,
-                         "result": {"content": []}})
+        self.feed({"type": "tool_execution_start", "toolCallId": "c2", "toolName": "edit",
+                   "args": {"path": "src/a.py", "edits": []}})
+        out = self.feed({"type": "tool_execution_end", "toolCallId": "c2", "toolName": "edit",
+                         "timestamp": 6, "isError": False, "result": {"content": []}})
         self.assertEqual(out[0]["part"]["tool"], "edit")
         self.assertEqual(out[0]["part"]["state"]["input"]["filePath"], "src/a.py")
 
     def test_failed_bash_carries_exit_and_error(self):
-        out = self.feed({"type": "tool_execution_end", "toolName": "bash", "timestamp": 7,
-                         "args": {"command": "make"}, "isError": True,
+        self.feed({"type": "tool_execution_start", "toolCallId": "c3", "toolName": "bash",
+                   "args": {"command": "make"}})
+        out = self.feed({"type": "tool_execution_end", "toolCallId": "c3", "toolName": "bash",
+                         "timestamp": 7, "isError": True,
                          "result": {"content": [{"type": "text", "text": "boom\nmore"}],
                                     "structuredContent": {"exit_code": 2}}})
         state = out[0]["part"]["state"]
+        self.assertEqual(state["input"]["command"], "make")
         self.assertEqual(state["status"], "error")
         self.assertEqual(state["metadata"]["exit"], 2)
         self.assertEqual(state["error"], "boom")
@@ -107,9 +140,10 @@ class PiSessionTests(IsolatedTest):
         events = [
             {"type": "session", "id": "ses_pi", "timestamp": "2026-01-02T03:04:05Z"},
             {"type": "message_start", "message": {"role": "assistant", "timestamp": 1000}},
-            {"type": "tool_execution_end", "toolName": "edit", "timestamp": 1500,
-             "args": {"path": "a.py", "edits": []}, "isError": False,
-             "result": {"content": [{"type": "text", "text": "ok"}]}},
+            {"type": "tool_execution_start", "toolCallId": "c1", "toolName": "edit",
+             "args": {"path": "a.py", "edits": []}},
+            {"type": "tool_execution_end", "toolCallId": "c1", "toolName": "edit", "timestamp": 1500,
+             "isError": False, "result": {"content": [{"type": "text", "text": "ok"}]}},
             {"type": "message_end", "message": {
                 "role": "assistant", "timestamp": 3000, "stopReason": "stop",
                 "content": [{"type": "text", "text": "done"}],
@@ -132,6 +166,21 @@ class PiSessionTests(IsolatedTest):
         self.assertIn("step_finish", {l["type"] for l in lines})
         self.assertIn("tool_use", {l["type"] for l in lines})
         self.assertIn("text", {l["type"] for l in lines})
+
+    def test_generation_speed_reaches_the_stats(self):
+        script = self.tmp / "slow_pi.py"
+        script.write_text(
+            "import json, time\n"
+            "print(json.dumps({'type': 'message_start', 'message': "
+            "{'role': 'assistant', 'timestamp': 0}}), flush=True)\n"
+            "time.sleep(0.02)\n"
+            "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', "
+            "'timestamp': 0, 'stopReason': 'stop', 'content': [], 'usage': "
+            "{'input': 1, 'output': 10, 'totalTokens': 11}}}), flush=True)\n")
+        result = session.run_kilo([sys.executable, "-B", str(script)], self.tmp / "slow.jsonl",
+                                  harness="pi", status_every=0)
+        self.assertGreater(result.stats.tok_per_s, 0.0)
+        self.assertEqual(result.stats.steps, 1)
 
 
 class LiveStatusTests(IsolatedTest):

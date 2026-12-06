@@ -168,10 +168,15 @@ def _pi_paths() -> list[Path]:
     needs the bonsai package, its Python environment and its config.
     """
     home = Path.home()
+    package = Path(__file__).resolve().parent
+    # An editable install's .pth names the directory that *contains* the
+    # package, and Python lists that entry to find it. The sandbox hides
+    # $HOME, so the package's parent must be readable too; otherwise
+    # `bonsai checkpoint` dies with ModuleNotFoundError.
     paths = [home / ".pi/agent/bin", home / ".pi/agent/install", home / ".local/share/pi-node",
-             home / ".local/bin", Path(__file__).resolve().parent, Path(sys.prefix),
-             Path(sys.base_prefix), Path(sys.executable).resolve().parent,
-             cfg.config_dir(), cfg.state_dir(), Path(__file__).resolve().parent / "data",
+             home / ".local/bin", package, package.parent,
+             Path(sys.prefix), Path(sys.base_prefix), Path(sys.executable).resolve().parent,
+             cfg.config_dir(), cfg.state_dir(), package / "data",
              home / ".gitconfig", home / ".config/git"]
     return [p for p in paths if p.exists()]
 
@@ -318,8 +323,11 @@ def snapshot(project: Path) -> dict:
 class PiAdapter:
     """Translate Pi's JSON mode into Kilo-like step_finish/tool_use/text events."""
 
-    def __init__(self):
-        self._assistant_start: int | None = None
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._assistant_start: float | None = None
+        self._first_token: float | None = None
+        self._tool_calls: dict[str, tuple[str, dict]] = {}
 
     def feed(self, ev: dict) -> list[dict]:
         kind = ev.get("type")
@@ -329,13 +337,29 @@ class PiAdapter:
         if kind == "message_start":
             msg = ev.get("message") or {}
             if msg.get("role") == "assistant":
-                self._assistant_start = _ms(msg.get("timestamp"))
+                self._assistant_start = self._clock()
+                self._first_token = None
+            return []
+        if kind == "message_update":
+            # Pi's assistant message timestamp stays at the start, so measure
+            # decode speed from the first streamed token to the message end.
+            if self._first_token is None:
+                delta = (ev.get("assistantMessageEvent") or {}).get("type") or ""
+                if str(delta).endswith("_delta"):
+                    self._first_token = self._clock()
             return []
         if kind == "message_end":
             msg = ev.get("message") or {}
             if msg.get("role") != "assistant":
                 return []
             return self._assistant(msg)
+        if kind in ("tool_execution_start", "tool_execution_update"):
+            # tool_execution_end has the result but not the arguments.
+            call_id = str(ev.get("toolCallId") or "")
+            if call_id and call_id not in self._tool_calls:
+                args = ev.get("args") if isinstance(ev.get("args"), dict) else {}
+                self._tool_calls[call_id] = (ev.get("toolName") or "?", args)
+            return []
         if kind == "tool_execution_end":
             return [self._tool(ev)]
         if kind == "compaction_end":
@@ -367,9 +391,12 @@ class PiAdapter:
         cache = int(usage.get("cacheRead") or 0) + int(usage.get("cacheWrite") or 0)
         total = int(usage.get("totalTokens") or (input_tokens + cache + output_tokens))
         generation = 0.0
-        if self._assistant_start and ts > self._assistant_start and output_tokens:
-            generation = output_tokens / ((ts - self._assistant_start) / 1000)
+        ended = self._clock()
+        started = self._first_token if self._first_token is not None else self._assistant_start
+        if started is not None and ended > started and output_tokens:
+            generation = output_tokens / (ended - started)
         self._assistant_start = None
+        self._first_token = None
         cost = (usage.get("cost") or {}).get("total") or 0
         out.append({"type": "step_finish", "timestamp": ts, "part": {
             "tokens": {"total": total, "input": input_tokens, "output": output_tokens,
@@ -382,8 +409,11 @@ class PiAdapter:
         return out
 
     def _tool(self, ev: dict) -> dict:
-        name = _tool_name(ev.get("toolName") or "?")
-        args = ev.get("args") if isinstance(ev.get("args"), dict) else {}
+        call_id = str(ev.get("toolCallId") or "")
+        started_name, started_args = self._tool_calls.pop(call_id, (None, {}))
+        raw_name = ev.get("toolName") or started_name or "?"
+        name = _tool_name(raw_name)
+        args = ev.get("args") if isinstance(ev.get("args"), dict) else started_args
         result = ev.get("result") or {}
         content = result.get("content") if isinstance(result, dict) else None
         output = ""

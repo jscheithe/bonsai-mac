@@ -30,8 +30,14 @@ profile fast48b {"context": 49152, "kv": "f16", "output": 8192, "reasoning_budge
 
 # 1. Benchmarks (~3 h): one cold prompt per size.
 bench -p fast-ub256 --sizes 4000,46000
-bench -p kf16-vq4 --sizes 4000,32000,62000
-bench -p kq4-vf16 --sizes 4000,32000,62000
+# kf16-vq4 and kq4-vf16 capped at 8K (were 4K/32K/62K): with K f16/V q4_0
+# this llama.cpp 2.83.0/Metal build falls off the GPU flash-attention path
+# and runs attention on the CPU, so prefill grows quadratically (39 -> 5 tok/s
+# by 28K; the 32K prompt was still running after 1.6 h). Pressure was normal
+# and swap 0, so the mixed cache types are the cause, not memory. 8K is enough
+# to compare K vs V dequantization; longer sizes just measure the CPU path.
+bench -p kf16-vq4 --sizes 4000,8000
+bench -p kq4-vf16 --sizes 4000,8000
 bench -p fast64 --sizes 4000,32000,62000
 bench -p max --sizes 4000,32000,120000
 

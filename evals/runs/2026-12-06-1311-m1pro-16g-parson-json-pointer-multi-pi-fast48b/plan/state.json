@@ -1,0 +1,204 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nImplement RFC 6901 JSON Pointer support and add it to the public API:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);\n\nRequired semantics:\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\";\n  \"-\" is invalid for get and set.\n- get returns a borrowed pointer into root, or NULL if the path is missing,\n  malformed, or traversal reaches a scalar.\n- set replaces the existing value at the path and frees the old value. It must not\n  create missing containers. It returns 0 for root \"\", malformed pointers, missing\n  paths, or a non-container parent. On success new_value becomes owned by the tree;\n  on failure the caller still owns it.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan of at most 10 lines naming the functions/files you\n   will change.\n2. Implement, then add tests to tests.c covering: root, nested object, empty key,\n   ~0, ~1, invalid ~ escape, array index, leading zero, \"-\", out of range, scalar\n   traversal, set success, set missing parent, set root, and ownership on failure.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about. ",
+  "status": "in_progress",
+  "next_task_id": "T3",
+  "created": "2026-12-06T12:11:14Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [
+        "parson.h",
+        "parson.c",
+        "tests.c",
+        "Makefile"
+      ],
+      "read_ranges": [
+        "parson.h:225-275",
+        "parson.c:1560-1620",
+        "parson.c:1930-1975",
+        "tests.c:54-145"
+      ],
+      "verify": "true",
+      "progress": null
+    },
+    {
+      "id": "T1",
+      "title": "declare get/set pointer prototypes in parson.h",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "add 2 prototypes + doc comment after json_value_get_parent (parson.h:253)",
+      "files": [
+        "parson.h"
+      ],
+      "read_files": [
+        "parson.h"
+      ],
+      "read_ranges": [
+        "parson.h:240-256"
+      ],
+      "verify": "make",
+      "progress": "prototypes added after json_value_get_parent (parson.h:253-260); make passes"
+    },
+    {
+      "id": "T2",
+      "title": "static helper: decode pointer token (~1 -> /, ~0 -> ~, other ~ invalid)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "one static char * json_pointer_decode_token() using malloc, before JSON Value API (parson.c:1568)",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1560-1580"
+      ],
+      "verify": "make",
+      "progress": "added json_pointer_decode_token before JSON Value API (parson.c:1568-1598); make passes"
+    },
+    {
+      "id": "T3",
+      "title": "static helper: parse decimal index token (no leading zeros, '-' invalid, overflow-safe via count)",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "one static int json_pointer_get_index(token, count, *index) next to T2",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1560-1590"
+      ],
+      "verify": "make",
+      "progress": null
+    },
+    {
+      "id": "T4",
+      "title": "implement json_value_get_pointer (empty -> root, walk objects/arrays)",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one public function after json_value_get_parent (parson.c:1609) using T2/T3 helpers",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1560-1620"
+      ],
+      "verify": "make",
+      "progress": null
+    },
+    {
+      "id": "T5",
+      "title": "implement json_value_set_pointer (replace, free old, ownership rules, returns 0 on fail)",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one public function next to T4, reuse T2/T3, use json_object_set_value/json_array_replace_value",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1943-1960",
+        "parson.c:2092-2110"
+      ],
+      "verify": "make",
+      "progress": null
+    },
+    {
+      "id": "T6",
+      "title": "tests: get pointer basic (root, nested object, empty key, ~0, ~1, invalid ~ escape); register suite",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "test_suite_13 part A in tests.c, declare + call in main; register with runner in same task",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:54-145",
+        "tests.c:612-660"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T7",
+      "title": "tests: get pointer arrays (index, leading zero, '-', out of range, scalar traversal)",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "test_suite_13 part B appended to T6 block in tests.c",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:612-700"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T8",
+      "title": "tests: set pointer (success, missing parent, set root, ownership on failure)",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "test_suite_13 part C appended to T6/T7 block in tests.c",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:612-750"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T9",
+      "title": "final check: make test, make testcpp, make test_hash_collisions all pass",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "run full test matrix, verify no regressions",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "make && make testcpp && make test_hash_collisions",
+      "progress": null
+    }
+  ],
+  "last_result": "T2 done: json_pointer_decode_token added; make -> 362 passed, 0 failed"
+}

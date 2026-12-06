@@ -1,0 +1,46 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+ok: parson.c compiles with -std=c89 -pedantic-errors
+FAIL: pointer tests do not link (missing or misdeclared API?)
+parson.c:1569:15: warning: unused function 'json_pointer_decode_token' [-Wunused-function]
+ 1569 | static char * json_pointer_decode_token(const char *token) {
+      |               ^~~~~~~~~~~~~~~~~~~~~~~~~
+1 warning generated.
+Undefined symbols for architecture arm64:
+  "_json_value_get_pointer", referenced from:
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      _test_get in pointer_test-85b82c.o
+      ...
+  "_json_value_set_pointer", referenced from:
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      _test_set in pointer_test-85b82c.o
+      ...
+ld: symbol(s) not found for architecture arm64
+clang: error: linker command failed with exit code 1 (use -v to see invocation)

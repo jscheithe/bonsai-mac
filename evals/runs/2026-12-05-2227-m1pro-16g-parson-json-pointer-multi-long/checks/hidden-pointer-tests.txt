@@ -1,0 +1,7 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+ok: parson.c compiles with -std=c89 -pedantic-errors
+FAIL: memory: get frees everything
+FAIL: memory: no leaks or double frees (old values freed, failures leave ownership)
+pointer tests: 42 passed, 2 failed

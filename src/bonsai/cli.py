@@ -754,6 +754,33 @@ def install_signal_handlers() -> None:
         pass
 
 
+def _long_option_names(parser: argparse.ArgumentParser) -> set[str]:
+    """Every `--name` in the parser tree, for spotting `-name` typos."""
+    names: set[str] = set()
+    todo = [parser]
+    while todo:
+        p = todo.pop()
+        for action in p._actions:
+            for option in action.option_strings:
+                if option.startswith("--"):
+                    names.add(option[2:])
+            if isinstance(action, argparse._SubParsersAction):
+                todo.extend(action.choices.values())
+    return names
+
+
+def _one_dash_long(argv: list[str], names: set[str]) -> str:
+    """`-harness` when `--harness` exists. argparse would otherwise read `-h` and show help,
+    or take `-model` as `-m odel`."""
+    for token in argv:
+        if token == "--":
+            break
+        if len(token) > 2 and token.startswith("-") and not token.startswith("--"):
+            if token[1:] in names:
+                return token
+    return ""
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["__complete"]:          # what the shell's tab completion asks
@@ -777,6 +804,11 @@ def main(argv: list[str] | None = None) -> int:
     if argv[0] == "code" and "--" in argv:
         i = argv.index("--")
         argv, passthrough = argv[:i], argv[i + 1:]
+    wrong = _one_dash_long(argv, _long_option_names(parser))
+    if wrong:
+        ui.fail(f"unknown option '{wrong}'")
+        ui.hint(f"did you mean:  --{wrong[1:]}")
+        return 2
     try:
         cwd = Path.cwd()
     except FileNotFoundError:

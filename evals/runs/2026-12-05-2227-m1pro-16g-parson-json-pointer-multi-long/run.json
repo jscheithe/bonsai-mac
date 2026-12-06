@@ -1,0 +1,139 @@
+{
+  "id": "2026-12-05-2227-m1pro-16g-parson-json-pointer-multi-long",
+  "problem": "parson-json-pointer",
+  "mode": "multi",
+  "harness": "kilo",
+  "profile": "long",
+  "model": "bonsai/bonsai-long",
+  "local": true,
+  "context": 98304,
+  "kv": "q4_0",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 1440.0,
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-05T22:27:32",
+  "status": "complete",
+  "bonsai": "0.3.0",
+  "kilo": "7.8.40",
+  "pi": null,
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "suite": "harness-16g",
+  "suite_entry": "parson-json-pointer --mode multi -p long",
+  "suite_run": "2026-12-05-1532-m1pro-16g",
+  "finished": "2026-12-06T07:18:33",
+  "seconds": 31861,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 12,
+    "failed_sessions": 0,
+    "seconds": 31818,
+    "tools": 243,
+    "tool_errors": 8,
+    "input_tokens": 246376,
+    "cache_read_tokens": 7073702,
+    "output_tokens": 120997,
+    "cost": 0,
+    "peak_context": 85358,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 1064,
+    "tasks_done": "12/12",
+    "avg_tok_per_s": 5.31,
+    "peak_wired_gb": 12.12,
+    "min_available_gb": 0.71,
+    "swap_growth_gb": 0.48,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 0.8,
+    "peak_server_footprint_gb": 3.03,
+    "steps": 196,
+    "budget_hits": 14,
+    "length_stops": 0,
+    "reasoning_share": 0.93,
+    "reasoning_chars": 274168,
+    "tool_seconds": 37,
+    "requests": 196,
+    "prefill_seconds": 5038,
+    "prefill_tokens": 246376,
+    "decode_seconds": 26689,
+    "decode_tokens": 120997,
+    "decode_by_context": [
+      [
+        0,
+        371,
+        56.3,
+        2
+      ],
+      [
+        16000,
+        7624,
+        1237.0,
+        29
+      ],
+      [
+        24000,
+        28616,
+        5194.4,
+        63
+      ],
+      [
+        32000,
+        27231,
+        5425.6,
+        38
+      ],
+      [
+        40000,
+        17204,
+        3802.3,
+        20
+      ],
+      [
+        48000,
+        19459,
+        4794.1,
+        24
+      ],
+      [
+        64000,
+        20492,
+        6179.7,
+        20
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 427",
+      "seconds": 0.8,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": false,
+      "exit": 1,
+      "summary": "pointer tests: 42 passed, 2 failed",
+      "seconds": 0.5,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
+}

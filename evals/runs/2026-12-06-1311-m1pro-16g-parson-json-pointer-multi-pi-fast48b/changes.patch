@@ -1,0 +1,69 @@
+diff --git a/parson.c b/parson.c
+index d0bbee0..98a8d14 100644
+--- a/parson.c
++++ b/parson.c
+@@ -1565,6 +1565,43 @@ JSON_Value * json_array_get_wrapping_value(const JSON_Array *array) {
+     return array->wrapping_value;
+ }
+ 
++/* JSON Pointer API */
++static char * json_pointer_decode_token(const char *token) {
++    size_t len = 0;
++    char *decoded;
++    const char *p;
++    char *d;
++
++    for (p = token; *p; ++p) {
++        ++len;
++    }
++
++    decoded = (char *)parson_malloc(len + 1);
++    if (!decoded) {
++        return NULL;
++    }
++
++    d = decoded;
++    for (p = token; *p; ++p) {
++        if (*p == '~' && p[1] != '\0') {
++            if (p[1] == '1') {
++                *d++ = '/';
++                ++p;
++            } else if (p[1] == '0') {
++                *d++ = '~';
++                ++p;
++            } else {
++                parson_free(decoded);
++                return NULL;
++            }
++        } else {
++            *d++ = *p;
++        }
++    }
++    *d = '\0';
++    return decoded;
++}
++
+ /* JSON Value API */
+ JSON_Value_Type json_value_get_type(const JSON_Value *value) {
+     return value ? value->type : JSONError;
+diff --git a/parson.h b/parson.h
+index ee92be0..7bae8a4 100644
+--- a/parson.h
++++ b/parson.h
+@@ -258,6 +258,16 @@ double          json_value_get_number (const JSON_Value *value);
+ int             json_value_get_boolean(const JSON_Value *value);
+ JSON_Value  *   json_value_get_parent (const JSON_Value *value);
+ 
++/* Gets the value at the given RFC 6901 JSON pointer ("" resolves to root). */
++JSON_Value * json_value_get_pointer(const JSON_Value *root, const char *pointer);
++
++/* Sets the value at the given RFC 6901 JSON pointer, replacing the existing
++ * value and freeing it. Never creates missing containers.
++ * Returns 0 for root "", malformed pointers, missing paths, or a non-container
++ * parent; on success new_value becomes owned by the tree, on failure the
++ * caller still owns it. */
++int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);
++
+ /* Same as above, but shorter */
+ JSON_Value_Type json_type   (const JSON_Value *value);
+ JSON_Object *   json_object (const JSON_Value *value);

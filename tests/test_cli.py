@@ -170,6 +170,15 @@ class CliTests(IsolatedTest):
         self.assertIn("autostart is off", out)
         self.assertIn("bonsai autostart on", out)
 
+    def test_a_single_dash_long_option_says_to_use_two(self):
+        rc, out = self.capture(cli.main, ["code", "-harness", "pi"])
+        self.assertEqual(rc, 2)
+        self.assertIn("unknown option '-harness'", out)
+        self.assertIn("did you mean:  --harness", out)
+        rc, out = self.capture(cli.main, ["code", "-model", "kilo/deepseek/x"])
+        self.assertEqual(rc, 2)
+        self.assertIn("did you mean:  --model", out)
+
     def test_unknown_command(self):
         rc, out = self.capture(cli.main, ["serve"])
         self.assertEqual(rc, 2)

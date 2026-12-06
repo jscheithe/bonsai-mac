@@ -1,0 +1,216 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nImplement RFC 6901 JSON Pointer support and add it to the public API:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);\n\nRequired semantics:\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\";\n  \"-\" is invalid for get and set.\n- get returns a borrowed pointer into root, or NULL if the path is missing,\n  malformed, or traversal reaches a scalar.\n- set replaces the existing value at the path and frees the old value. It must not\n  create missing containers. It returns 0 for root \"\", malformed pointers, missing\n  paths, or a non-container parent. On success new_value becomes owned by the tree;\n  on failure the caller still owns it.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan of at most 10 lines naming the functions/files you\n   will change.\n2. Implement, then add tests to tests.c covering: root, nested object, empty key,\n   ~0, ~1, invalid ~ escape, array index, leading zero, \"-\", out of range, scalar\n   traversal, set success, set missing parent, set root, and ownership on failure.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about. ",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-06T06:19:00Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null
+    },
+    {
+      "id": "T1",
+      "title": "Add prototypes for json_value_get_pointer/set_pointer to parson.h",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "add 2 declarations + doc comment after json_value_get_parent",
+      "files": [
+        "parson.h"
+      ],
+      "read_files": [
+        "parson.h"
+      ],
+      "read_ranges": [
+        "parson.h:252-260"
+      ],
+      "verify": "make",
+      "progress": "done: make passed (C89 pedantic build, all 362 tests pass)"
+    },
+    {
+      "id": "T2",
+      "title": "Add static helpers: token decoder + index parser in parson.c",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "json_pointer_decode_token (~1/~0, invalid ~) and json_pointer_parse_index (digits, no leading zero, no '-')",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:150-195",
+        "parson.c:1595-1675"
+      ],
+      "verify": "make",
+      "progress": "done: make passed (C89 pedantic build, all 362 tests pass)"
+    },
+    {
+      "id": "T3",
+      "title": "Implement json_value_get_pointer in parson.c",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "walk tokens: decode key for objects, parse index for arrays, NULL on missing/scalar/malformed",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "parson.h"
+      ],
+      "read_ranges": [
+        "parson.c:1603-1607",
+        "parson.c:1526-1530"
+      ],
+      "verify": "make",
+      "progress": "done: make passed (C89 pedantic build, all 362 tests pass); standalone semantics check 20/20 (root, nested, ~0/~1, invalid ~, empty key incl. trailing slash, index rules, scalar traversal, borrowed pointer)"
+    },
+    {
+      "id": "T4",
+      "title": "Implement json_value_set_pointer in parson.c",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "walk, verify existence, replace (object via json_object_set_value, array via items[index]), free old, ownership rules",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:2092-2132",
+        "parson.c:729-779"
+      ],
+      "verify": "make",
+      "progress": "done: make passed (C89 pedantic build, all 362 tests pass); standalone semantics check 31/31 (set object key, array element, missing key not created, out-of-range, root \"\", malformed, scalar parent, leading zero, '-', empty key, ~0/~1, invalid ~, owned new_value, NULL args) + ASan clean (no double frees)"
+    },
+    {
+      "id": "T5",
+      "title": "Tests part 1: root, nested object, empty key, malformed pointer, missing path; register test_suite_13",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "new test_suite_13 in tests.c + call in tests_main, first test group",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:54-72",
+        "tests.c:107-145"
+      ],
+      "verify": "make test",
+      "progress": "done: make test passed (C89 pedantic build, all 379 tests pass, 0 failed); test_suite_13 registered in tests_main with 17 checks (root, non-empty w/o leading slash, trailing ~, ~2, bare ~, nested object walk, empty key, missing paths)"
+    },
+    {
+      "id": "T6",
+      "title": "Tests part 2: ~0, ~1, invalid ~ escapes",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "tests for tilde decoding incl. trailing ~ and ~2",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:700-760"
+      ],
+      "verify": "make test",
+      "progress": "done: make test passed (C89 pedantic build, all 392 tests pass, 0 failed); test_suite_13 extended with ~0/~1 decode and invalid ~ escape checks (13 new checks)"
+    },
+    {
+      "id": "T7",
+      "title": "Tests part 3: array index, leading zero, \"-\", out of range",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "tests for array traversal index rules",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:700-760"
+      ],
+      "verify": "make test",
+      "progress": "done: make test passed (C89 pedantic build, 406 tests pass, 0 failed); test_suite_13 extended with array-index checks (valid index, leading zero, '-', non-numeric, out of range)"
+    },
+    {
+      "id": "T8",
+      "title": "Tests part 4: scalar traversal + set success (object and array)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "tests: pointer into scalar returns NULL; set replaces object key and array element",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:700-760"
+      ],
+      "verify": "make test",
+      "progress": "done: make test passed, 437 tests (0 failed); added scalar traversal + set success (object and array) to test_suite_13"
+    },
+    {
+      "id": "T9",
+      "title": "Tests part 5: set missing parent, set root \"\", non-container parent, ownership on failure",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "tests: set returns 0 and caller keeps ownership when path missing/root/non-container parent",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:700-760"
+      ],
+      "verify": "make test",
+      "progress": "done: make test passed, 457 tests (0 failed); added set-failure tests (missing parent, root \"\", non-container parent, ownership on failure) to test_suite_13; ASan clean"
+    },
+    {
+      "id": "T10",
+      "title": "Final verification: full build and all test targets",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "run make test, make testcpp, make test_hash_collisions; confirm no regressions",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "make test && make testcpp && make test_hash_collisions",
+      "progress": "done: make test, make testcpp, make test_hash_collisions all pass, 457 tests (0 failed) in each"
+    }
+  ],
+  "last_result": null
+}

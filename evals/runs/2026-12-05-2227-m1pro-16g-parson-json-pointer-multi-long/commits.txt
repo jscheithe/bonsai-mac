@@ -1,0 +1,41 @@
+4badf63 23:12 bonsai: #02 T1 Declare json_value_get_pointer and json_value_set_pointer
+
+ parson.h | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+9550a9c 23:26 bonsai: #03 T2 Add static json_pointer_decode_token: decode ~1 -> /, ~0
+
+ parson.c | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+184b0b8 23:50 bonsai: #04 T3 Add static json_pointer_parse_index: decimal only, no lea
+
+ parson.c | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+e449faf 01:28 bonsai: #05 T4 Implement json_value_get_pointer with static json_pointer
+
+ parson.c | 118 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 118 insertions(+)
+d896279 02:23 bonsai: #06 T5 Implement json_value_set_pointer: replace, free old, no c
+
+ parson.c | 53 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 53 insertions(+)
+22d94d7 02:47 bonsai: #07 T6 Tests: get root, nested object, empty key, ~0, ~1
+
+ tests.c | 50 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 50 insertions(+)
+9e0cc6f 03:06 bonsai: #08 T7 Tests: get invalid ~ escape and malformed pointers (no le
+
+ tests.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+b0840be 03:25 bonsai: #09 T8 Tests: get array index, leading zero, '-', out of range,
+
+ tests.c | 41 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
+9ac52a0 03:57 bonsai: #10 T9 Tests: set success (object, array), missing parent, root
+
+ tests.c | 67 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 67 insertions(+)
+a2fa90a 07:05 bonsai: #11 T10 Tests: set ownership on failure (caller keeps value) and
+
+ parson.c |  6 ++++++
+ tests.c  | 71 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 77 insertions(+)
