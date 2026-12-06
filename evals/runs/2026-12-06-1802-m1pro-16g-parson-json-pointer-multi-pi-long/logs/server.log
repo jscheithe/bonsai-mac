@@ -1,0 +1,30 @@
+236.34.055.480 I srv    operator(): operator(): cleaning up before exit...
+0.00.210.225 I srv  llama_server: initializing ...
+0.00.214.638 I srv    load_model: loading model '~/.lmstudio/models/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/Ternary-Bonsai-2.5-27B-Q2_0.gguf'
+0.09.313.255 I cmn          init: llama threadpool init, n_threads = 6
+0.09.946.263 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 98304, kv_unified = 'false'
+0.09.948.506 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.09.970.982 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.09.971.827 I srv  server_run_i: model loaded
+0.09.972.551 I srv  server_on_li: listening on http://127.0.0.1:10008
+[INFO] <bonsai-long> Health check passed on http://127.0.0.1:10008/health
+0.10.356.665 W srv    operator(): unauthorized: Invalid API Key
+0.10.403.326 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.10.403.911 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.10.882.160 I slot print_timing: id  0 | task 0 | prompt eval time =     478.08 ms /    11 tokens (   43.46 ms per token,    23.01 tokens per second)
+0.10.882.166 I slot print_timing: id  0 | task 0 |        eval time =       0.00 ms /     1 tokens (    0.00 ms per token,     0.00 tokens per second)
+0.10.882.167 I slot print_timing: id  0 | task 0 |       total time =     478.08 ms /    12 tokens
+0.10.882.535 I slot      release: id  0 | task 0 | stop processing: n_tokens = 11, truncated = 0
+0.11.982.212 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 11, t_last = 95469520227
+0.11.984.410 I slot launch_slot_: id  0 | task 3 | processing task, is_child = 0
+0.35.335.599 I slot print_timing: id  0 | task 3 | prompt processing, n_tokens =   2048, progress = 0.51, t =  23.35 s / 87.71 tokens per second
+0.59.098.789 I slot print_timing: id  0 | task 3 | prompt processing, n_tokens =   3485, progress = 0.87, t =  47.11 s / 73.97 tokens per second
+1.05.764.856 I slot print_timing: id  0 | task 3 | prompt processing, n_tokens =   3902, progress = 0.98, t =  53.78 s / 72.56 tokens per second
+1.12.900.650 I slot print_timing: id  0 | task 3 | prompt processing, n_tokens =   3997, progress = 1.00, t =  60.92 s / 65.62 tokens per second
+1.29.324.725 I slot print_timing: id  0 | task 3 | prompt eval time =   62890.91 ms /  4001 tokens (   15.72 ms per token,    63.62 tokens per second)
+1.29.324.789 I slot print_timing: id  0 | task 3 |        eval time =   14448.83 ms /   120 tokens (  121.42 ms per token,     8.24 tokens per second)
+1.29.324.795 I slot print_timing: id  0 | task 3 |       total time =   77339.75 ms /  4121 tokens
+1.29.343.966 I slot      release: id  0 | task 3 | stop processing: n_tokens = 4120, truncated = 0
+1.29.580.332 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.753 (> 0.100 thold), f_keep = 1.000
+1.29.581.254 I slot launch_slot_: id  0 | task 128 | processing task, is_child = 0
+[WARN] metrics: empty body, recording minimal metrics

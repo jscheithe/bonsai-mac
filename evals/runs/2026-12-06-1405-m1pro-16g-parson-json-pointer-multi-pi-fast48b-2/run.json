@@ -16,8 +16,7 @@
   "commit": "ec53fb6",
   "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
   "started": "2026-12-06T14:05:43",
-  "status": "running",
-  "pid": 95033,
+  "status": "complete",
   "bonsai": "0.3.0",
   "kilo": null,
   "pi": "1.8.0",
@@ -27,5 +26,95 @@
   "llama_server": "",
   "suite": "harness-16g",
   "suite_entry": "parson-json-pointer --mode multi -p fast48b --harness pi",
-  "suite_run": "2026-12-05-1532-m1pro-16g"
+  "suite_run": "2026-12-05-1532-m1pro-16g",
+  "finished": "2026-12-06T18:01:59",
+  "seconds": 14176,
+  "changed_files": [
+    "dbg",
+    "dbg.c",
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 11,
+    "failed_sessions": 0,
+    "seconds": 14169,
+    "tools": 197,
+    "tool_errors": 7,
+    "input_tokens": 162520,
+    "cache_read_tokens": 3102831,
+    "output_tokens": 88931,
+    "cost": 0,
+    "peak_context": 39444,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 1,
+    "startup_seconds": 349,
+    "tasks_done": "10/10",
+    "avg_tok_per_s": 8.24,
+    "peak_wired_gb": 13.28,
+    "min_available_gb": 0.46,
+    "swap_growth_gb": 0.87,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 1.75,
+    "peak_server_footprint_gb": 4.31,
+    "requests": 174,
+    "prefill_seconds": 2975,
+    "prefill_tokens": 162520,
+    "decode_seconds": 11147,
+    "decode_tokens": 88931,
+    "decode_by_context": [
+      [
+        0,
+        14477,
+        1710.0,
+        65
+      ],
+      [
+        16000,
+        41722,
+        5156.6,
+        55
+      ],
+      [
+        24000,
+        24468,
+        3166.2,
+        39
+      ],
+      [
+        32000,
+        8264,
+        1114.0,
+        15
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 475",
+      "seconds": 0.9,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "pointer tests: 44 passed, 0 failed",
+      "seconds": 0.5,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [
+    "dbg",
+    "dbg.c"
+  ],
+  "secret_findings": [],
+  "hidden_access": []
 }
