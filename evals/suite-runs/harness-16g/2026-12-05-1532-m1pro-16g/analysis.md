@@ -1,7 +1,7 @@
 # harness-16g, pass `2026-12-05-1532-m1pro-16g`: interim findings
 
-**Interim**, written on 6 December 2026 after the benchmarks (lines 1–5) and the
-first two runs (lines 6–7); lines 8–14 are still to run. Tables: `report.md`
+**Interim**, written on 6 December 2026 after the benchmarks (lines 1–5) and
+lines 6–8; lines 9–13 are still to run (line 14 dropped). Tables: `report.md`
 next to this file (`bonsai eval suite harness-16g --report`).
 
 ## Benchmarks: what else fits
@@ -54,10 +54,31 @@ next to this file (`bonsai eval suite harness-16g --report`).
   ignored it. It fixed the leak it found, but two hidden memory checks still
   fail.
 
-## Both runs did ~60% more work than in debug-16g
+## Pi on f16 at 48K (`fast48b`, line 8): the fastest pass so far
 
-Every debug-16g multi run took 124–176 steps and 60–95K output tokens; both
-runs here took ~200 steps and 115–121K. The only change the agent sees is the
+44/44 hidden tests in **3h56m** (debug-16g's best `long` run: 4h17m; Kilo
+`fast`: 4h13m with 42/44). 11 sessions, 174 steps, 89K output tokens,
+3.1 h generating at 8.0 tok/s, 50 min reading prompts. The checkpoint CLI
+worked (after 772ec86).
+
+- **The window mostly held.** One session (T8) filled it at 39K and the next
+  finished T8 in 13 min; Kilo's `fast` had three such restarts and `lite` six.
+  Pi's small prompt plus the 8K output reserve and 2K reasoning budget left room
+  for this problem's tasks, which peaked at 20–34K otherwise.
+- **Reasoning budget:** 10 of 174 steps cut off (6%), against 22 of 167 (13%)
+  for Kilo `fast` with its 1K budget.
+- **Memory was at the edge:** wired median 12.7 GB, peak 13.3, swap +0.9 GB,
+  at least 0.5 GB available, pressure "warn". It worked; with a browser open it
+  would not have.
+- One run. If line 9 (Pi on `long`, repeated) and this hold up, Pi on f16 48K
+  is the candidate task default for 16 GB, with the caveat that the Mac has to
+  be otherwise idle.
+
+## The first two runs did ~60% more work than in debug-16g
+
+Every debug-16g multi run took 124–176 steps and 60–95K output tokens; lines 6
+and 7 took ~200 steps and 115–121K (line 8, on a different profile: 174 steps,
+89K). The only change the agent sees is the
 worker-prompt rule from this branch: tests run in the task that writes them,
 and a bug found in a test task becomes a fix task. Most kinds of tool call went
 up (Kilo: 80 reads vs 48–68, 46 greps vs 13–21). The rule may
@@ -67,6 +88,7 @@ removed before keeping it.
 
 ## Next
 
-- Run lines 8–13 as planned; skip line 14.
-- If `fast48b` on Pi still restarts tasks at full context, a `fast64` run on Pi
-  is the next experiment: f16 speed with a 64K window, at the edge of memory.
+- Run lines 9–13 as planned.
+- Then repeat `fast48b` on Pi. If it holds, test it on a second problem before
+  making it a default: `parson-json-pointer` tasks fit in ~35K, larger ones may
+  not. `fast64` on Pi is the fallback for those, if memory allows.

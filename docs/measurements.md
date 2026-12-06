@@ -130,6 +130,9 @@ and `evals/suite-runs/harness-16g/<pass>/analysis.md`; the tables in the
   prompt kept sessions shallower (peak 45K vs 85K), so it decoded at 6.1 tok/s
   instead of 4.5 and read half as many prompt tokens. Pi passed every hidden
   test in 5.9 h; Kilo failed two in 8.9 h. Repeats are pending.
+- **Pi on f16 at 48K** (`fast48b`: 8K output reserve, 2K reasoning budget) was
+  the fastest pass so far: 44/44 in 3.9 h at 8.0 tok/s, one context-full
+  restart. Memory was at the edge (wired peak 13.3 GB, swap +0.9 GB). One run.
 
 ## Memory, swap and the crash
 
