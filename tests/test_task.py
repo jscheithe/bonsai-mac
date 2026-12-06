@@ -10,7 +10,7 @@ from unittest import mock
 
 from helpers import FAKE_KILO, IsolatedTest
 
-from bonsai import clean, kilo, preflight, proc, runners, session, summary, task
+from bonsai import clean, events, kilo, preflight, proc, runners, session, summary, task
 from bonsai.config import Settings
 from bonsai.plan import Plan
 
@@ -1012,33 +1012,6 @@ class WatchTests(IsolatedTest):
         path = logs / f"iter-{n:02d}.jsonl"
         path.write_text("".join(json.dumps(l) + "\n" for l in lines))
         return path
-
-    def test_spinner_label_and_window_match_the_task_session(self):
-        from bonsai import watch
-        project = self.tmp / "proj"
-        Plan(project).create("g")
-        log = self._log(project / ".bonsai" / "logs", n=3)
-        (project / ".bonsai" / "logs" / "iterations.jsonl").write_text(
-            json.dumps({"n": 3, "task": "T2", "title": "Parse the pointer", "profile": "lite"}) + "\n")
-        settings = Settings.load()
-        self.assertEqual(watch.spinner_label(log, project, True), "T2 · Parse the pointer")
-        self.assertEqual(watch.context_limit(log, project, settings), settings.profile("lite").context)
-
-    def test_memory_fallback_builds_a_status_line_for_old_runs(self):
-        from bonsai import watch
-        project = self.tmp / "proj"
-        log = self._log(project / ".bonsai" / "logs", n=3)
-        (project / ".bonsai" / "logs" / "memory-03.jsonl").write_text(
-            json.dumps({"s": 0, "step": 0, "context": 0, "wired_gb": 13.0, "available_gb": 0.5}) + "\n"
-            + json.dumps({"s": 601, "step": 4, "context": 24_000, "wired_gb": 13.1,
-                          "available_gb": 0.7, "pressure": "warn"}) + "\n")
-        readings, pos = watch._read_memory(watch._memory_log(log))
-        self.assertEqual(len(readings), 2)
-        self.assertEqual(pos, watch._memory_log(log).stat().st_size)
-        line = watch._memory_status_line(600, readings, 0, [], 49_152)
-        self.assertIn("⏱ 10m00s", line)
-        self.assertIn("/48K", line)
-        self.assertIn("wired", line)
 
     def test_nothing_running_shows_where_the_last_session_stopped(self):
         from bonsai import watch

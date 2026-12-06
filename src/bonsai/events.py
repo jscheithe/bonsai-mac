@@ -64,8 +64,6 @@ class Stats:
     session_id: str = ""
     label: str = ""            # what the runner called this session (task title, "single session")
     context_limit: int = 0     # the session's context window, from the runner
-    meta_seen: bool = False    # the log came from a runner that writes session_meta/status events
-    status_seen: bool = False  # at least one periodic status line was logged
     steps: int = 0
     tools: int = 0
     tool_errors: int = 0
@@ -120,16 +118,12 @@ class Stats:
         kind = ev.get("type")
         part = ev.get("part") or {}
         if kind == "session_meta":
-            self.meta_seen = True
             if ev.get("label"):
                 self.label = str(ev["label"])
             try:
                 self.context_limit = int(ev.get("context_limit") or self.context_limit or 0)
             except (TypeError, ValueError):
                 pass
-            return
-        if kind == "status":
-            self.status_seen = True
             return
         if kind == "step_finish":
             self.steps += 1
@@ -393,7 +387,7 @@ def _tool_lines(part: dict, root: str, verbose: bool) -> list[str]:
 
 
 def _tool_output(part: dict) -> list[str]:
-    """A tool's full output, diff and (for old logs without metadata) its edit input."""
+    """A tool's full output and diff, exactly as logged (verbose view)."""
     state = part.get("state") or {}
     meta = state.get("metadata") or {}
     out = state.get("output")
@@ -404,8 +398,6 @@ def _tool_output(part: dict) -> list[str]:
     if not diff and isinstance(meta.get("filediff"), dict):
         diff = meta["filediff"].get("patch")
     diff = str(diff) if diff and str(diff).strip() and str(diff).strip() not in output else ""
-    if not diff:
-        diff = _input_diff(part)
     if not output and not diff:
         return []
     bar = ui.faint("│")
@@ -428,41 +420,6 @@ def _tool_output(part: dict) -> list[str]:
     return lines
 
 
-def _input_diff(part: dict) -> str:
-    """A diff built from the edit tool's input, for logs that carry no metadata.diff
-    (older Pi logs, and harnesses that only log the call)."""
-    tool = part.get("tool") or ""
-    if tool not in ("edit", "multiedit", "apply_patch", "patch"):
-        return ""
-    inp = (part.get("state") or {}).get("input") or {}
-    chunks: list[str] = []
-
-    def edit(old, new, more: bool) -> None:
-        old, new = str(old or ""), str(new or "")
-        if not old.strip() and not new.strip():
-            return
-        if chunks:
-            chunks.append("@@")
-        else:
-            chunks.append("@@ edit" if not more else "@@")
-        chunks.extend("-" + line for line in old.splitlines())
-        chunks.extend("+" + line for line in new.splitlines())
-
-    if tool in ("apply_patch", "patch"):
-        patch = inp.get("patch") or inp.get("text") or ""
-        return str(patch) if str(patch).strip() else ""
-    edits = inp.get("edits")
-    if isinstance(edits, list) and edits:
-        for e in edits:
-            if isinstance(e, dict):
-                edit(e.get("oldText") or e.get("oldString") or "",
-                     e.get("newText") or e.get("newString") or "", len(edits) > 1)
-    else:
-        edit(inp.get("oldString") or inp.get("oldText") or "",
-             inp.get("newString") or inp.get("newText") or "", False)
-    return "\n".join(chunks)
-
-
 def _diff_line(line: str) -> str:
     if line.startswith(("+++", "---", "Index:", "===")):
         return ui.muted(line)
@@ -480,14 +437,15 @@ def _session_end(ev: dict) -> list[str]:
     out = []
     outcome = ui.safe(ev.get("outcome") or "").strip()
     if outcome:
+        head_pad = "  "
         if ev.get("failed"):
-            prefix = f"{PAD}{ui.error_text(ui.FAIL)} "
+            prefix = f"{head_pad}{ui.error_text(ui.FAIL)} "
             pieces = _wrap(outcome, ui.width() - ui.visible_len(prefix))
             out.append(prefix + ui.safe(pieces[0]))
             out += [" " * ui.visible_len(prefix) + ui.safe(p) for p in pieces[1:]]
         else:
-            pieces = _wrap(outcome, ui.width() - len(PAD))
-            out += [f"{PAD}{ui.safe(p)}" for p in pieces]
+            pieces = _wrap(outcome, ui.width() - len(head_pad))
+            out += [f"{head_pad}{ui.safe(p)}" for p in pieces]
     rows = ev.get("rows") or []
     rows = [r for r in rows if isinstance(r, (list, tuple)) and len(r) >= 2]
     if rows:

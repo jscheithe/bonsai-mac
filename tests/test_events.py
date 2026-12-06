@@ -155,19 +155,6 @@ class EventTests(unittest.TestCase):
         self.assertIn("-old", verbose)
         self.assertIn("+new", verbose)
 
-    def test_verbose_edit_falls_back_to_the_input_diff(self):
-        # Older Pi logs (and harnesses without details.diff) only have the edit arguments.
-        ev = {"type": "tool_use", "part": {"tool": "edit", "state": {
-            "status": "completed",
-            "input": {"path": "parson.c", "edits": [
-                {"oldText": "JSON_Value *current;", "newText": "const JSON_Value *current;"}]},
-            "output": "Successfully replaced 1 block(s) in parson.c.", "metadata": {}}}}
-        normal = "\n".join(events.render(ev))
-        verbose = "\n".join(events.render(ev, verbose=True))
-        self.assertNotIn("const JSON_Value", normal)
-        self.assertIn("-JSON_Value *current;", verbose)
-        self.assertIn("+const JSON_Value *current;", verbose)
-
     def test_verbose_log_keeps_raw_diagnostics(self):
         import json
         import tempfile

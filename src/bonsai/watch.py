@@ -11,10 +11,9 @@ import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 from . import config as cfg
-from . import events, kilo, preflight, runners, session, ui
+from . import events, kilo, preflight, runners, ui
 from .config import Settings
 from .plan import Plan, PlanError
 
@@ -58,29 +57,25 @@ def watch_target(directory: str | None) -> Path:
     return Path(newest["project"]) if newest else here
 
 
-def _iteration(path: Path, project: Path, running: bool) -> tuple[int, str, str, str]:
-    """(session number, task id, title, profile) for this log, from iterations.jsonl."""
+def _iteration(path: Path, project: Path, running: bool) -> tuple[int, str, str]:
+    """(session number, task id, title) for this log, from iterations.jsonl."""
     m = re.search(r"iter-(\d+)", path.stem)
     n = int(m.group(1)) if m else 0
-    task = title = profile = ""
-    last_profile = ""
+    task = title = ""
     try:
         for line in (path.parent / "iterations.jsonl").read_text().splitlines():
             rec = json.loads(line)
-            last_profile = str(rec.get("profile") or last_profile)
             if rec.get("n") == n:
                 task, title = str(rec.get("task") or ""), str(rec.get("title") or "")
-                profile = str(rec.get("profile") or "")
     except (OSError, ValueError):
         pass
-    profile = profile or last_profile
     if not task and running:
         try:
             nxt = Plan.next_task(Plan(project).load())
             task, title = (nxt.id, nxt.title) if nxt else ("", "")
         except PlanError:
             pass
-    return n, task, title, profile
+    return n, task, title
 
 
 def _single_log(path: Path) -> bool:
@@ -89,107 +84,10 @@ def _single_log(path: Path) -> bool:
 
 def session_label(path: Path, project: Path, running: bool) -> str:
     """'session 3 · T2 Parse the pointer' for iter-03.jsonl (or 'single session' in an eval run)."""
-    n, task, title, _ = _iteration(path, project, running)
+    n, task, title = _iteration(path, project, running)
     if task == "single" or (not task and _single_log(path)):
         return "single session" + (f" {n}" if n > 1 else "")
     return f"session {n}" + (f" {ui.DOT} {task}" if task else "") + (f" {title}" if title else "")
-
-
-def spinner_label(path: Path, project: Path, running: bool) -> str:
-    """What `bonsai task` puts on its spinner: 'T2 · Parse the pointer' (not 'iter-03')."""
-    n, task, title, _ = _iteration(path, project, running)
-    if task == "single" or (not task and _single_log(path)):
-        return "single session" + (f" {n}" if n > 1 else "")
-    return f"{task} · {ui.shorten(title, 40)}" if task and title else f"{task or path.stem}"
-
-
-def context_limit(path: Path, project: Path, settings: Settings) -> int:
-    """The session's context window, from run.json (eval) or its profile (task)."""
-    for base in (project, project.parent):
-        try:
-            info = json.loads((base / "run.json").read_text())
-        except (OSError, ValueError):
-            continue
-        try:
-            return int(info.get("context") or 0)
-        except (TypeError, ValueError):
-            return 0
-    _, _, _, profile = _iteration(path, project, False)
-    if profile:
-        try:
-            return int(settings.profile(profile).context or 0)
-        except (cfg.ConfigError, TypeError, ValueError):
-            pass
-    return 0
-
-
-def _memory_log(path: Path) -> Path:
-    """memory-03.jsonl next to iter-03.jsonl."""
-    return path.with_name(path.name.replace("iter-", "memory-"))
-
-
-def _read_memory(path: Path, pos: int = 0) -> tuple[list[dict], int]:
-    """New complete readings from a memory log, and the byte offset after them."""
-    try:
-        if path.stat().st_size <= pos:
-            return [], pos
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            fh.seek(pos)
-            chunk = fh.read()
-    except OSError:
-        return [], pos
-    cut = chunk.rfind("\n") + 1
-    readings = []
-    for line in chunk[:cut].splitlines():
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(rec, dict) and isinstance(rec.get("s"), (int, float)):
-            readings.append(rec)
-    return readings, pos + len(chunk[:cut].encode("utf-8"))
-
-
-def _step_speeds(path: Path) -> list[tuple[int, float]]:
-    """(timestamp, t/s) for each finished step, for old logs without status events."""
-    speeds = []
-    try:
-        for line in path.read_text(errors="replace").splitlines():
-            ev = events.parse(line)
-            if ev and ev.get("type") == "step_finish":
-                ts = ev.get("timestamp")
-                gen = ((ev.get("part") or {}).get("metrics") or {}).get("generation")
-                if isinstance(ts, (int, float)) and isinstance(gen, (int, float)) and gen > 0:
-                    speeds.append((int(ts), float(gen)))
-    except OSError:
-        pass
-    return speeds
-
-
-def _speed_at(speeds: list[tuple[int, float]], ms: int) -> float:
-    value = 0.0
-    for ts, gen in speeds:
-        if ts <= ms:
-            value = gen
-        else:
-            break
-    return value
-
-
-def _memory_status_line(mark: float, readings: list[dict], started_ms: int,
-                        speeds: list[tuple[int, float]], window: int) -> str:
-    """A status line at `mark` seconds, built from the memory log of an older run."""
-    if not readings:
-        return ""
-    reading = next((r for r in readings if float(r.get("s") or 0) >= mark), readings[-1])
-    speed = _speed_at(speeds, started_ms + int(mark * 1000)) if started_ms else 0.0
-    context = int(reading.get("context") or 0)
-    st = events.Stats(steps=int(reading.get("step") or 0), context=context, peak_context=context,
-                      tok_per_s=speed, speed_sum=speed, speed_n=1 if speed else 0)
-    mem = SimpleNamespace(wired=int(float(reading.get("wired_gb") or 0) * 2**30),
-                          free=int(float(reading.get("available_gb") or 0) * 2**30),
-                          swap_used=0, pressure=str(reading.get("pressure") or ""), stored=0)
-    return session.status_line(mark, st, window, mem, 0)
 
 
 def _header(path: Path, project: Path, running: bool) -> None:
@@ -249,51 +147,15 @@ def watch(directory: Path, settings: Settings, tui: bool = False, replay: int = 
             ev = events.parse(line)
             if ev:
                 st.add(ev)
-                if ev.get("type") == "step_finish":
-                    ts = ev.get("timestamp")
-                    gen = ((ev.get("part") or {}).get("metrics") or {}).get("generation")
-                    if isinstance(ts, (int, float)) and isinstance(gen, (int, float)) and gen > 0:
-                        speeds.append((int(ts), float(gen)))
                 for out in events.render(ev, root, verbose):
                     ui.say(out)
             elif verbose and line.strip():
                 ui.say(f"{events.PAD}{ui.faint(ui.safe(line.rstrip()))}")
         return pos
 
-    def start_fallback(path: Path, st: events.Stats, window: int,
-                       speed_points: list[tuple[int, float]]):
-        """Old run with no status events: use its memory log for the 10-minute lines."""
-        mem = _memory_log(path)
-        pos = 0
-        nxt = status_every
-        active = False
-        if not verbose or not status_every or st.meta_seen or st.status_seen:
-            return active, mem, pos, nxt
-        active = mem.exists()
-        readings, pos = _read_memory(mem)
-        if not readings:
-            return active, mem, pos, nxt
-        active = True
-        latest = max(float(r.get("s") or 0) for r in readings)
-        mark = int(latest // status_every) * status_every
-        if mark >= status_every:
-            line = _memory_status_line(mark, readings, st.started_ms, speed_points, window)
-            if line:
-                ui.say(line)
-            nxt = mark + status_every
-        return active, mem, pos, nxt
-
     _header(current, project, True)
     pos = replay_lines(current)
-    label_hint = spinner_label(current, project, True)
-    window_hint = context_limit(current, project, settings)
-    status_every = session.status_interval(settings)
-    speeds = _step_speeds(current)
-    fallback_ready = False
-    fallback, mem_path, mem_pos, next_mark = start_fallback(
-        current, stats, stats.context_limit or window_hint, speeds)
-    fallback_ready = True
-    sp = ui.Spinner(stats.label or label_hint).begin()
+    sp = ui.Spinner(stats.label or current.stem).begin()
     if stats.started_ms:
         sp.set_elapsed(max(0.0, time.time() - stats.started_ms / 1000))
     try:
@@ -303,29 +165,8 @@ def watch(directory: Path, settings: Settings, tui: bool = False, replay: int = 
             if newest and newest != current:
                 pos = pump(current, pos, stats)   # the session summary is the last line of the old log
                 current, pos, stats = newest, 0, events.Stats()
-                label_hint = spinner_label(current, project, True)
-                window_hint = context_limit(current, project, settings)
-                speeds = []
-                fallback_ready = False
                 _header(current, project, True)
             pos = pump(current, pos, stats)
-            if not fallback_ready:
-                fallback, mem_path, mem_pos, next_mark = start_fallback(
-                    current, stats, stats.context_limit or window_hint, speeds)
-                fallback_ready = True
-            if not fallback and verbose and not (stats.meta_seen or stats.status_seen) and status_every and mem_path.exists():
-                fallback, mem_path, mem_pos, next_mark = start_fallback(
-                    current, stats, stats.context_limit or window_hint, speeds)
-            if fallback and not (stats.meta_seen or stats.status_seen):
-                readings, mem_pos = _read_memory(mem_path, mem_pos)
-                if readings:
-                    latest = max(float(r.get("s") or 0) for r in readings)
-                    while next_mark and latest >= next_mark:
-                        window = stats.context_limit or window_hint
-                        line = _memory_status_line(next_mark, readings, stats.started_ms, speeds, window)
-                        if line:
-                            ui.say(line)
-                        next_mark += status_every
             if runner_of(project) is None:
                 sp.stop()
                 ui.say("")
@@ -338,8 +179,7 @@ def watch(directory: Path, settings: Settings, tui: bool = False, replay: int = 
                 return watch(nxt, settings, replay=replay, follow=True, verbose=verbose)
             if stats.started_ms:
                 sp.set_elapsed(max(0.0, time.time() - stats.started_ms / 1000))
-            window = stats.context_limit or window_hint
-            sp.update(text=stats.label or label_hint, detail=events.live_detail(stats, window))
+            sp.update(text=stats.label or current.stem, detail=events.live_detail(stats))
     except KeyboardInterrupt:
         sp.stop()
         ui.say("")
