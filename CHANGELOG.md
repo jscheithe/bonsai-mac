@@ -9,10 +9,12 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 ### From the debug-16g suite
 
 - Findings and the reasons behind the defaults:
-  `evals/suite-runs/debug-16g/legacy/analysis.md`. Next suite: `harness-16g`
-  (Kilo vs Pi, f16 at 48K and 64K, mixed K/V cache types, compaction).
-- `max` runs llama-server with `-ub 256`: the same speed, ~0.9 GB less wired
-  memory at long context.
+  `evals/suite-runs/debug-16g/legacy/analysis.md` and
+  [docs/measurements.md](docs/measurements.md#what-the-eval-suites-showed-december-2026).
+  Next suite: `harness-16g` (Kilo vs Pi, f16 at 48K and 64K, mixed K/V cache
+  types, compaction).
+- `bonsai eval suite NAME --report` writes `suite-runs/<suite>/<pass>/report.md`:
+  one page per pass, with `analysis.md` beside it for the interpretation.
 - Profiles can set `kv_v`, a V cache type different from K.
 - The worker prompt asks for tests to run in the task that writes them, and
   for a bug found in a test task to become its own fix task.
@@ -20,6 +22,8 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
   generation speed per context band and reasoning-budget cut-offs; sessions the
   runner ended on purpose no longer count as failed.
 - Run ids name a harness other than Kilo (`…-multi-pi-long`).
+- The analysis bundle for `bonsai eval analyze` includes where the time went
+  and explains planned session ends.
 
 ### Security
 

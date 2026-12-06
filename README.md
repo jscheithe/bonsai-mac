@@ -110,14 +110,16 @@ Every command has `--help`, and an incomplete one shows what it needs.
 
 | profile | context | KV cache | wired memory | use |
 |---|---:|---|---:|---|
-| `fast` | 48K | f16 | ~13.3 GB | fastest; close browsers and other big apps |
+| `fast` | 48K | f16 | ~12.9 GB | fastest; close browsers and other big apps |
 | `lite` | 48K | q4_0 | ~10.6 GB | default for `bonsai code`; leaves room for a browser |
-| `long` | 96K | q4_0 | ~12.8 GB | default for `bonsai task` |
-| `max` | 128K | q4_0 | ~13.4 GB | experimental: the largest window, at the edge of 16 GB |
+| `long` | 96K | q4_0 | ~12.2 GB | default for `bonsai task` |
+| `max` | 128K | q4_0 | ~12.7 GB (13.4 in one long session) | experimental: the largest window |
 
-Wired memory here is the peak of an overnight task run, not a short benchmark.
-`max` works, but leaves too little for macOS and the agent to run reliably on
-16 GB; bonsai warns when you pick it.
+Wired memory here is the peak of an overnight task run (16 GB M1 Pro, December
+2026), not a short benchmark. `max` stays experimental: in task runs it gave the
+same results as `long`, an hour slower, and one long single session reached
+13.4 GB, where macOS starts to stall; bonsai warns when you pick it. How these
+were chosen: [docs/measurements.md](docs/measurements.md#what-the-eval-suites-showed-december-2026).
 
 One profile is loaded at a time; switching takes about 6 seconds. In Kilo they
 appear as `bonsai/bonsai-fast`, `bonsai/bonsai-lite`, …. Defaults, sampling and

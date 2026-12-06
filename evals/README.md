@@ -134,11 +134,22 @@ send prompts, code and command output to that provider.
 
 ## Interpreting
 
-A suite pass can have a write-up beside its record: `suite-runs/<suite>/<pass>/analysis.md`
-says what the pass found and which defaults it supports (see
-`suite-runs/debug-16g/legacy/analysis.md`). Per run, `report.md` now shows where
-the time went (generating, reading prompts, tools), generation speed per context
-band, and how often the reasoning budget cut a step off.
+Each run's `report.md` shows where the time went (generating, reading prompts,
+tools), generation speed per context band, and how often the reasoning budget
+cut a step off. For a whole pass through a suite:
+
+```sh
+bonsai eval suite debug-16g --report              # suite-runs/debug-16g/<pass>/report.md (latest pass)
+bonsai eval suite debug-16g --report --run legacy # a given pass
+```
+
+`report.md` is tables only and can be rewritten at any time. What the pass
+found, and which defaults it supports, goes in `analysis.md` next to it,
+written by you or a model; bonsai never touches it. Examples:
+`suite-runs/debug-16g/legacy/analysis.md`, and the interim one for
+`harness-16g`. Check claims against the logs before acting on them, a model's
+analysis especially: in debug-16g the per-run AI analyses were mostly right but
+miscounted start-up time and misnamed one leak's cause.
 
 ```sh
 bonsai eval report <run>          # rerun the checks, rewrite report.md (--all: every run without one)
@@ -184,7 +195,14 @@ copy and current branch stay as they are. Without `gh` it leaves a local branch
 and prints the two steps to finish by hand.
 
 Run names start with the date and a machine tag (`m1pro-16g`, `m4-24g`), so
-runs from different Macs sit side by side. Every `run.json` also records the
+runs from different Macs sit side by side.
+
+Most useful are whole suite passes, especially on stronger Macs, where profiles
+the 16 GB machine can't hold become possible: copy a suite (say
+`debug-16g.txt` to `debug-32g.txt`), add `profile` lines for the larger windows
+or f16 caches your memory allows, run it, then `--report`. `eval share` sends
+the runs and benchmarks; it does not send `suite-runs/` yet, so add the pass's
+`report.md` (and your `analysis.md`, if you wrote one) to the pull request. Every `run.json` also records the
 macOS, llama-server and bonsai versions.
 
 ## Adding a problem

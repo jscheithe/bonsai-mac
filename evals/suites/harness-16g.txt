@@ -19,7 +19,8 @@
 #   than fast's 3 GiB of f16 KV. Which half's dequantization costs the speed?
 #   (A 128K K q8_0/V q4_0 test long ago halved prefill: watch prefill too.)
 # fast64: f16 at 64K, 1 GiB more KV than fast; only safe if -ub 256 saves that.
-# max: now -ub 256 by default; confirm the flat wired memory at more sizes.
+# max: -ub 256 (then its default; reverted after this showed no saving):
+#   confirm the flat wired memory at more sizes.
 # fast48b: fast's 48K f16 window with long's output reserve and reasoning budget,
 #   for Pi, whose small prompt leaves ~38K for the conversation (Kilo: ~26K).
 profile fast-ub256 {"context": 49152, "kv": "f16", "output": 4096, "reasoning_budget": 1024, "wired_gb": 12.5, "ubatch": 256}

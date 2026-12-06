@@ -20,7 +20,10 @@ it includes ~2 GB that macOS wires anyway. Numbers vary from run to run. Run
 | 64K | 64K | q4_0 | – | – | – | ~11.1 GB (est.) | – | removed (see compaction) |
 | 192K | 192K | q4_0 | 3,995 | 63.9 | 5.03 | 13.8 GB | 7% | no |
 | 128K, K q8 / V q4 | 128K | q8_0/q4_0 | 3,995 | 32.6 | 6.43 | 13.1 GB | 13% | no |
-| 64K f16 | 64K | f16 | 7,498 | ~68 | 5.08 | 13.8 GB | 6-10% | no |
+| 64K, K f16 / V q4 (harness-16g) | 64K | f16/q4_0 | 7,537 | 18.0 | 3.77 | 11.9 GB | – | no |
+| 64K, K q4 / V f16 (harness-16g) | 64K | q4_0/f16 | 7,535 | 31.2 | 5.20 | 11.8 GB | – | no |
+| 64K f16 | 64K | f16 | 7,498 | ~68 | 5.08 | 13.8 GB | 6-10% | no (before the host-cache fix) |
+| 64K f16, -ub 256 (harness-16g) | 64K | f16 | 58,167 | 47.7 | 6.19 | 13.2-13.3 GB | 0.4-0.6 GB | not yet (see below) |
 | 64K q8 | 64K | q8_0 | 15,411 | 60.1 | 4.55 | 11.7 GB | – | no |
 | LM Studio app | 32K | f16 | 14,966 | 60.7 | 7.89 | 12.9 GB | 9% | no |
 
@@ -30,6 +33,9 @@ Why the rejected configurations lost:
 - **64K q8** fits (11.7 GB), but dequantizing q8 at long context costs ~40% decode speed.
 - **192K q4** reaches 13.8 GB wired with 7% free: slow and fragile.
 - **128K K q8 / V q4** keys are more accurate, but prefill halves and memory still reaches 13.1 GB.
+- **Mixed K/V types** in general: with K and V in different types this llama.cpp
+  build (2.83.0, Metal) leaves the GPU flash-attention path. Prefill fell from 39
+  to 5 tok/s by 28K tokens, and decode at 8K was slower than either pure type.
 - **LM Studio app**: Electron overhead, and JIT reloads can request the model's full 262K context and run out of memory.
 
 KV cache per token: **64 KiB at f16, 32 KiB at q8, 16 KiB at q4**. Only 16 of
@@ -47,8 +53,10 @@ The four profiles sit on the useful frontier:
 - f16 KV is the fastest at long context. q4_0 KV saves memory but decodes 20%
   slower at 15K tokens and 35% slower at 43K. q8_0 is slower than both, so it is
   not offered (see the table below).
-- 48K is the smallest window that works with Kilo: its prompt plus tool
-  definitions take ~15K tokens, and the output reserve takes 4-8K.
+- 48K is the smallest window that works with Kilo in `bonsai code`: its prompt
+  plus tool definitions take ~15K tokens, and the output reserve takes 4-8K.
+  For `bonsai task` it is too small (debug-16g: `fast` restarted three tasks at
+  full context and `lite` six, and `lite` failed); use `long`.
 - Above ~13.3 GB wired the machine slows down sharply, so `fast` is the most
   aggressive setting. Everything else stays at or below ~12.3 GB.
 
@@ -82,6 +90,46 @@ available.
 The model server's footprint was the KV cache plus about 0.6 GiB: 1.5 GiB for
 `lite`, 3.6 for `fast`, 2.8 for q8_0 64K. So that figure counts the GPU-side KV
 cache. In a task run, add up to 0.9 GiB of context checkpoints.
+
+## What the eval suites showed (December 2026)
+
+Two suites on a 16 GB M1 Pro, all on `parson-json-pointer` (multi-session
+unless noted). The write-ups are in `evals/suite-runs/debug-16g/legacy/analysis.md`
+and `evals/suite-runs/harness-16g/<pass>/analysis.md`; the tables in the
+`report.md` next to them.
+
+- **Wall time is model time.** About 75% generating, 25% reading prompts,
+  under a minute in tools. About 90% of the generated text is reasoning.
+  Session start-up after the first is ~50 s with Kilo, ~25 s with Pi.
+- **Generation speed depends on the context, as in the benchmarks.** q4_0 in
+  task runs: 6.6 tok/s below 16K, 5.0 at 32-40K, 4.5 at 40-48K, 3.3 at 64-96K,
+  2.6 above 96K. f16: 8.3 falling to 7.1 at 40-48K. A harness or setting that
+  keeps the context shallow is faster for that reason alone.
+- **Defaults.** `long` stays the task default: `max` gave the same results an
+  hour slower; `fast`'s faster decode was eaten by context-full restarts; one
+  session on `max` passed but took 6.9 h (deep context) and wired up to 13.4 GB.
+- **Effort.** Medium produced as much reasoning as high and took as long; the
+  effort level barely changes how much this model thinks.
+- **Reasoning budget.** With 1,024 tokens (48K profiles) 13-25% of steps at
+  25-40K context were cut off; with 2,048, 2-8%. Kilo drops old reasoning from
+  the context, so a larger budget costs time, not window.
+- **Quality vs KV type and context.** No sign that q4_0 degrades reasoning up to
+  ~120K in `long`/`max` runs. The one q4_0-vs-f16 comparison at 48K (`lite` vs
+  `fast`) had longer reasoning and more budget cut-offs past 35K with q4_0, but
+  it is one run each and confounded by a stuck task.
+- **Memory was not tight** once the host caches were off: wired medians 10.4
+  (`lite`), 11.1 (`long`), 11.9 (`max`), 12.1 GB (`fast`); worst pressure
+  "warn"; swap growth ≤ 0.5 GB in multi-session runs. Peaks vary by ±0.5 GB
+  between otherwise equal measurements, so a single benchmark is no evidence
+  for a sub-GB saving: `-ub 256` looked like 0.9 GB less wired for `max` in
+  debug-16g and made no difference when repeated in harness-16g.
+- **f16 at 64K now fits** (13.2-13.3 GB wired, 0.4-0.6 GB available, no swap
+  growth, 6.2 tok/s at 58K), but at "warn" with little room. Untested in a task
+  run.
+- **Pi vs Kilo** (harness-16g, one run each so far, on `long`): Pi's small
+  prompt kept sessions shallower (peak 45K vs 85K), so it decoded at 6.1 tok/s
+  instead of 4.5 and read half as many prompt tokens. Pi passed every hidden
+  test in 5.9 h; Kilo failed two in 8.9 h. Repeats are pending.
 
 ## Memory, swap and the crash
 

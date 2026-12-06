@@ -89,13 +89,15 @@ without trouble: worst pressure "warn", no "critical", swap growth ≤ 0.5 GB in
 multi runs. Wired medians: `lite` 10.4, `long` 11.1, `max` 11.9, `fast` 12.1
 GB. The earlier peaks (13.3–13.4 GB) came with the host caches.
 
-- **`-ub 256` is free memory**: `max` at 32–120K wired 11.9 GB instead of
-  12.8–12.9 GB, at the same prefill and decode speed. Now `max`'s default.
+- ~~**`-ub 256` is free memory**~~: `max` at 32–120K wired 11.9 GB instead of
+  12.8–12.9 GB, at the same speed. *Refuted by harness-16g*: the repeat with
+  `-ub 256` wired 12.2–12.7 GB. Peaks vary by ±0.5 GB between equal runs; one
+  benchmark is no evidence for a sub-GB difference.
 - What to spend it on: speed, not window. Multi runs peaked at 39–55K, so
   128K is rarely used, while f16 KV decodes 45% faster. harness-16g benchmarks
   f16 at 64K and mixed K/V types at 64K (K f16 + V q4_0 needs less memory than
   `fast`'s f16 at 48K).
-- `max` stays marked experimental until an agent run with `-ub 256` confirms it.
+- `max` stays marked experimental.
 
 ## The agents' recurring mistakes
 
