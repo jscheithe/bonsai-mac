@@ -67,6 +67,6 @@ parson-array-find -p long --harness pi
 #    buy speed, and what does the lossy summary cost?
 parson-json-pointer --mode single -p long
 
-# 7. Only if the mixed-KV benchmarks above decode close to f16 and stay below
-#    ~12.5 GB wired; otherwise skip it (remove the line or stop the suite here).
-parson-json-pointer -p kf16-vq4 --harness pi
+# 7. (Dropped: the mixed-KV benchmarks fell off the GPU attention path, see the
+#    pass's analysis.md.)
+# parson-json-pointer -p kf16-vq4 --harness pi
