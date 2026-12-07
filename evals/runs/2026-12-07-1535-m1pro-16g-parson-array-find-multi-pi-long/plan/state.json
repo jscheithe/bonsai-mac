@@ -1,0 +1,199 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nAdd one function to the public API. Declare it in parson.h next to the other\njson_array_* functions and implement it in parson.c:\n\n  int json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index);\n\nRequired semantics:\n- Returns 1 if the array contains an element equal to value according to\n  json_value_equals, otherwise 0.\n- On success, if index is not NULL, writes the position of the first matching\n  element to *index. If nothing matches, *index is left unchanged.\n- Returns 0 if array or value is NULL. index may be NULL.\n- Does not modify the array or the value. The caller keeps ownership of value.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Implement the function.\n2. Add tests to tests.c covering: a match at the first position, a match in the\n   middle, the first of several matches, no match, an empty array, NULL array,\n   NULL value, a NULL index, and equal nested objects and arrays.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the changed files and the test output.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-07T14:35:36Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.h:203-237",
+        "parson.c:1526-1585",
+        "parson.c:2378-2430",
+        "tests.c:41-150"
+      ],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "7 tasks",
+        "time": "2026-12-07T15:01:19Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "Declare json_array_find prototype in parson.h next to json_array_* functions",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "one prototype line with doc comment",
+      "files": [
+        "parson.h"
+      ],
+      "read_files": [
+        "parson.h"
+      ],
+      "read_ranges": [
+        "parson.h:203-237"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "ok: full make, 0 test failures, C89 pedantic clean",
+        "time": "2026-12-07T15:05:52Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "Implement json_array_find in parson.c after json_array_get_wrapping_value",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one ~15-line C89 function; NULL checks, loop with json_value_equals, write *index only on first match",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1520-1585",
+        "parson.c:2378-2430"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "ok: test/testcpp/test_hash_collisions built clean (C89 pedantic), 362 tests passed, 0 failed",
+        "time": "2026-12-07T15:13:57Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "Add test_array_find: first/middle/first-of-several matches and no match; declare and register in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one new test function (~50 lines) + declaration line + main call",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:41-150",
+        "tests.c:612-700"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "ok: build clean (C89 pedantic), 379 tests passed, 0 failed",
+        "time": "2026-12-07T15:25:24Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "Add test_array_find cases: empty array, NULL array, NULL value, NULL index (unchanged)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "extend test_array_find with ~30 lines",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:612-700"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "ok: build clean (C89 pedantic), 394 tests passed, 0 failed",
+        "time": "2026-12-07T15:35:16Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "Add test_array_find cases: equal nested objects, equal nested arrays, array not modified after find",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "extend test_array_find with ~30 lines",
+      "files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:612-700"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "ok: build clean (C89 pedantic), 441 tests passed, 0 failed",
+        "time": "2026-12-07T15:54:30Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "Full build: make (test, testcpp, test_hash_collisions) with C89 pedantic flags; confirm no new warnings and tests pass",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "run full make, inspect output",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "ok: full make clean build (test, testcpp, test_hash_collisions); C89 pedantic builds 0 warnings; testcpp shows only 2 pre-existing clang++ deprecation warnings (identical on baseline 6c4e172); all 3 test runs: 441 passed, 0 failed",
+        "time": "2026-12-07T16:05:35Z"
+      }
+    },
+    {
+      "id": "T7",
+      "title": "Report changed files and test output",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "git diff + test output summary; no edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "git diff --stat",
+      "progress": null,
+      "evidence": {
+        "command": "git diff --stat 6c4e172 -- parson.c parson.h tests.c && make test",
+        "result": "ok: 3 files changed, 189 insertions(+) (parson.c +16, parson.h +6, tests.c +167); make test: 441 passed, 0 failed, C89 pedantic clean",
+        "time": "2026-12-07T16:10:15Z"
+      }
+    }
+  ],
+  "last_result": "ok: 3 files changed, 189 insertions(+) (parson.c +16, parson.h +6, tests.c +167); make test: 441 passed, 0 failed, C89 pedantic clean"
+}

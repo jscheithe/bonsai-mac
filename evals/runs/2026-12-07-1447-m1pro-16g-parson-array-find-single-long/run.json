@@ -16,8 +16,7 @@
   "commit": "ec53fb6",
   "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
   "started": "2026-12-07T14:47:49",
-  "status": "running",
-  "pid": 79647,
+  "status": "complete",
   "bonsai": "0.4.0",
   "kilo": "7.8.40",
   "pi": null,
@@ -27,5 +26,102 @@
   "llama_server": "",
   "suite": "harness-16g",
   "suite_entry": "parson-array-find --mode single -p long",
-  "suite_run": "2026-12-05-1532-m1pro-16g"
+  "suite_run": "2026-12-05-1532-m1pro-16g",
+  "finished": "2026-12-07T15:35:30",
+  "seconds": 2861,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 0,
+    "seconds": 2860,
+    "tools": 25,
+    "tool_errors": 0,
+    "input_tokens": 40288,
+    "cache_read_tokens": 721608,
+    "output_tokens": 9222,
+    "cost": 0,
+    "peak_context": 49491,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 297,
+    "tasks_done": null,
+    "avg_tok_per_s": 4.76,
+    "peak_wired_gb": 12.3,
+    "min_available_gb": 0.7,
+    "swap_growth_gb": 2.34,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 2.75,
+    "peak_server_footprint_gb": 3.0,
+    "steps": 20,
+    "budget_hits": 1,
+    "length_stops": 0,
+    "reasoning_share": 0.899,
+    "reasoning_chars": 15955,
+    "tool_seconds": 5,
+    "requests": 20,
+    "prefill_seconds": 818,
+    "prefill_tokens": 40288,
+    "decode_seconds": 2025,
+    "decode_tokens": 9222,
+    "decode_by_context": [
+      [
+        16000,
+        636,
+        109.3,
+        3
+      ],
+      [
+        24000,
+        550,
+        99.3,
+        3
+      ],
+      [
+        32000,
+        1182,
+        253.9,
+        2
+      ],
+      [
+        40000,
+        5815,
+        1313.0,
+        8
+      ],
+      [
+        48000,
+        1039,
+        249.4,
+        4
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 384",
+      "seconds": 1.0,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden find tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "find tests: 15 passed, 0 failed",
+      "seconds": 0.5,
+      "output": "checks/hidden-find-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
 }

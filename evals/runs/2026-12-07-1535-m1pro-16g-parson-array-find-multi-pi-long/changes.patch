@@ -1,0 +1,236 @@
+diff --git a/parson.c b/parson.c
+index d0bbee0..9997c15 100644
+--- a/parson.c
++++ b/parson.c
+@@ -1565,6 +1565,22 @@ JSON_Value * json_array_get_wrapping_value(const JSON_Array *array) {
+     return array->wrapping_value;
+ }
+ 
++int json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index) {
++    size_t i;
++    if (array == NULL || value == NULL) {
++        return PARSON_FALSE;
++    }
++    for (i = 0; i < json_array_get_count(array); i++) {
++        if (json_value_equals(json_array_get_value(array, i), value)) {
++            if (index != NULL) {
++                *index = i;
++            }
++            return PARSON_TRUE;
++        }
++    }
++    return PARSON_FALSE;
++}
++
+ /* JSON Value API */
+ JSON_Value_Type json_value_get_type(const JSON_Value *value) {
+     return value ? value->type : JSONError;
+diff --git a/parson.h b/parson.h
+index ee92be0..ba8da36 100644
+--- a/parson.h
++++ b/parson.h
+@@ -210,6 +210,12 @@ int           json_array_get_boolean(const JSON_Array *array, size_t index); /*
+ size_t        json_array_get_count  (const JSON_Array *array);
+ JSON_Value  * json_array_get_wrapping_value(const JSON_Array *array);
+ 
++/* Finds the first element in array that is equal to value according to json_value_equals.
++ * Returns 1 if found, 0 otherwise. If index is not NULL, writes the position of the first
++ * matching element to *index. If nothing matches, *index is left unchanged.
++ * Returns 0 if array or value is NULL. Does not modify the array or the value. */
++int           json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index);
++
+ /* Frees and removes value at given index, does nothing and returns JSONFailure if index doesn't exist.
+  * Order of values in array may change during execution.  */
+ JSON_Status json_array_remove(JSON_Array *array, size_t i);
+diff --git a/tests.c b/tests.c
+index 2dcfc4c..dd4c58b 100644
+--- a/tests.c
++++ b/tests.c
+@@ -70,6 +70,7 @@ void test_failing_allocations(void);
+ void test_custom_number_format(void);
+ void test_custom_number_serialization_function(void);
+ void test_object_clear(void);
++void test_array_find(void);
+ 
+ void print_commits_info(const char *username, const char *repo);
+ void persistence_example(void);
+@@ -142,6 +143,7 @@ int tests_main(int argc, char *argv[]) {
+     test_custom_number_format();
+     test_custom_number_serialization_function();
+     test_object_clear();
++    test_array_find();
+ 
+     printf("Tests failed: %d\n", g_tests_failed);
+     printf("Tests passed: %d\n", g_tests_passed);
+@@ -789,6 +791,171 @@ void test_object_clear(void) {
+     TEST(g_malloc_count == 0);
+ }
+ 
++void test_array_find(void) {
++    JSON_Value *array_value = json_value_init_array();
++    JSON_Array *array = json_value_get_array(array_value);
++    JSON_Value *empty_array_value = json_value_init_array();
++    JSON_Array *empty_array = json_value_get_array(empty_array_value);
++    JSON_Value *value;
++    JSON_Value *obj_value, *same_obj_value, *other_obj_value;
++    JSON_Object *obj, *same_obj, *other_obj;
++    JSON_Value *inner_value, *same_inner_value, *other_inner_value;
++    JSON_Array *inner, *same_inner, *other_inner;
++    size_t index = 42;
++
++    TEST(array != NULL);
++    TEST(json_array_append_string(array, "first") == JSONSuccess);
++    TEST(json_array_append_string(array, "middle") == JSONSuccess);
++    TEST(json_array_append_string(array, "last") == JSONSuccess);
++
++    /* match at the first position */
++    value = json_value_init_string("first");
++    TEST(value != NULL);
++    TEST(json_array_find(array, value, &index) == 1);
++    TEST(index == 0);
++    json_value_free(value);
++
++    /* match in the middle */
++    value = json_value_init_string("middle");
++    TEST(value != NULL);
++    TEST(json_array_find(array, value, &index) == 1);
++    TEST(index == 1);
++    json_value_free(value);
++
++    /* the first of several matches */
++    TEST(json_array_append_string(array, "first") == JSONSuccess);
++    value = json_value_init_string("first");
++    TEST(value != NULL);
++    TEST(json_array_find(array, value, &index) == 1);
++    TEST(index == 0);
++    json_value_free(value);
++
++    /* no match: *index is left unchanged */
++    index = 42;
++    value = json_value_init_string("nope");
++    TEST(value != NULL);
++    TEST(json_array_find(array, value, &index) == 0);
++    TEST(index == 42);
++    json_value_free(value);
++
++    /* empty array: no match, *index left unchanged */
++    index = 42;
++    value = json_value_init_string("first");
++    TEST(value != NULL);
++    TEST(empty_array != NULL);
++    TEST(json_array_find(empty_array, value, &index) == 0);
++    TEST(index == 42);
++    json_value_free(value);
++    json_value_free(empty_array_value);
++
++    /* NULL array */
++    index = 42;
++    value = json_value_init_string("first");
++    TEST(value != NULL);
++    TEST(json_array_find(NULL, value, &index) == 0);
++    TEST(index == 42);
++    json_value_free(value);
++
++    /* NULL value */
++    index = 42;
++    TEST(json_array_find(array, NULL, &index) == 0);
++    TEST(index == 42);
++
++    /* NULL index: result is reported, index left unchanged */
++    index = 42;
++    value = json_value_init_string("first");
++    TEST(value != NULL);
++    TEST(json_array_find(array, value, NULL) == 1);
++    TEST(index == 42);
++    json_value_free(value);
++    value = json_value_init_string("nope");
++    TEST(value != NULL);
++    TEST(json_array_find(array, value, NULL) == 0);
++    TEST(index == 42);
++    json_value_free(value);
++
++    /* equal nested objects */
++    obj_value = json_value_init_object();
++    obj = json_value_get_object(obj_value);
++    TEST(obj_value != NULL);
++    TEST(obj != NULL);
++    TEST(json_object_set_string(obj, "name", "first") == JSONSuccess);
++    TEST(json_object_set_number(obj, "age", 30) == JSONSuccess);
++    TEST(json_array_append_value(array, obj_value) == JSONSuccess);
++
++    same_obj_value = json_value_init_object();
++    same_obj = json_value_get_object(same_obj_value);
++    TEST(same_obj_value != NULL);
++    TEST(same_obj != NULL);
++    TEST(json_object_set_string(same_obj, "name", "first") == JSONSuccess);
++    TEST(json_object_set_number(same_obj, "age", 30) == JSONSuccess);
++    index = 42;
++    TEST(json_array_find(array, same_obj_value, &index) == 1);
++    TEST(index == 4);
++    json_value_free(same_obj_value);
++
++    other_obj_value = json_value_init_object();
++    other_obj = json_value_get_object(other_obj_value);
++    TEST(other_obj_value != NULL);
++    TEST(other_obj != NULL);
++    TEST(json_object_set_string(other_obj, "name", "other") == JSONSuccess);
++    TEST(json_object_set_number(other_obj, "age", 30) == JSONSuccess);
++    index = 42;
++    TEST(json_array_find(array, other_obj_value, &index) == 0);
++    TEST(index == 42);
++    json_value_free(other_obj_value);
++
++    /* equal nested arrays */
++    inner_value = json_value_init_array();
++    inner = json_value_get_array(inner_value);
++    TEST(inner_value != NULL);
++    TEST(inner != NULL);
++    TEST(json_array_append_number(inner, 1) == JSONSuccess);
++    TEST(json_array_append_number(inner, 2) == JSONSuccess);
++    TEST(json_array_append_number(inner, 3) == JSONSuccess);
++    TEST(json_array_append_value(array, inner_value) == JSONSuccess);
++
++    same_inner_value = json_value_init_array();
++    same_inner = json_value_get_array(same_inner_value);
++    TEST(same_inner_value != NULL);
++    TEST(same_inner != NULL);
++    TEST(json_array_append_number(same_inner, 1) == JSONSuccess);
++    TEST(json_array_append_number(same_inner, 2) == JSONSuccess);
++    TEST(json_array_append_number(same_inner, 3) == JSONSuccess);
++    index = 42;
++    TEST(json_array_find(array, same_inner_value, &index) == 1);
++    TEST(index == 5);
++    json_value_free(same_inner_value);
++
++    other_inner_value = json_value_init_array();
++    other_inner = json_value_get_array(other_inner_value);
++    TEST(other_inner_value != NULL);
++    TEST(other_inner != NULL);
++    TEST(json_array_append_number(other_inner, 1) == JSONSuccess);
++    TEST(json_array_append_number(other_inner, 2) == JSONSuccess);
++    TEST(json_array_append_number(other_inner, 4) == JSONSuccess);
++    index = 42;
++    TEST(json_array_find(array, other_inner_value, &index) == 0);
++    TEST(index == 42);
++    json_value_free(other_inner_value);
++
++    /* the array is not modified by json_array_find */
++    TEST(json_array_get_count(array) == 6);
++    TEST(STREQ(json_array_get_string(array, 0), "first"));
++    TEST(STREQ(json_array_get_string(array, 3), "first"));
++    TEST(json_array_get_string(array, 4) == NULL);
++    value = json_value_init_string("middle");
++    TEST(value != NULL);
++    TEST(json_array_find(array, value, &index) == 1);
++    TEST(index == 1);
++    TEST(json_array_get_count(array) == 6);
++    TEST(STREQ(json_array_get_string(array, 1), "middle"));
++    TEST(json_array_get_string(array, 5) == NULL);
++    json_value_free(value);
++
++    json_value_free(array_value);
++}
++
+ void print_commits_info(const char *username, const char *repo) {
+     JSON_Value *root_value;
+     JSON_Array *commits;
