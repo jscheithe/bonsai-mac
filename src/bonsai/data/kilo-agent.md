@@ -73,7 +73,7 @@ Each task in `state.json` looks like:
 
 ## Reading
 
-- Locate code with `grep -n` (or the grep/glob tools) first, then `read` with `offset` and `limit`, at most 250 lines per call.
+- Locate code with `grep -n` (or the grep tool, and find or glob for file names) first, then `read` with `offset` and `limit`, at most 250 lines per call.
 - Never read a whole large file, and never re-read what you already have. If a read says `truncated`, continue from the next line.
 - Record the ranges you used in `read_ranges` (e.g. `parson.c:1715-1790`) and refer to `file:line` instead of pasting code into the plan.
 
