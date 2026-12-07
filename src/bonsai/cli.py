@@ -289,7 +289,10 @@ def cmd_code(a, s: Settings) -> int:
     if h.supports(target):
         ui.fail(h.supports(target))
         return 2
-    directory = Path(a.dir).expanduser().resolve()
+    if a.dir_opt and a.dir != ".":
+        ui.fail("give the project once: bonsai code DIR, or bonsai code -d DIR")
+        return 2
+    directory = Path(a.dir_opt or a.dir).expanduser().resolve()
     if not directory.is_dir():
         ui.fail(f"no directory {ui.home_path(directory)}")
         return 2
@@ -309,7 +312,7 @@ def cmd_code(a, s: Settings) -> int:
     except (harnesses.HarnessError, SandboxError) as exc:
         ui.fail(str(exc))
         return 1
-    ui.info(f"opening {h.title} with {target.kilo_model} in {ui.home_path(directory)}")
+    ui.info(f"opening {h.title} with {target.model_ref} in {ui.home_path(directory)}")
     if h.name == "pi" and not a.unsafe_no_sandbox:
         ui.hint("Pi acts without asking; its sandbox keeps writes in this folder and the network local")
     sys.stdout.flush()
@@ -567,7 +570,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("profiles", cmd_profiles, "List profiles: context size, KV cache, memory and speed.")
 
     sp = add("code", cmd_code, "Open the agent's TUI (Pi or Kilo) on the local model in a project.")
-    sp.add_argument("dir", nargs="?", default=".", help="project directory (default: current)")
+    sp.add_argument("-d", "--dir", dest="dir_opt", metavar="DIR",
+                    help="project directory, like the other commands (default: current)")
+    sp.add_argument("dir", nargs="?", default=".", help="project directory, also as -d (default: current)")
     sp.add_argument("-p", "--profile", help=PROFILE_HELP.format(key="default_profile", default="lite"))
     sp.add_argument("-m", "--model", help=MODEL_HELP)
     sp.add_argument("--variant", help="reasoning effort for Pi, e.g. low, medium or high (default high); "

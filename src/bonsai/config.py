@@ -112,7 +112,8 @@ class Profile:
         return f"{APP}-{self.name}"
 
     @property
-    def kilo_model(self) -> str:
+    def model_ref(self) -> str:
+        """provider/model, as both harnesses name it ("bonsai" is the provider bonsai writes)."""
         return f"{KILO_PROVIDER}/{self.model_id}"
 
     @property

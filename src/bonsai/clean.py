@@ -27,7 +27,12 @@ def clean_all(assume_yes: bool = False) -> int:
     needed while they run. Kilo groups sessions by repository, which can't tell eval
     runs apart (they are all clones of one project), so bonsai's sessions are found
     by the titles it gives them. Sessions that are not idle are left alone. Pi keeps a
-    task's sessions in its project, where `bonsai clean` finds them."""
+    task's sessions in its project, where `bonsai clean` finds them; here only the Pi
+    settings folders of projects that no longer exist go."""
+    pruned = harnesses.prune_config_roots()
+    if pruned:
+        ui.ok(f"removed Pi's settings folders of {pruned} project{'s' if pruned != 1 else ''} "
+              "that no longer exist")
     try:
         k = kilo.require_kilo()
     except kilo.KiloError:

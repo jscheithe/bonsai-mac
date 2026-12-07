@@ -194,7 +194,7 @@ class Kilo(Harness):
 
     def _run(self, target, variant: str, project: Path, title: str, agent: str) -> list[str]:
         return [str(self.require()), "run", "--auto", "--format", "json", "--thinking", "--agent", agent,
-                "--model", target.kilo_model, "--variant", variant, "--dir", str(project), "--title", title]
+                "--model", target.model_ref, "--variant", variant, "--dir", str(project), "--title", title]
 
     def task_session(self, project, settings, target, *, variant, title, message, n, daemon=None,
                      unsafe=False) -> Launch:
@@ -214,7 +214,7 @@ class Kilo(Harness):
                        "-f", str(bundle)])
 
     def code(self, project, settings, target, *, variant="", unsafe=False, extra=None) -> Launch:
-        return Launch([str(self.require()), str(project), "--model", target.kilo_model, *(extra or [])])
+        return Launch([str(self.require()), str(project), "--model", target.model_ref, *(extra or [])])
 
     def delete_session(self, project, sid) -> bool:
         from . import kilo
@@ -373,6 +373,40 @@ def config_root(project: Path) -> Path:
     return cfg.state_dir() / "pi" / f"{name}-{key}"
 
 
+PROJECT_FILE = "project"   # in a config root: the project it belongs to (prune_config_roots)
+
+
+def forget_project(project: Path) -> bool:
+    """Delete a project's Pi folders (its config and `bonsai code` sessions). True if any."""
+    root = config_root(project)
+    if not root.is_dir() or root.is_symlink():
+        return False
+    shutil.rmtree(root, ignore_errors=True)
+    return True
+
+
+def prune_config_roots() -> int:
+    """Delete the Pi folders of projects that no longer exist (finished eval runs' clones,
+    deleted folders). Returns how many went."""
+    base = cfg.state_dir() / "pi"
+    gone = 0
+    try:
+        entries = list(os.scandir(base))
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.is_dir(follow_symlinks=False):
+            continue
+        try:
+            project = Path((Path(entry.path) / PROJECT_FILE).read_text().strip())
+        except OSError:
+            continue        # not ours, or from before this file: leave it
+        if project.is_absolute() and not project.exists():
+            shutil.rmtree(entry.path, ignore_errors=True)
+            gone += 1
+    return gone
+
+
 def agent_dir(project: Path, kind: str = "task") -> Path:
     """Pi's --agent-dir: models.json, settings.json, the worker prompt; Pi writes its
     auth store and locks here too."""
@@ -406,6 +440,9 @@ def reset_agent_dir(project: Path, kind: str = "task") -> Path:
     root = config_root(project)
     cfg.state_dir().mkdir(parents=True, exist_ok=True)
     ensure_dir(cfg.state_dir(), root)
+    from .plan import open_for_write
+    with open_for_write(root / PROJECT_FILE, cfg.state_dir()) as fh:
+        fh.write(os.path.realpath(project) + "\n")
     directory = agent_dir(project, kind)
     if directory.is_symlink():
         directory.unlink()
@@ -494,7 +531,7 @@ def worker_system_prompt(target) -> str:
         end = text.find("\n---", 3)
         if end != -1:
             text = text[end + 4:].lstrip("\n")
-    return text.replace("{{TASK_MODEL}}", target.kilo_model).replace("{{TARGET_PCT}}", str(TARGET_PCT))
+    return text.replace("{{TASK_MODEL}}", target.model_ref).replace("{{TARGET_PCT}}", str(TARGET_PCT))
 
 
 def session_id(n: int) -> str:
@@ -584,7 +621,7 @@ def build_argv(project: Path, settings: cfg.Settings, target, variant: str, titl
             "--session-dir", str(session_dir(project)),
             "--session-id", sid,
             "--name", title[:100],
-            "--model", target.kilo_model,
+            "--model", target.model_ref,
             "--thinking", variant if variant in PI_THINKING else "high"]
     argv.append(message)
     env = sandbox.check_env()
@@ -611,7 +648,7 @@ def code_argv(project: Path, settings: cfg.Settings, target, variant: str = "hig
     argv = [exe, "--offline",
             "--agent-dir", str(agent_dir(project, "code")),
             "--session-dir", str(session_dir(project, "code")),
-            "--model", target.kilo_model,
+            "--model", target.model_ref,
             "--thinking", variant if variant in PI_THINKING else "high",
             *(extra or [])]
     # Your shell's tokens and keys stay out, as for tasks; the terminal settings the TUI needs go in.

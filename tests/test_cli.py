@@ -50,10 +50,17 @@ class CliTests(IsolatedTest):
         for option in ("--harness", "--model", "--variant", "--unsafe-no-sandbox"):
             self.assertIn(option, options)
 
+    def test_code_takes_the_folder_as_d_too(self):
+        parser = self._parser(["code"])
+        a = parser.parse_args(["-d", "/tmp"])
+        self.assertEqual((a.dir_opt, a.dir), ("/tmp", "."))
+        a = parser.parse_args(["/tmp"])
+        self.assertEqual((a.dir_opt, a.dir), (None, "/tmp"))
+
     def test_code_kilo_gets_the_model_and_extra_args(self):
         from types import SimpleNamespace as N
-        target = N(profile=None, kilo_model="kilo/deepseek/x")
-        a = N(dir=".", profile=None, model="kilo/deepseek/x", harness="kilo", variant=None,
+        target = N(profile=None, model_ref="kilo/deepseek/x")
+        a = N(dir=".", dir_opt=None, profile=None, model="kilo/deepseek/x", harness="kilo", variant=None,
               unsafe_no_sandbox=False, extra_args=["--continue"])
         with mock.patch("bonsai.preflight.require_kilo_setup", return_value=Path("/bin/kilo")), \
                 mock.patch("bonsai.preflight.resolve_target", return_value=target), \
@@ -67,8 +74,8 @@ class CliTests(IsolatedTest):
 
     def test_code_pi_uses_the_pi_tui_and_its_own_config(self):
         from types import SimpleNamespace as N
-        target = N(profile=mock.Mock(), kilo_model="bonsai/bonsai-lite")
-        a = N(dir=".", profile=None, model="", harness="pi", variant="low",
+        target = N(profile=mock.Mock(), model_ref="bonsai/bonsai-lite")
+        a = N(dir=".", dir_opt=None, profile=None, model="", harness="pi", variant="low",
               unsafe_no_sandbox=False, extra_args=[])
         cwd = Path(".").resolve()
         with mock.patch("bonsai.harness.Pi.require", return_value=Path("/bin/pi")), \

@@ -18,7 +18,7 @@ from .config import Profile, Settings
 @dataclass
 class Target:
     """What a run talks to: a local bonsai profile, or any other model configured in Kilo."""
-    kilo_model: str
+    model_ref: str                # provider/model, e.g. bonsai/bonsai-long
     name: str                     # recorded in logs: profile name or provider/model
     label: str                    # shown in the banner
     context: int = 0              # 0 = unknown (other models)
@@ -26,7 +26,7 @@ class Target:
 
     @classmethod
     def local(cls, p: Profile) -> "Target":
-        return cls(p.kilo_model, p.name, f"{p.model_id} ({p.label})", p.context, p)
+        return cls(p.model_ref, p.name, f"{p.model_id} ({p.label})", p.context, p)
 
     @classmethod
     def other(cls, model: str) -> "Target":

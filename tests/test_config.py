@@ -11,7 +11,7 @@ class ProfileTests(unittest.TestCase):
     def test_profile_ids_and_budgets(self):
         long = cfg.PROFILES["long"]
         self.assertEqual(long.model_id, "bonsai-long")
-        self.assertEqual(long.kilo_model, "bonsai/bonsai-long")
+        self.assertEqual(long.model_ref, "bonsai/bonsai-long")
         from bonsai import harness
         self.assertEqual(harness.get("kilo").room(long), 98304 - 8192 - 2048 - cfg.KILO_PROMPT_TOKENS)
 

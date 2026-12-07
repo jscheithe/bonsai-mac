@@ -115,6 +115,8 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
                 failed += 1
                 ui.warn(f"{folder.name}: {exc}")
         sp.update(text=f"deleted {gone} run{'s' if gone != 1 else ''}, {ui.size(sum(sizes.values()))}")
+    from .. import harness as harnesses
+    harnesses.prune_config_roots()      # the Pi settings folders of the clones just deleted
     if not k and any(sessions.values()):
         ui.hint("Kilo isn't installed here, so the runs' Kilo sessions were left alone")
     if tracked:

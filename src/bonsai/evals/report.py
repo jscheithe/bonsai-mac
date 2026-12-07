@@ -355,15 +355,18 @@ def finalize(rdir: Path, root: Path, unsafe: bool = False) -> None:
 
 def drop_sessions(rdir: Path) -> None:
     """Delete the run's agent sessions once its logs are collected: logs/ keeps
-    everything that happened in them, and no eval session is ever resumed."""
+    everything that happened in them, and no eval session is ever resumed. A Pi run's
+    settings folder goes too."""
     from .. import harness as harnesses
-    sessions = _run_sessions(rdir)
-    if not sessions:
-        return
     try:
         name = read_info(rdir).get("harness") or "kilo"
     except (OSError, ValueError):
         name = "kilo"
+    if name == "pi":
+        harnesses.forget_project(rdir / "repo")
+    sessions = _run_sessions(rdir)
+    if not sessions:
+        return
     h = harnesses.get(name)
     if name == "kilo" and not cfg.find_kilo():
         return

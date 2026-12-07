@@ -91,7 +91,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     info = {
         "id": run_id, "problem": problem, "mode": mode, "harness": harness,
         "profile": target.profile.name if target.profile else None,
-        "model": target.kilo_model, "local": target.profile is not None,
+        "model": target.model_ref, "local": target.profile is not None,
         "context": target.context or None, "kv": target.profile.kv if target.profile else None,
         "kv_v": (target.profile.kv_v or None) if target.profile else None,
         "ubatch": target.profile.ubatch if target.profile else None,
@@ -117,7 +117,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         if mode == "multi":
             opts = TaskOptions(directory=repo, goal=prompt, variant=variant,
                                profile=target.profile.name if target.profile else "",
-                               model="" if target.profile else target.kilo_model,
+                               model="" if target.profile else target.model_ref,
                                harness=harness, commit=True, max_iter=int(spec.get("max_iter", 30)),
                                max_minutes=limit, verbose=verbose,
                                unsafe_no_sandbox=unsafe, quiet_preflight=True,

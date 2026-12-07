@@ -70,7 +70,7 @@ class HarnessNameTests(unittest.TestCase):
 
     def test_worker_prompt_has_no_frontmatter_or_placeholders(self):
         from types import SimpleNamespace
-        text = harness.worker_system_prompt(SimpleNamespace(kilo_model="bonsai/bonsai-lite"))
+        text = harness.worker_system_prompt(SimpleNamespace(model_ref="bonsai/bonsai-lite"))
         self.assertFalse(text.startswith("---"))
         self.assertNotIn("{{", text)
         self.assertIn("bonsai-task", text)
@@ -287,7 +287,7 @@ class PiCodeTests(IsolatedTest):
         from bonsai.config import Settings
         settings = Settings.load()
         profile = settings.profile("lite")
-        target = SimpleNamespace(profile=profile, kilo_model=profile.kilo_model)
+        target = SimpleNamespace(profile=profile, model_ref=profile.model_ref)
         project = self.tmp / "proj"
         project.mkdir()
         with mock.patch.object(harness, "require_pi", return_value="/bin/pi"), \
@@ -312,7 +312,7 @@ class PiSecurityTests(IsolatedTest):
         from bonsai.config import Settings
         self.settings = Settings.load()
         profile = self.settings.profile("lite")
-        self.target = SimpleNamespace(profile=profile, kilo_model=profile.kilo_model)
+        self.target = SimpleNamespace(profile=profile, model_ref=profile.model_ref)
         self.project = self.tmp / "proj"
         self.project.mkdir()
 
@@ -372,6 +372,22 @@ class PiSecurityTests(IsolatedTest):
         self.assertEqual(sb.network, (f"localhost:{self.settings.port}",))
         self.assertIn(self.project / ".git/hooks", sb.protected)
         self.assertIn(harness.agent_dir(self.project), sb.writable)
+
+    def test_folders_of_projects_that_are_gone_are_pruned(self):
+        gone = self.tmp / "gone"
+        gone.mkdir()
+        harness.ensure_pi_config(gone, self.settings, self.target)
+        harness.ensure_pi_config(self.project, self.settings, self.target)
+        foreign = harness.config_root(self.project).parent / "not-ours"
+        foreign.mkdir()
+        import shutil
+        shutil.rmtree(gone)
+        self.assertEqual(harness.prune_config_roots(), 1)
+        self.assertFalse(harness.config_root(gone).exists())
+        self.assertTrue(harness.config_root(self.project).exists())
+        self.assertTrue(foreign.exists())       # no project file: not bonsai's to judge
+        self.assertTrue(harness.forget_project(self.project))
+        self.assertFalse(harness.config_root(self.project).exists())
 
     def test_session_ids_from_logs_are_not_globs(self):
         sessions = harness.session_dir(self.project)
