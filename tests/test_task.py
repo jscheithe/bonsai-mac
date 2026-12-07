@@ -836,18 +836,44 @@ class PiTaskLoopTests(IsolatedTest):
         runs = self.runs()
         self.assertEqual(len(runs), 3)
         first = runs[0]
-        self.assertEqual(first[:2], ["--mode", "json"])
+        self.assertEqual(first[:2], ["--mode", "rpc"])      # the prompt goes in on stdin
         for flag in ("--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--offline"):
             self.assertIn(flag, first)
         agent = Path(first[first.index("--agent-dir") + 1])
         self.assertNotIn(self.project.resolve(), agent.parents)          # Pi's config is outside the project
         self.assertIn("context is full", out)                             # the overflow ended the session ...
         self.assertNotIn("T1 failed", out)                                # ... and it was not a failure
-        self.assertIn("previous session on T1 filled its context", runs[2][-1])
+        self.assertEqual(runs[2][-2:], ["--thinking", "high"])   # the message is not in argv
         records = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
         self.assertEqual([r["harness"] for r in records], ["pi"] * 3)
         self.assertTrue(records[1]["context_full"])
         self.assertIn("harness Pi", out.replace("  ", " ").replace("  ", " "))
+
+    def test_a_steering_message_reaches_the_running_session(self):
+        from bonsai import steer
+        (self.fake / "script.json").write_text(json.dumps([
+            {"shell": [f"{sys.executable} {self.tmp / 'add_tasks.py'} T1",
+                       "bonsai checkpoint --task T0 --status done"]},
+            {"shell": ["bonsai checkpoint --task T1 --status done"], "await_steer": True},
+        ]))
+        steer.send(self.project, "left over from an earlier run")     # dropped when the run starts
+
+        def typed_meanwhile():       # `bonsai steer` from another terminal while T1 works
+            import time
+            for _ in range(200):
+                if (self.fake / "waiting").exists():
+                    steer.send(self.project, "the tests are in tests/")
+                    return
+                time.sleep(0.05)
+        import threading
+        threading.Thread(target=typed_meanwhile, daemon=True).start()
+        rc, out = self.capture(task.run_task, task.TaskOptions(directory=self.project, goal="Build it",
+                                                               unsafe_no_sandbox=True), self.settings)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.fake / "steered.txt").read_text().strip(), "the tests are in tests/")
+        self.assertIn("↪ you:", out)
+        self.assertIn("the tests are in tests/", out)
+        self.assertIn('bonsai steer "…"', out)
 
 
 class ActiveRunTests(IsolatedTest):

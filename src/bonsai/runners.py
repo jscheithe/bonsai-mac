@@ -22,14 +22,15 @@ def runners_dir() -> Path:
     return cfg.state_dir() / "runners"
 
 
-def register(project: Path, local: bool, daemon: bool = False, profile: str = "", kind: str = "task") -> dict:
+def register(project: Path, local: bool, daemon: bool = False, profile: str = "", kind: str = "task",
+             harness: str = "") -> dict:
     """Note this process as running sessions in `project`.
 
     kind "task": a `bonsai task` loop, which holds the plan lock; "single": a single-session
     eval run, which has no plan. `local`: it uses the local model server; `daemon`: its
-    sessions live in Kilo's daemon."""
+    sessions live in Kilo's daemon; `harness`: pi or kilo (`bonsai steer` needs to know)."""
     info = {"project": str(project), "pid": os.getpid(), "local": local, "daemon": daemon, "profile": profile,
-            "kind": kind, "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            "kind": kind, "harness": harness, "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
     runners_dir().mkdir(parents=True, exist_ok=True)
     (runners_dir() / f"{os.getpid()}.json").write_text(json.dumps(info) + "\n")
     return info

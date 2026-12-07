@@ -130,7 +130,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             if not h.check_sandbox(repo, settings, unsafe, quiet=True):   # the clone's own kilo.json too
                 raise EvalError(f"{h.title}'s sandbox is required for auto-approved runs")
             runners.register(repo, local=target.profile is not None,
-                             profile=target.profile.name if target.profile else "", kind="single")
+                             profile=target.profile.name if target.profile else "", kind="single",
+                             harness=harness)
             ensure_target(settings, target, sync_kilo=harness == "kilo")
             log = rdir / "logs" / "iter-01.jsonl"
             launch = h.single_session(repo, settings, target, variant=variant, title=f"eval {run_id}",

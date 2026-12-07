@@ -21,6 +21,7 @@ COMMANDS = [
     ("While it works", [
         ("status", "server, loaded model, memory, the task here"),
         ("watch [--tui]", "follow the running task, from any terminal"),
+        ('steer "message"', "tell the working agent something, without stopping it"),
         ("clean [--all]", "delete the agent sessions task runs left behind"),
     ]),
     ("Model server", [
@@ -357,6 +358,40 @@ def cmd_watch(a, s: Settings) -> int:
     return watch(watch_target(a.dir), s, tui=a.tui, replay=a.lines, follow=not a.dir, verbose=a.verbose)
 
 
+def cmd_steer(a, s: Settings) -> int:
+    from . import steer
+    from .watch import harness_of, runner_of, watch_target
+    project = watch_target(a.dir)
+    run = runner_of(project)
+    if run is None:
+        ui.fail(f"no task or eval run is going on in {ui.home_path(project)}")
+        ui.hint("bonsai status shows what runs; steer one elsewhere with -d <project>")
+        return 1
+    project = Path(run["project"])
+    harness = run.get("harness") or harness_of(project) or "kilo"
+    if harness != "pi":
+        ui.fail("this run uses Kilo, which takes steering in its own view")
+        if run.get("daemon", True):
+            ui.hint("bonsai watch --tui, then type your message there")
+        else:
+            ui.hint("it was started with --no-daemon, so nothing can reach its sessions; "
+                    "stop it (Ctrl-C) and edit .bonsai/PLAN.md instead")
+        return 1
+    message = " ".join(a.message).strip()
+    if message == "-":
+        message = sys.stdin.read().strip()
+    if not message:
+        ui.fail('say what the agent should know: bonsai steer "use the existing helper in util.c"')
+        return 2
+    if len(message) > steer.MAX_CHARS:
+        ui.warn(f"long message: only the first {steer.MAX_CHARS} characters go to the agent")
+    steer.send(project, message)
+    ui.ok(f"sent to the agent in {ui.home_path(project)}")
+    ui.hint("it arrives after the agent's current tool calls; if this session is ending, the next one gets it")
+    ui.hint("follow the effect: bonsai watch")
+    return 0
+
+
 def cmd_clean(a, s: Settings) -> int:
     from .clean import clean, clean_all
     if a.all:
@@ -616,6 +651,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-n", "--lines", type=int, default=30, help="lines of history to replay (default 30)")
     sp.add_argument("-v", "--verbose", action="store_true",
                     help="show every thought, the whole tool command, its output and diffs")
+
+    sp = add("steer", cmd_steer,
+             "Tell the agent of the running task or eval run something, without stopping it (Pi; "
+             "with Kilo, type into `bonsai watch --tui`).",
+             epilog='examples:\n  bonsai steer "the tests are in tests/, not test/"\n'
+                    '  bonsai steer "skip the docs; T7 only needs the code"\n'
+                    "  bonsai steer - < note.txt",
+             formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp.add_argument("message", nargs="*", help="what to tell it (- reads it from stdin)")
+    sp.add_argument("-d", "--dir", help="project or eval run (default: the running one)")
 
     sp = add("clean", cmd_clean, "Delete the agent sessions `bonsai task` left in this project, "
              "or with --all every session bonsai left in Kilo.",

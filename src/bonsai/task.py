@@ -327,6 +327,10 @@ def print_banner(plan: Plan, state: dict, target: preflight.Target, daemon: kilo
         f"{ui.muted('watch   ')}bonsai watch" + (" [--tui]" if daemon else "")
         + ui.muted("   (from any other terminal)"),
     ]
+    if opts.harness == "pi":
+        lines.append(f"{ui.muted('steer   ')}bonsai steer \"…\"" + ui.muted("   (tell the agent something)"))
+    elif daemon:
+        lines.append(f"{ui.muted('steer   ')}type into bonsai watch --tui")
     ui.logo([ui.clip(line, room) for line in lines])
 
 
@@ -503,7 +507,10 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
         return 1
     runners.register(plan.project, local=profile is not None,
                      daemon=opts.use_daemon and h.has_daemon,
-                     profile=profile.name if profile else "")
+                     profile=profile.name if profile else "", harness=h.name)
+    if h.name == "pi":
+        from . import steer
+        steer.clear(plan.project)       # messages for a run that is over are stale
 
     caffeinate = proc.keep_awake()
     daemon = None

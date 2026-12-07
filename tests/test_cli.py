@@ -280,3 +280,33 @@ class CliTests(IsolatedTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SteerTests(IsolatedTest):
+    def run_steer(self, *argv):
+        return self.capture(cli.main, ["steer", *argv])
+
+    def test_no_run_here(self):
+        rc, out = self.run_steer("-d", str(self.tmp), "hello")
+        self.assertEqual(rc, 1)
+        self.assertIn("no task or eval run is going on", out)
+
+    def test_a_kilo_run_points_to_its_tui(self):
+        run = {"project": str(self.tmp), "pid": 1, "kind": "task", "harness": "kilo", "daemon": True}
+        with mock.patch("bonsai.watch.runner_of", return_value=run):
+            rc, out = self.run_steer("-d", str(self.tmp), "hello")
+        self.assertEqual(rc, 1)
+        self.assertIn("bonsai watch --tui", out)
+
+    def test_a_pi_run_gets_the_message(self):
+        from bonsai import steer
+        project = self.tmp / "proj"
+        project.mkdir()
+        run = {"project": str(project), "pid": 1, "kind": "task", "harness": "pi"}
+        with mock.patch("bonsai.watch.runner_of", return_value=run):
+            rc, out = self.run_steer("-d", str(project), "use", "util.c")
+        self.assertEqual(rc, 0, out)
+        inbox = steer.inbox(project)
+        self.assertNotIn(project, inbox.parents)           # the agent can't write it
+        self.assertEqual(steer.take(inbox), ["use util.c"])
+        self.assertEqual(steer.take(inbox), [])

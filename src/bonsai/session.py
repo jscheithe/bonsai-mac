@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from . import events, harness as harnesses, server, summary, ui
+from . import events, harness as harnesses, server, steer, summary, ui
 from .config import Settings
 from .plan import PlanError, ensure_dir, open_for_write
 
@@ -105,9 +105,10 @@ def run_session(launch, log_path: Path, *, root: str = "",
     `harness`: "kilo" (raw events already in Kilo's shape) or "pi" (translated on the way in).
     """
     if isinstance(launch, list):
-        argv, env, cwd = launch, None, None
+        argv, env, cwd, prompt, sid, inbox = launch, None, None, None, "", None
     else:
         argv, env, cwd = launch.argv, launch.env, launch.cwd
+        prompt, sid, inbox = launch.prompt, launch.session_id, launch.steer_inbox
     if status_every is None:
         status_every = status_interval()
     if log_root is None:
@@ -120,11 +121,36 @@ def run_session(launch, log_path: Path, *, root: str = "",
     start = time.monotonic()
     trusted = log_root
     with open_for_write(log_path, trusted) as log, open_for_write(err_path, trusted) as err:
-        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err, stdin=subprocess.DEVNULL,
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err,
+                                stdin=subprocess.PIPE if prompt is not None else subprocess.DEVNULL,
                                 text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
                                 cwd=str(cwd) if cwd else None, start_new_session=True)
-        adapter = harnesses.PiAdapter() if harness == "pi" else None
+        adapter = harnesses.PiAdapter(session_id=sid) if harness == "pi" else None
         log_lock = threading.Lock()
+        stdin_lock = threading.Lock()
+
+        def command(record: dict) -> bool:
+            """Send one RPC record; False once stdin is closed (the agent settled or exited)."""
+            with stdin_lock:
+                if proc.stdin is None or proc.stdin.closed:
+                    return False
+                try:
+                    proc.stdin.write(json.dumps(record, ensure_ascii=False) + "\n")
+                    proc.stdin.flush()
+                    return True
+                except (BrokenPipeError, OSError, ValueError):
+                    return False
+
+        def close_stdin() -> None:
+            with stdin_lock:
+                if proc.stdin is not None and not proc.stdin.closed:
+                    try:
+                        proc.stdin.close()
+                    except OSError:
+                        pass
+
+        if prompt is not None:
+            command({"id": "prompt", "type": "prompt", "message": prompt})
 
         def write_log(text: str) -> None:
             with log_lock:
@@ -144,6 +170,8 @@ def run_session(launch, log_path: Path, *, root: str = "",
                 ev = events.parse(line)
                 if ev is None:
                     continue
+                if ev.get("type") == "agent_settled":
+                    close_stdin()       # RPC mode: nothing more to send, so Pi exits
                 for out in adapter.feed(ev):
                     text = json.dumps(out, ensure_ascii=False) + "\n"
                     write_log(text)
@@ -210,6 +238,17 @@ def run_session(launch, log_path: Path, *, root: str = "",
                             if abort and stats.session_id:
                                 abort(stats.session_id)
                             _terminate(proc)
+                if inbox is not None and not ended:
+                    for msg in steer.take(inbox):
+                        if not command({"type": "steer", "message": msg}):
+                            steer.put(inbox, msg)    # this session is done: the next one gets it
+                            ui.say(f"    {ui.accent('↪')} " + ui.muted("steering kept for the next session: "
+                                                                        + ui.shorten(msg, 100)))
+                            break
+                        ui.say(f"    {ui.accent('↪')} " + ui.muted("steering, delivered after the current "
+                                                                    "tool calls: " + ui.shorten(msg, 100)))
+                        write_log(json.dumps({"type": "status", "timestamp": int(time.time() * 1000),
+                                              "text": "steering queued: " + msg}, ensure_ascii=False) + "\n")
                 if deadline is not None and not ended and time.monotonic() >= deadline:
                     ended = TIME_LIMIT
                     ui.say(f"    {ui.warn_text('↳')} {ui.muted('ending the session: ' + ended)}")
@@ -256,6 +295,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
                     os.killpg(proc.pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
                     pass
+        close_stdin()
         rc = proc.wait()
         t.join(timeout=2)
         if proc.stdout and not t.is_alive():

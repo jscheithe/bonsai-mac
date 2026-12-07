@@ -67,10 +67,17 @@ class HarnessError(RuntimeError):
 
 @dataclass
 class Launch:
-    """How to start one session: the command, its environment (None: bonsai's own) and folder."""
+    """How to start one session: the command, its environment (None: bonsai's own) and folder.
+
+    `prompt`: for a harness in RPC mode (Pi), the first message goes in on stdin instead of
+    argv, and stdin stays open for steering messages from `steer_inbox` (steer.py) until the
+    agent has settled."""
     argv: list[str]
     env: dict | None = None
     cwd: Path | None = None
+    prompt: str | None = None
+    session_id: str = ""
+    steer_inbox: Path | None = None
 
 
 def _local(target) -> bool:
@@ -259,15 +266,19 @@ class Pi(Harness):
 
     def task_session(self, project, settings, target, *, variant, title, message, n, daemon=None,
                      unsafe=False) -> Launch:
-        argv, env, cwd, _ = build_argv(project, settings, target, variant, title, session_id(n), message,
-                                       unsafe=unsafe)
-        return Launch(argv, env, cwd)
+        from . import steer
+        sid = session_id(n)
+        argv, env, cwd, _ = build_argv(project, settings, target, variant, title, sid, message,
+                                       unsafe=unsafe, rpc=True)
+        return Launch(argv, env, cwd, prompt=message, session_id=sid, steer_inbox=steer.inbox(project))
 
     def single_session(self, project, settings, target, *, variant, title, prompt, agent="",
                        unsafe=False) -> Launch:
-        argv, env, cwd, _ = build_argv(project, settings, target, variant, title, session_id(1), prompt,
-                                       worker_prompt=False, unsafe=unsafe)
-        return Launch(argv, env, cwd)
+        from . import steer
+        sid = session_id(1)
+        argv, env, cwd, _ = build_argv(project, settings, target, variant, title, sid, prompt,
+                                       worker_prompt=False, unsafe=unsafe, rpc=True)
+        return Launch(argv, env, cwd, prompt=prompt, session_id=sid, steer_inbox=steer.inbox(project))
 
     def analysis_session(self, model, bundle, folder, title) -> Launch:
         # Your own Pi with your own providers and sign-ins, and no tools: it only reads the
@@ -606,15 +617,17 @@ def require_pi_sandbox(project: Path, settings: cfg.Settings, unsafe: bool = Fal
 
 
 def build_argv(project: Path, settings: cfg.Settings, target, variant: str, title: str,
-               sid: str, message: str, *, worker_prompt: bool = True,
-               unsafe: bool = False) -> tuple[list[str], dict, Path, sandbox.Sandbox | None]:
-    """(argv, env, cwd, sandbox) for one Pi session."""
+               sid: str, message: str, *, worker_prompt: bool = True, unsafe: bool = False,
+               rpc: bool = False) -> tuple[list[str], dict, Path, sandbox.Sandbox | None]:
+    """(argv, env, cwd, sandbox) for one Pi session. `rpc`: RPC mode, where the message goes
+    in on stdin (Launch.prompt) and steering messages can follow; else JSON mode with the
+    message as the last argument."""
     exe = str(Path(require_pi()).resolve())
     profile = target.profile
     if profile is None:
         raise HarnessError("the pi harness currently supports bonsai's local profiles only")
     ensure_pi_config(project, settings, target, worker_prompt=worker_prompt)
-    argv = [exe, "--mode", "json", "--offline", "--no-approve",
+    argv = [exe, "--mode", "rpc" if rpc else "json", "--offline", "--no-approve",
             "--no-extensions", "--no-mcp", "--no-skills", "--no-prompt-templates",
             "--no-context-files", "--tools", PI_TOOLS,
             "--agent-dir", str(agent_dir(project)),
@@ -623,7 +636,8 @@ def build_argv(project: Path, settings: cfg.Settings, target, variant: str, titl
             "--name", title[:100],
             "--model", target.model_ref,
             "--thinking", variant if variant in PI_THINKING else "high"]
-    argv.append(message)
+    if not rpc:
+        argv.append(message)
     env = sandbox.check_env()
     cache = tmp_dir(project) / "cache"
     env.update({"BONSAI_PI_API_KEY": server.api_key(), "TMPDIR": str(tmp_dir(project)),
@@ -690,19 +704,38 @@ def delete_session(project: Path, sid: str) -> bool:
 # Pi JSON events -> the Kilo-shaped events the rest of bonsai reads
 
 class PiAdapter:
-    """Translate Pi's JSON mode into Kilo-like step_finish/tool_use/text events."""
+    """Translate Pi's JSON and RPC modes into Kilo-like step_finish/tool_use/text events.
 
-    def __init__(self, clock=time.monotonic):
+    RPC mode has no session header, so `session_id` (the id bonsai chose) stands in for
+    it; a user message after the first is a steering message (type "steer")."""
+
+    def __init__(self, clock=time.monotonic, session_id: str = ""):
         self._clock = clock
         self._assistant_start: float | None = None
         self._first_token: float | None = None
         self._tool_calls: dict[str, tuple[str, dict]] = {}
+        self._session_id = session_id
+        self._announced = False
+        self._user_messages = 0
 
     def feed(self, ev: dict) -> list[dict]:
         kind = ev.get("type")
         if kind == "session":
+            self._announced = True
             return [{"type": "session", "sessionID": ev.get("id"),
                      "timestamp": _iso_ms(ev.get("timestamp"))}]
+        out = []
+        if not self._announced and self._session_id:
+            self._announced = True
+            out.append({"type": "session", "sessionID": self._session_id,
+                        "timestamp": int(time.time() * 1000)})
+        return out + self._feed(kind, ev)
+
+    def _feed(self, kind, ev: dict) -> list[dict]:
+        if kind == "response":
+            if ev.get("success") is False:
+                return [_error(f"Pi refused `{ev.get('command')}`: {ev.get('error') or 'no reason given'}", None)]
+            return []
         if kind == "message_start":
             msg = ev.get("message") or {}
             if msg.get("role") == "assistant":
@@ -719,6 +752,14 @@ class PiAdapter:
             return []
         if kind == "message_end":
             msg = ev.get("message") or {}
+            if msg.get("role") == "user":
+                self._user_messages += 1
+                if self._user_messages > 1:
+                    text = "\n".join(str(b.get("text") or "") for b in msg.get("content") or []
+                                     if isinstance(b, dict) and b.get("type") == "text")
+                    return [{"type": "steer", "timestamp": _ms(msg.get("timestamp")),
+                             "part": {"type": "steer", "text": text.strip()}}]
+                return []
             if msg.get("role") != "assistant":
                 return []
             return self._assistant(msg)

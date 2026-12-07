@@ -8,7 +8,11 @@ so the fake finds its files through HOME):
     {"shell": ["bonsai checkpoint …"],   # commands run in the working directory first
      "total": 16000,                      # the context after the assistant's step
      "error": "",                         # an assistant message that failed with this text
+     "await_steer": false,                # RPC mode: wait for a steer record after the tool call
      "exit": 0}
+
+In RPC mode (`--mode rpc`, what bonsai uses) the prompt arrives on stdin, there is no
+session header, and the fake exits once stdin closes after `agent_settled`, like Pi.
 
 Every invocation's argv is appended to ~/.fake-pi/pi.log.
 """
@@ -33,6 +37,12 @@ counter = os.path.join(home, "script.json.n")
 n = int(open(counter).read()) if os.path.exists(counter) else 0
 open(counter, "w").write(str(n + 1))
 step = script[n] if n < len(script) else {}
+rpc = "rpc" in args
+if rpc:
+    first = json.loads(sys.stdin.readline())
+    assert first.get("type") == "prompt", first
+    print(json.dumps({"type": "response", "command": "prompt", "success": True,
+                      "data": {"disposition": "started"}}), flush=True)
 for cmd in step.get("shell", []):
     subprocess.run(cmd, shell=True, check=False)
 
@@ -44,7 +54,9 @@ def emit(ev):
     print(json.dumps(ev), flush=True)
 
 
-emit({"type": "session", "id": sid, "timestamp": "2026-12-07T10:00:00Z"})
+if not rpc:
+    emit({"type": "session", "id": sid, "timestamp": "2026-12-07T10:00:00Z"})
+emit({"type": "message_end", "message": {"role": "user", "content": [{"type": "text", "text": "prompt"}]}})
 total = int(step.get("total", 16000))
 emit({"type": "message_start", "message": {"role": "assistant"}})
 emit({"type": "message_end", "message": {
@@ -55,8 +67,27 @@ emit({"type": "tool_execution_start", "toolCallId": "c1", "toolName": "bash",
       "args": {"command": "bonsai checkpoint"}})
 emit({"type": "tool_execution_end", "toolCallId": "c1", "toolName": "bash", "isError": False,
       "result": {"content": [{"type": "text", "text": "ok"}], "details": {"exitCode": 0}}, "timestamp": now})
+if rpc and step.get("await_steer"):
+    import select
+    open(os.path.join(home, "waiting"), "w").close()
+    ready, _, _ = select.select([sys.stdin], [], [], 20)
+    if not ready:
+        print("no steer arrived", file=sys.stderr)
+        sys.exit(3)
+    record = json.loads(sys.stdin.readline())
+    assert record.get("type") == "steer", record
+    with open(os.path.join(home, "steered.txt"), "a") as fh:
+        fh.write(record["message"] + "\n")
+    emit({"type": "message_end", "message": {"role": "user", "timestamp": now,
+                                             "content": [{"type": "text", "text": record["message"]}]}})
+    emit({"type": "message_end", "message": {
+        "role": "assistant", "timestamp": now, "stopReason": "stop", "content": [{"type": "text", "text": "ok"}],
+        "usage": {"input": 10, "output": 5, "cacheRead": total, "cacheWrite": 0, "totalTokens": total + 15}}})
 if step.get("error"):
     emit({"type": "message_end", "message": {
         "role": "assistant", "timestamp": now, "stopReason": "error", "errorMessage": step["error"],
         "content": [], "usage": {"input": 0, "output": 0, "totalTokens": 0}}})
+if rpc:
+    emit({"type": "agent_settled", "aborted": False})
+    sys.stdin.read()        # Pi exits once bonsai closes stdin
 sys.exit(step.get("exit", 0))
