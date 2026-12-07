@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.5.0 (2026-12-07)
+
+The `harness-16g` suite chose the defaults: with Pi, `bonsai task` runs on
+`fast`, 48K with an f16 cache, which finished the reference job in 3.9 h where
+`long` took 5.9 and 8.5 h. Plans are sized to the goal instead of 8-20 tasks,
+and `local-16g` is one night of the defaults, to run and share.
+
+### Upgrading
+
+- `bonsai task`'s default profile now depends on the harness: `fast` with Pi,
+  `long` with Kilo (whose ~15K prompt leaves too little of 48K). Earlier
+  versions of `bonsai setup` wrote `"task_profile": "long"` into
+  `~/.config/bonsai/config.json`, which keeps `long` for both: delete that line
+  (or set it to `""`) to get the new defaults.
+- `fast` wires ~13.3 GB. `bonsai task` says so when it starts; with a browser
+  or other big apps open, use `-p long`.
+- The `local` suite is gone: `local-16g` replaces it, and `hard-16g` holds the
+  hard problem.
+
+### Profiles
+
+- `fast` takes the settings of harness-16g's `fast48b`: an 8K output limit and a
+  2K reasoning budget (was 4K and 1K, which cut off 13-25% of steps at 25-40K
+  context). `lite` gets the same; it stays the `bonsai code` default. With Kilo
+  that leaves `lite` ~24K tokens for the work instead of ~28K.
+- `fast64`, new and experimental: f16 at 64K (`-ub 256`), 13.3 GB wired in a
+  benchmark, no task run yet.
+- `bonsai profiles` marks the task default for the harness in use.
+
+### Planning
+
+- The worker prompt, the T0 message and `PLAN.md`'s policy no longer ask for
+  8-20 tasks. Planners read that as a floor: on a one-function problem they
+  padded the plan to 8-10 tasks of 5-15 minutes, each paying a session start
+  and a fresh read of the plan (1h35m-2h15m against 49 minutes in one session). A
+  task should now be worth a session (~10-40 minutes); one function with tests
+  is 2-4 tasks, a small API 6-10, and a declaration alone, one or two test cases
+  or a build alone are merged into a neighbour.
+
+### Evals
+
+- `local-16g`: benchmarks of `lite` and `fast`, `bonsai code`'s default on the
+  easy problem, and `bonsai task`'s default on the easy and the medium one.
+  About 6-7 h, at most 10.
+- `hard-16g`: the hard problem on `fast` and `fast64`.
+- `next-16g`: `lite` as a task profile on Pi, a 1K reasoning budget and low
+  effort, on the medium problem.
+- harness-16g's final analysis (`evals/passes/harness-16g/…/analysis.md`).
+
 ## 0.4.0 (2026-12-07)
 
 bonsai works with Pi or Kilo, and either one alone is enough. It picks Pi when

@@ -12,6 +12,7 @@ it includes ~2 GB that macOS wires anyway. Numbers vary from run to run. Run
 |---|---:|---|---:|---:|---:|---:|---:|---|
 | fast | 48K | f16 | 7,498 | ~63 | 8.70 | 13.3 GB | 13-17% | yes |
 | fast | 48K | f16 | 23,878 | ~55 | 7.86 | 13.3 GB | 9-17% | yes |
+| fast, task run (Pi, harness-16g) | 48K | f16 | 10-39K | – | 8.5 → 7.4 | 12.7 median, 13.3 peak | ≥0.5 GB | task default with Pi |
 | lite | 48K | q4_0 | 3,995 | 64.5 | 8.33 | 10.1 GB | 31% | yes |
 | lite | 48K | q4_0 | 20,399 | 56.4 | 5.83 | 10.3 GB | 27% | yes |
 | lite, browser open | 48K | q4_0 | 23,865 | 54.5 | 5.69 | 11.2 GB peak | 0.01 GB free, 5.2 GB swap | yes |
@@ -23,7 +24,7 @@ it includes ~2 GB that macOS wires anyway. Numbers vary from run to run. Run
 | 64K, K f16 / V q4 (harness-16g) | 64K | f16/q4_0 | 7,537 | 18.0 | 3.77 | 11.9 GB | – | no |
 | 64K, K q4 / V f16 (harness-16g) | 64K | q4_0/f16 | 7,535 | 31.2 | 5.20 | 11.8 GB | – | no |
 | 64K f16 | 64K | f16 | 7,498 | ~68 | 5.08 | 13.8 GB | 6-10% | no (before the host-cache fix) |
-| 64K f16, -ub 256 (harness-16g) | 64K | f16 | 58,167 | 47.7 | 6.19 | 13.2-13.3 GB | 0.4-0.6 GB | not yet (see below) |
+| fast64 (64K f16, -ub 256, harness-16g) | 64K | f16 | 58,167 | 47.7 | 6.19 | 13.2-13.3 GB | 0.4-0.6 GB | experimental |
 | 64K q8 | 64K | q8_0 | 15,411 | 60.1 | 4.55 | 11.7 GB | – | no |
 | LM Studio app | 32K | f16 | 14,966 | 60.7 | 7.89 | 12.9 GB | 9% | no |
 
@@ -48,17 +49,20 @@ load. GPU buffers are wired on the first request, so measure after sending one.
 
 ### Choosing profiles
 
-The four profiles sit on the useful frontier:
+The five profiles sit on the useful frontier:
 
 - f16 KV is the fastest at long context. q4_0 KV saves memory but decodes 20%
   slower at 15K tokens and 35% slower at 43K. q8_0 is slower than both, so it is
   not offered (see the table below).
 - 48K is the smallest window that works with Kilo in `bonsai code`: its prompt
-  plus tool definitions take ~15K tokens, and the output reserve takes 4-8K.
-  For `bonsai task` it is too small (debug-16g: `fast` restarted three tasks at
-  full context and `lite` six, and `lite` failed); use `long`.
-- Above ~13.3 GB wired the machine slows down sharply, so `fast` is the most
-  aggressive setting. Everything else stays at or below ~12.3 GB.
+  plus tool definitions take ~15K tokens, and the output reserve takes 8K.
+  For `bonsai task` on Kilo it is too small (debug-16g: `fast` restarted three
+  tasks at full context and `lite` six, and `lite` failed), so Kilo's task
+  default is `long`. Pi's ~4K prompt leaves ~39K, and `fast` became the task
+  default with Pi (harness-16g: 44/44 in 3.9 h, one restart at full context).
+- Above ~13.3 GB wired the machine slows down sharply, so `fast` and `fast64`
+  are the most aggressive settings; they need an otherwise idle Mac.
+  `lite` and `long` stay at or below ~12.2 GB.
 
 A 14-hour task run on `long` (December 2026) answered the open question about
 its memory: wired peaked at 12.0-12.8 GB per session. Its decode speed depended
@@ -105,9 +109,11 @@ and `evals/passes/harness-16g/<pass>/analysis.md`; the tables in the
   task runs: 6.6 tok/s below 16K, 5.0 at 32-40K, 4.5 at 40-48K, 3.3 at 64-96K,
   2.6 above 96K. f16: 8.3 falling to 7.1 at 40-48K. A harness or setting that
   keeps the context shallow is faster for that reason alone.
-- **Defaults.** `long` stays the task default: `max` gave the same results an
-  hour slower; `fast`'s faster decode was eaten by context-full restarts; one
-  session on `max` passed but took 6.9 h (deep context) and wired up to 13.4 GB.
+- **Defaults.** debug-16g kept `long` as the task default (on Kilo): `max`
+  gave the same results an hour slower; `fast`'s faster decode was eaten by
+  context-full restarts; one session on `max` passed but took 6.9 h (deep
+  context) and wired up to 13.4 GB. harness-16g moved the task default to `fast`
+  for Pi (below).
 - **Effort.** Medium produced as much reasoning as high and took as long; the
   effort level barely changes how much this model thinks.
 - **Reasoning budget.** With 1,024 tokens (48K profiles) 13-25% of steps at
@@ -124,15 +130,24 @@ and `evals/passes/harness-16g/<pass>/analysis.md`; the tables in the
   for a sub-GB saving: `-ub 256` looked like 0.9 GB less wired for `max` in
   debug-16g and made no difference when repeated in harness-16g.
 - **f16 at 64K now fits** (13.2-13.3 GB wired, 0.4-0.6 GB available, no swap
-  growth, 6.2 tok/s at 58K), but at "warn" with little room. Untested in a task
-  run.
-- **Pi vs Kilo** (harness-16g, one run each so far, on `long`): Pi's small
-  prompt kept sessions shallower (peak 45K vs 85K), so it decoded at 6.1 tok/s
-  instead of 4.5 and read half as many prompt tokens. Pi passed every hidden
-  test in 5.9 h; Kilo failed two in 8.9 h. Repeats are pending.
-- **Pi on f16 at 48K** (`fast48b`: 8K output reserve, 2K reasoning budget) was
-  the fastest pass so far: 44/44 in 3.9 h at 8.0 tok/s, one context-full
-  restart. Memory was at the edge (wired peak 13.3 GB, swap +0.9 GB). One run.
+  growth, 6.2 tok/s at 58K), but at "warn" with little room. Shipped as the
+  experimental `fast64`; untested in a task run, where wired runs ~0.5 GB
+  above a benchmark.
+- **Pi vs Kilo** (harness-16g, two runs each on `long`): Pi passed both (5.9 h
+  and 8.5 h), Kilo one of two (8.9 h with two hidden tests failing, 6.9 h).
+  At equal context they decode at the same speed; Pi's sessions stay shallower
+  (peaks 45-54K vs 84-85K), but that gain is lost in the run-to-run variance:
+  output tokens ranged 89K-149K, and in four of five runs one task (usually
+  "implement set") took 1.5-3.8 h.
+- **Pi on f16 at 48K** (`fast48b`, now `fast`: 8K output reserve, 2K reasoning
+  budget) was the fastest run of either suite: 44/44 in 3.9 h at 8.0 tok/s,
+  one context-full restart. Part of it is luck (89K output tokens, the fewest),
+  but at equal depth f16 decoded 21% (below 16K) to 48% (32-40K) faster than
+  q4_0. Memory was at the edge (wired peak 13.3 GB, swap +0.9 GB). One run;
+  `local-16g` repeats it.
+- **Plans were too fine for small jobs.** On the one-function problem the
+  planners made 8-10 tasks to reach the prompt's "8-20" and took 1h35m-2h15m
+  where one session took 48-49 minutes. The prompt now sizes the plan to the goal.
 
 ## Memory, swap and the crash
 
@@ -245,7 +260,8 @@ the final answer now.":
 | 256 | 381 | stop | valid command |
 | 1,024 | 1,091 | stop | valid command |
 
-bonsai-mac uses 1,024 for the 48K profiles and 2,048 for `long`/`max`. To remove the
+bonsai-mac uses 2,048 for every profile (until 0.5.0 the 48K profiles had 1,024,
+which cut off 13-25% of task steps at 25-40K context; see below). To remove the
 cap for a profile, set `"reasoning_budget": 0` in `~/.config/bonsai/config.json`.
 
 The model's chat template accepts `low`, `medium` and `xhigh` effort, but Kilo

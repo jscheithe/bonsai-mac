@@ -53,18 +53,28 @@ calls, peak context, speed and what comes next. At the end a table lists every s
 
 <h2 id="profiles">Profiles</h2>
 <table><thead><tr><th>profile</th><th>context</th><th>KV cache</th><th>wired memory</th><th>use</th></tr></thead><tbody>
-<tr><td><code>fast</code></td><td>48K</td><td>f16</td><td>~12.9 GB</td><td>fastest; close browsers and other big apps</td></tr>
 <tr><td><code>lite</code></td><td>48K</td><td>q4_0</td><td>~10.6 GB</td><td>default for <code>bonsai code</code>; leaves room for a browser</td></tr>
-<tr><td><code>long</code></td><td>96K</td><td>q4_0</td><td>~12.2 GB</td><td>default for <code>bonsai task</code></td></tr>
+<tr><td><code>fast</code></td><td>48K</td><td>f16</td><td>~13.3 GB</td><td>default for <code>bonsai task</code> with Pi; close browsers and other big apps</td></tr>
+<tr><td><code>long</code></td><td>96K</td><td>q4_0</td><td>~12.2 GB</td><td>tasks while you use the Mac; the task default with Kilo</td></tr>
+<tr><td><code>fast64</code></td><td>64K</td><td>f16</td><td>~13.3 GB (benchmark)</td><td>experimental: f16 with a larger window, for tasks that outgrow 48K</td></tr>
 <tr><td><code>max</code></td><td>128K</td><td>q4_0</td><td>~12.7 GB (13.4 in one long session)</td><td>experimental: the largest window</td></tr>
 </tbody></table>
-<p>Wired memory is the peak of an overnight task run on a 16 GB M1 Pro. <code>max</code> is experimental: in task runs
-it gave the same results as <code>long</code>, an hour slower, and one long session reached 13.4 GB, where macOS
-starts to stall. <code>bonsai profiles</code> shows how much of each window a task session really has with your
+<p>Wired memory is the peak of an overnight task run on a 16 GB M1 Pro. Every profile lets a step generate 8K tokens
+with at most 2K of reasoning.</p>
+<p><strong>Which one for a task.</strong> <code>fast</code> keeps the KV cache in f16, which decodes 20–50% faster than
+q4_0 at the depths task sessions reach: in the <code>harness-16g</code> suite Pi finished the reference job in 3.9 h on
+<code>fast</code> and in 5.9 and 8.5 h on <code>long</code>. A task that outgrows its 48K window is ended and
+resumed from its checkpoint in a fresh session. The price is memory: 13.3 GB wired leaves about 0.5 GB, so close
+the browser and other big apps, or run the task on <code>-p long</code> (12.2 GB) while you work. With Kilo the
+default is <code>long</code>, because Kilo's own prompt takes too much of a 48K window.</p>
+<p><code>fast64</code> and <code>max</code> are experimental. <code>fast64</code> fit in a benchmark but has no
+task run yet; task runs wire about 0.5 GB more than a benchmark. <code>max</code> gave the same results as
+<code>long</code> in task runs, an hour slower, and one long session reached 13.4 GB, where macOS starts to stall. <code>bonsai profiles</code> shows how much of each window a task session really has with your
 harness; <code>bonsai bench</code> measures them on your Mac. The numbers behind the choices are in
 <a href="https://github.com/jscheithe/bonsai-mac/blob/main/docs/measurements.md">docs/measurements.md</a>.</p>
 <p>One profile is loaded at a time; switching takes about 6 seconds. Defaults, sampling and your own profiles go in
-<code>~/.config/bonsai/config.json</code>:</p>
+<code>~/.config/bonsai/config.json</code> (<code>"task_profile"</code> fixes the task profile for both
+harnesses):</p>
 <pre><code>{
   "default_profile": "fast",
   "harness": "pi",
@@ -80,7 +90,7 @@ with <code>--harness kilo</code>, or for good with <code>bonsai setup --harness 
 <code>"harness"</code> in <code>config.json</code>; <code>BONSAI_HARNESS</code> overrides it).
 <code>bonsai status</code> shows which ones are installed and which one runs.</p>
 <table><thead><tr><th></th><th>Pi</th><th>Kilo</th></tr></thead><tbody>
-<tr><td>its own prompt</td><td>~4K tokens: a 48K window leaves ~40K for the work</td><td>~15K tokens: ~28K left</td></tr>
+<tr><td>its own prompt</td><td>~4K tokens: a 48K window leaves ~39K for the work</td><td>~15K tokens: ~24K left</td></tr>
 <tr><td>sandbox</td><td>bonsai wraps it in macOS Seatbelt: writes only in the project, network only to the
   model server, <code>.git/config</code> and hooks read-only</td><td>Kilo's own: writes only in the project, no network</td></tr>
 <tr><td>first answer</td><td>about a minute</td><td>a few minutes</td></tr>
@@ -90,7 +100,7 @@ with <code>--harness kilo</code>, or for good with <code>bonsai setup --harness 
 <tr><td>from your phone</td><td>no</td><td>Kilo's remote mode (read <a href="security.html#remote">what it opens up</a>)</td></tr>
 </tbody></table>
 <p>In the <code>harness-16g</code> eval suite, Pi's runs of the same task passed every hidden test (3 of 3) and Kilo's 1 of
-2; on <code>long</code> their times overlapped (Pi 5.9 h and 8.5 h, Kilo 6.8 h and 8.8 h). How each harness is wired in is on
+2; on <code>long</code> their times overlapped (Pi 5.9 h and 8.5 h, Kilo 6.9 h and 8.9 h). How each harness is wired in is on
 <a href="harnesses.html">Harnesses</a>.</p>
 
 <h2 id="security">Security in short</h2>

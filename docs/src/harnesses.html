@@ -30,12 +30,13 @@ Code: [[harness]]. Kilo's side in more depth: <a href="tour-kilo.html">Kilo inte
 A cloud <code>--model</code> prefers Kilo, because Pi here runs bonsai's local profiles only. A name you give wins
 even if that harness is missing; the command then says how to install it, and names the other one if it is there.</p>
 <p>Why Pi first: its prompt and seven tool definitions take ~4K tokens ([[harness.PI_PROMPT_TOKENS]]) against Kilo's
-~15K ([[config.KILO_PROMPT_TOKENS]]). On a 48K window that is the difference between ~40K and ~28K tokens for the work,
+~15K ([[config.KILO_PROMPT_TOKENS]]). On a 48K window that is the difference between ~39K and ~24K tokens for the work,
 and every session starts by reading that prompt at ~60 tokens a second. In <code>harness-16g</code>, the same task on
-<code>long</code> passed every hidden test in both Pi runs (5.9 h and 8.5 h) and in one of the two Kilo runs (8.8 h with
-two hidden tests failing, 6.8 h passing); Pi on <code>fast48b</code> passed too, in 3.9 h. The times overlap because most of a
+<code>long</code> passed every hidden test in both Pi runs (5.9 h and 8.5 h) and in one of the two Kilo runs (8.9 h with
+two hidden tests failing, 6.9 h passing); Pi on f16 at 48K (now <code>fast</code>) passed too, in 3.9 h. The times overlap because most of a
 run is the model writing, which the harness doesn't change; what Pi saves is reading its prompt at every session start,
-and what it adds is room.</p>
+and what it adds is room. That room is why <code>bonsai task</code> defaults to <code>fast</code> with Pi and to
+<code>long</code> with Kilo ([[config.Settings.task_profile_for]]).</p>
 
 <h2 id="context">Where a session ends</h2>
 <p>bonsai never lets a task session compact: a summary written by a 2-bit model is lossy and slow, and the checkpoint
@@ -44,10 +45,10 @@ checkpoint. Where depends on the harness:</p>
 <ul>
   <li><strong>Kilo</strong> compacts once the context passes the window less the output reserve
     (<code>limit.output</code>, the profile's <code>output</code>). bonsai ends sessions [[harness.CONTEXT_MARGIN]]
-    tokens before that: 39K of <code>fast48b</code>'s 48K.</li>
+    tokens before that: 39K of <code>fast</code>'s 48K.</li>
   <li><strong>Pi</strong>'s compaction is off in tasks, so only the next step has to fit: the reasoning the server
     allows (<code>reasoning_budget</code>) plus [[harness.PI_ANSWER_RESERVE]] for the answer or tool call, plus the
-    margin. That is 42K of <code>fast48b</code>. A step that overflows anyway gets a "request exceeds the available
+    margin. That is 42K of <code>fast</code>. A step that overflows anyway gets a "request exceeds the available
     context" error from llama-server; [[harness.is_overflow]] recognises it and the guard ends the session the same
     way, as a full context rather than a failure.</li>
 </ul>

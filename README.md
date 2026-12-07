@@ -19,7 +19,7 @@ Nothing leaves your machine. The command is `bonsai`.
 
 ## What it does
 
-- **A 27B model in 16 GB.** The model file is 7.1 GB. Four profiles pick a context size (48K to
+- **A 27B model in 16 GB.** The model file is 7.1 GB. Profiles pick a context size (48K to
   128K) and cache format that fit next to macOS, measured in overnight runs on a 16 GB M1 Pro.
 - **Long tasks that don't overflow.** `bonsai task` turns a goal into a plan of small tasks and
   gives each one a fresh session; the plan carries over in files. Stop it any time, resume later.
@@ -79,16 +79,22 @@ parson-json-pointer eval, and every line is bonsai's own output.</sub>
   session resumes from a checkpoint the agent wrote with `bonsai checkpoint`.
 - **Small tasks.** The model reads its prompt at about 60 tokens per second and writes 6–9 per
   second. A task that needs one file and one check fits a window comfortably and fails cheaply.
-- **Pi by default.** Pi's prompt is ~4K tokens, Kilo's ~15K. In a 48K window that is ~40K against
-  ~28K left for the work, and a minute against several to read it at each session start. In the
+- **Pi by default.** Pi's prompt is ~4K tokens, Kilo's ~15K. In a 48K window that is ~39K against
+  ~24K left for the work, and a minute against several to read it at each session start. In the
   `harness-16g` eval, Pi's runs of the same task passed every hidden test (3 of 3) and Kilo's 1 of 2;
-  their times overlapped (Pi 5.9 h and 8.5 h, Kilo 6.8 h and 8.8 h on `long`), since most of the
+  their times overlapped (Pi 5.9 h and 8.5 h, Kilo 6.9 h and 8.9 h on `long`), since most of the
   time goes to the model's own writing.
+- **Speed over window for tasks.** With Pi, `bonsai task` runs on `fast`: 48K with an f16 cache,
+  which decodes 20–50% faster than the 4-bit cache at the depths sessions reach. It finished the
+  reference job in 3.9 h. It wires 13.3 GB, so close the browser, or use `-p long` while you work.
+- **Plans sized to the goal.** A task should be worth a fresh session (10–40 minutes): one function
+  with tests becomes 2–4 tasks, not 10.
 - **One model in memory at a time.** [llama-swap](https://github.com/mostlygeek/llama-swap) loads
   the profile a request asks for (about 6 seconds to switch) and unloads it when idle, because the
   model's memory is wired: macOS can't swap it out, and two profiles would not fit.
 - **Measured, not guessed.** `max` (128K) stays experimental: in task runs it was no better than
   `long` (96K), an hour slower, and one long session reached 13.4 GB, where macOS starts to stall.
+  `fast64` (f16 at 64K) fits in a benchmark and waits for its first task run.
 
 Each choice is explained with its numbers in the [docs](https://jscheithe.github.io/bonsai-mac/)
 and [measurements](docs/measurements.md).
@@ -106,7 +112,7 @@ and [measurements](docs/measurements.md).
 | `bonsai status` · `watch` | server, memory and the task · follow the running task |
 | `bonsai profiles` · `bench` | profiles with memory and speed · measure them on your Mac |
 | `bonsai start` · `stop` | start the model server · free its memory |
-| `bonsai eval …` | repeatable agent runs to compare models and settings ([evals/](evals/README.md)) |
+| `bonsai eval …` | repeatable agent runs to compare models and settings ([evals/](evals/README.md)); `bonsai eval run local-16g` measures the defaults overnight, to share |
 
 Every command has `--help`; `bonsai --help` lists the rest.
 
