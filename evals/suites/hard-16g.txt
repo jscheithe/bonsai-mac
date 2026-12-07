@@ -1,0 +1,17 @@
+# The hard problem on a 16 GB Mac: JSON Pointer and all six JSON Patch
+# operations for parson (124 hidden tests). Never run locally before this
+# suite; expect 12-24 hours per run. Needs Pi.
+#
+# Start or continue:  bonsai eval run hard-16g
+# Progress:           bonsai eval list hard-16g
+#
+# Reboot first and keep other apps closed, as for local-16g.
+
+# 1. `bonsai task`'s default. parson-json-pointer's tasks fit `fast`'s 48K
+#    (one restart at full context in harness-16g); do a larger job's tasks?
+parson-json-patch -p fast --harness pi
+
+# 2. The same on f16 at 64K (experimental): fewer restarts at full context, at
+#    13.3 GB wired in a benchmark and no task run yet. If it holds, it is the
+#    profile for jobs whose tasks outgrow 48K.
+parson-json-patch -p fast64 --harness pi

@@ -43,6 +43,7 @@ bonsai eval                                      # what is here, and how to star
 bonsai eval run parson-array-find --dry-run      # what a run would do; nothing starts
 bonsai eval run parson-array-find                # the quickest real run (about an hour)
 bonsai eval list                                 # problems, suites, runs and their results
+bonsai eval run local-16g                        # one night: the defaults, to share (see below)
 ```
 
 ## Running
@@ -96,17 +97,19 @@ command starts once the current one is complete, tries it again. A run left
 
 ```sh
 bonsai eval list                  # the suites with their latest pass, among problems and runs
-bonsai eval list local            # its lines, their runs, results, cost estimates, and every pass
-bonsai eval run local             # start, or continue the unfinished pass (-y skips the question)
-bonsai eval run local --new       # start a new pass even if the last one is unfinished
-bonsai eval run local --dry-run   # what it would run
+bonsai eval list local-16g        # its lines, their runs, results, cost estimates, and every pass
+bonsai eval run local-16g         # start, or continue the unfinished pass (-y skips the question)
+bonsai eval run local-16g --new   # start a new pass even if the last one is unfinished
+bonsai eval run local-16g --dry-run # what it would run
 ```
 
 | suite | what it compares |
 |---|---|
+| `local-16g` | **the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 10). |
+| `hard-16g` | the hard problem on the task default and on f16 at 64K. 1–2 days. |
+| `next-16g` | open questions on the medium problem: `lite` as a task profile, a 1K reasoning budget, low effort. About 15 h. |
 | `debug-16g` | data to choose profiles from: benchmarks of every window and KV type (~7 h), then overnight runs of the candidates and a repeat of one. About 4 days. |
-| `harness-16g` | Kilo vs Pi on the task default, Pi on f16 48K, repeats, one compacting session, and benchmarks of `-ub 256`, f16 at 64K and mixed K/V cache types. About 1.5 days. |
-| `local` | Bonsai on this Mac: task setup vs one session, and window vs speed (`fast`, a 36K `fast36`). About 2–4 days. |
+| `harness-16g` | Kilo vs Pi on `long`, Pi on f16 48K, repeats, the easy problem on both, and benchmarks of `-ub 256`, f16 at 64K and mixed K/V cache types. About 2 days; chose the defaults (its pass's `analysis.md`). |
 | `qwen3.8-27b` | the full-precision model Bonsai 2.5 compresses, so the cost of ternary compression shows |
 | `ternary-bonsai-2-27b` | Bonsai 2, the previous release |
 | `deepseek-v4.1-flash-1017` | a much larger, inexpensive model as a reference point for the setup itself |
@@ -204,10 +207,11 @@ and prints the two steps to finish by hand.
 Run names start with the date and a machine tag (`m1pro-16g`, `m4-24g`), so
 runs from different Macs sit side by side.
 
-Most useful are whole suite passes, especially on stronger Macs, where profiles
-the 16 GB machine can't hold become possible: copy a suite (say
-`debug-16g.txt` to `debug-32g.txt`), add `profile` lines for the larger windows
-or f16 caches your memory allows, run it, then `bonsai eval report <suite>`.
+Most useful is a whole pass of `local-16g`: it runs overnight and its numbers
+compare directly with ours. On stronger Macs, where profiles the 16 GB machine
+can't hold become possible, copy it (say `local-16g.txt` to `local-32g.txt`),
+add `profile` lines for the larger windows or f16 caches your memory allows,
+run it, then `bonsai eval report <suite>`.
 `eval share` sends the runs and benchmarks; it does not send `passes/` yet, so add the pass's
 `report.md` (and your `analysis.md`, if you wrote one) to the pull request. Every `run.json` also records the
 macOS, llama-server and bonsai versions.

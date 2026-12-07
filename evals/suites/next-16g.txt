@@ -1,0 +1,23 @@
+# Open questions after harness-16g (see its pass's analysis.md), on the medium
+# problem with Pi. About 4-6 h per line; run after local-16g, whose `fast` run
+# is the baseline. One run each: compare output tokens, steps and hidden tests
+# more than wall time, which varies by ±2 h between identical runs.
+#
+# Start or continue:  bonsai eval run next-16g
+# Reboot first and keep other apps closed, as for local-16g.
+
+# Profiles for this suite only: `fast` with half the reasoning budget.
+profile fast-b1k {"context": 49152, "kv": "f16", "output": 8192, "reasoning_budget": 1024, "wired_gb": 13.3}
+
+# 1. `lite` as a task profile: q4_0 at 48K, 10.6 GB, room for a browser. Could
+#    it replace `long` for tasks while the Mac is in use? (It failed on Kilo
+#    with a 1K budget in debug-16g; Pi and 2K are untried.)
+parson-json-pointer -p lite --harness pi
+
+# 2. Overthinking: the longest 6% of steps hold 40% of the reasoning, mostly
+#    code drafted and redrafted until the 2K budget cuts it off. Does a 1K
+#    budget save tokens, or do the cut-off steps cost more than they save?
+parson-json-pointer -p fast-b1k --harness pi
+
+# 3. Effort: medium reasoned as much as high in debug-16g. Does low change it?
+parson-json-pointer -p fast --harness pi --variant low

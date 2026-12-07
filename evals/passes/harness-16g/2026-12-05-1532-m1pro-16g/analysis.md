@@ -1,94 +1,162 @@
-# harness-16g, pass `2026-12-05-1532-m1pro-16g`: interim findings
+# harness-16g, pass `2026-12-05-1532-m1pro-16g`: findings and defaults
 
-**Interim**, written on 6 December 2026 after the benchmarks (lines 1–5) and
-lines 6–8; lines 9–13 are still to run (line 14 dropped). Tables: `report.md`
-next to this file (`bonsai eval report harness-16g`).
+Written on 7 December 2026 from the runs, benchmarks and logs of this pass
+(tables: `report.md` next to this file). M1 Pro, 16 GB, bonsai 0.3.0–0.4.0,
+Kilo 7.8.40, Pi 1.8.0. Replaces the interim analysis of 6 December.
 
-## Benchmarks: what else fits
+Covered: every line that ran: the benchmarks (lines 1–5), the medium problem
+(lines 6–10) and the easy one (lines 11–14). Line 15 (Kilo, one compacting
+session) and the mixed-KV agent run were dropped.
 
-- **Mixed K/V cache types are a dead end on this build** (llama.cpp 2.83.0,
-  Metal). With K and V in different types, attention leaves the GPU
-  flash-attention path: prefill 29.5 → 18 tok/s from 4K to 8K (K f16/V q4_0),
-  and the 32K prompt was still running after 1.6 h. Decode at 8K: 3.8 tok/s
-  (K f16/V q4_0) and 5.2 (K q4_0/V f16), both slower than pure q4_0 (8.4 at 4K and 6.6 at 15K in debug-16g).
-  So the question "is it K or V that costs the speed" can't be answered this
-  way. Line 14 (an agent run on `kf16-vq4`) should be skipped.
-- **`-ub 256` does not save memory.** f16 at 48K: 12.5–12.7 GB, the same as
-  `fast` with 512 (12.3–12.9). `max` at 4–113K: 12.2–12.7 GB, against
-  11.9–12.9 with 512 in debug-16g. The 0.9 GB "saving" there was noise; `max` is
-  back to the default batch. Prefill and decode speed are the same either way.
-- **f16 at 64K fits now**: 13.2–13.3 GB wired, 0.4–0.6 GB available, pressure
-  "warn", no swap growth; decode 8.5 → 7.1 → 6.2 tok/s at 4K/30K/58K, prefill
-  63 → 48. At that depth q4_0 decodes ~4.1 tok/s in task runs, so f16 is about
-  50% faster. Before the host-cache fix the same window measured 13.8 GB. It has no headroom for anything else
-  running, and there's no task run on it yet. It is the candidate if Pi's
-  `fast48b` (line 8) still hits full context.
+## The medium problem: five task runs
 
-## Kilo vs Pi on `long` (one run each)
+| line | harness · profile | hidden | wall | out tokens | t/s | tasks (sessions) | longest task | wired p50 / peak |
+|---|---|---|---:|---:|---:|---|---|---|
+| 6 | Kilo · `long` | 42/44 | 8.9 h | 121K | 4.5 | 12 (12) | T10 tests, 3.1 h | 11.2 / 11.6 |
+| 10 | Kilo · `long` | 44/44 | 6.9 h | 97K | 4.6 | 9 (9) | T5 set, 3.1 h at 84K | 11.2 / 12.0 |
+| 7 | Pi · `long` | 44/44 | 5.9 h | 115K | 6.1 | 11 (11) | T4 get, 1.5 h | 11.2 / 11.4 |
+| 9 | Pi · `long` | 44/44 | 8.5 h | 149K | 5.7 | 16 (16) | T5 set, 3.8 h in 2 sessions | 11.2 / 12.1 |
+| 8 | Pi · `fast48b` (f16 48K) | 44/44 | 3.9 h | 89K | 8.0 | 10 (11) | T8 tests, 0.9 h in 2 sessions | 12.7 / 13.3 |
 
-| | Kilo (line 6) | Pi (line 7) |
-|---|---|---|
-| hidden tests | 42/44 (leak: two memory checks) | 44/44 |
-| wall time | 8.9 h | 5.9 h |
-| steps · output tokens | 196 · 121K | 206 · 115K |
-| generating | 7.4 h at 4.5 tok/s | 5.2 h at 6.1 tok/s |
-| reading prompts | 1.4 h, 246K tokens | 0.7 h, 130K tokens |
-| peak context | 85K | 45K |
-| first session start-up | 4m51s | 1m40s |
-| budget hits | 14 / 196 | 9 / 206 |
-| wired median / peak | 11.2 / 11.6 GB | 11.2 / 11.4 GB |
+- **Wall time follows the amount of work, and that varies most.** Output
+  tokens ranged 89K–149K. In four of five runs one task took 1.5–3.8 h, usually
+  "implement set" (line 9 also split off two fix tasks, T5b and T5c, after it).
+  Which task blows up, and by how much, decides the run more than the harness
+  or the profile. Five runs cannot rank configurations that differ by less than
+  ~2 h.
+- **Pi or Kilo: no difference in time, Pi more reliable.** On `long` Pi took
+  5.9 and 8.5 h, Kilo 8.9 and 6.9 h. Pi passed both, Kilo one of two (line 6
+  leaked in two memory checks). At equal context the two decode at the same
+  speed (see the per-context table in `report.md`); Pi's sessions just stay
+  shallower (peaks 45–54K vs 84–85K), which is worth ~30% decode speed on
+  average and is cancelled out by the variance above. Pi stays the default for
+  what it leaves of a 48K window (~39K vs ~24K), which is what makes `fast`
+  usable.
+- **f16 at 48K is the faster default for tasks.** Line 8 was the fastest run
+  of either suite. Part of that is luck (89K tokens, the fewest of the five),
+  but the speed is structural: at the same depth f16 decoded 21% faster below
+  16K and 48% faster at 32–40K than q4_0. At line 7's 115K tokens, `fast`'s
+  8.0 tok/s would be ~4.0 h of generating against 5.2 h on `long`. One session
+  filled the window (T8, at 39K) and the next finished T8 in 13 minutes.
+- **The window cap may help, too.** `long`'s runaway tasks grew to 52–85K
+  context, where q4_0 decodes at 3.3–4.6 tok/s; at 48K a task that outgrows the
+  window is ended and resumed from its checkpoint with a fresh context instead.
+  One observation, not yet a finding.
+- **Memory is the price.** `fast48b` wired 12.7 GB (median) and 13.3 GB (peak),
+  0.5 GB available at worst, swap +0.9 GB, pressure "warn". It held on an idle
+  Mac; with a browser open it would not have. `long` peaked at 11.4–12.1 GB.
 
-- Both did about the same amount of work (≈200 steps, ≈120K tokens). Pi was
-  faster because its prompt is small: its sessions stayed shallower, so each
-  token decoded faster and each request re-read less. That is the expected
-  effect of the harness, and it is large: −34% wall time.
-- **Pi's run is confounded:** in every session `bonsai checkpoint` failed with
-  `ModuleNotFoundError: No module named 'bonsai'` (Pi's sandbox hid the
-  editable install's source directory; fixed in 772ec86 before line 8). The agent
-  fell back to editing `state.json` and `JOURNAL.jsonl` by hand, as the prompt
-  allows. It still passed, but its 36 tool errors include those calls.
-- **Kilo's 8.9 h is mostly two tasks**: T4 (implement get, 1.6 h) and T10
-  (ownership tests, 3.1 h at up to 85K context). In T10 the agent found a leak
-  in its own resolver and debugged it inside the test task with ad-hoc C
-  programs. The new worker rule says to split that off as a fix task; Kilo
-  ignored it. It fixed the leak it found, but two hidden memory checks still
-  fail.
+## The easy problem: too many tasks
 
-## Pi on f16 at 48K (`fast48b`, line 8): the fastest pass so far
+| line | harness · mode | wall | tasks | out tokens | t/s |
+|---|---|---:|---:|---:|---:|
+| 12 | Kilo · one session | 48 min | – | 9K | 4.6 |
+| 14 | Pi · one session | 49 min | – | 14K | 5.6 |
+| 11 | Kilo · task | 2h15m | 10 | 35K | 5.6 |
+| 13 | Pi · task | 1h35m | 8 | 32K | 6.9 |
 
-44/44 hidden tests in **3h56m** (debug-16g's best `long` run: 4h17m; Kilo
-`fast`: 4h13m with 42/44). 11 sessions, 174 steps, 89K output tokens,
-3.1 h generating at 8.0 tok/s, 50 min reading prompts. The checkpoint CLI
-worked (after 772ec86).
+All four passed 15/15. The task loop cost 2–3× the single session and 2–4× the
+output tokens. Planning alone (T0) took 27–40 minutes; the other tasks took
+4–19 minutes each, among them a declaration alone (4–5 min), test tasks of one
+or two cases, and in Pi's plan a final "report changed files" task. Both
+planners counted up to the prompt's "8–20 tasks" floor: Kilo's reasoned
+"that's 6 tasks total … Should I split it more to get closer to 8", Pi's "The
+instructions say usually 8–20" and settled on 8. The floor ("fewer than 8 for
+anything bigger than a one-line change: split them"), repeated in the T0
+message and in PLAN.md's policy, was read as a target. With 2–4 tasks the loop
+would still cost T0 plus a session start per task, but about an hour, not two.
 
-- **The window mostly held.** One session (T8) filled it at 39K and the next
-  finished T8 in 13 min; Kilo's `fast` had three such restarts and `lite` six.
-  Pi's small prompt plus the 8K output reserve and 2K reasoning budget left room
-  for this problem's tasks, which peaked at 20–34K otherwise.
-- **Reasoning budget:** 10 of 174 steps cut off (6%), against 22 of 167 (13%)
-  for Kilo `fast` with its 1K budget.
-- **Memory was at the edge:** wired median 12.7 GB, peak 13.3, swap +0.9 GB,
-  at least 0.5 GB available, pressure "warn". It worked; with a browser open it
-  would not have.
-- One run. If line 9 (Pi on `long`, repeated) and this hold up, Pi on f16 48K
-  is the candidate task default for 16 GB, with the caveat that the Mac has to
-  be otherwise idle.
+## Benchmarks
 
-## The first two runs did ~60% more work than in debug-16g
+Unchanged from the interim: mixed K/V cache types fall off the GPU
+flash-attention path in this llama.cpp build (dead end); `-ub 256` saves no
+memory (the 0.9 GB seen once in debug-16g was noise); f16 at 64K fits at
+13.2–13.3 GB wired with 0.4–0.6 GB available, decoding 8.5 → 6.2 tok/s at
+4K → 58K. No task run on 64K f16 yet; task runs wire ~0.5 GB more than a
+short benchmark (f16 at 48K: 12.5–12.7 benchmarked, 13.3 in line 8).
 
-Every debug-16g multi run took 124–176 steps and 60–95K output tokens; lines 6
-and 7 took ~200 steps and 115–121K (line 8, on a different profile: 174 steps,
-89K). The only change the agent sees is the
-worker-prompt rule from this branch: tests run in the task that writes them,
-and a bug found in a test task becomes a fix task. Most kinds of tool call went
-up (Kilo: 80 reads vs 48–68, 46 greps vs 13–21). The rule may
-cost time, or this is noise (one run per harness). Lines 9 and 10 repeat both
-runs. If they also land near 200 steps, compare against a run with the rule
-removed before keeping it.
+## The worker rule
+
+Debug-16g's runs took 124–176 steps; these took 153–260. Tests now run in the
+task that writes them and a bug found in a test task becomes a fix task (line
+9's T5b/T5c). No plan in this pass has a separate "register the tests" task,
+debug-16g's commonest mistake. Whether the
+rule costs steps can't be separated from the variance above; keep it.
+
+## Thinking: does the model overthink?
+
+Reasoning is 86–94% of the generated tokens in every run. Per request
+(server.log, every run of both suites) the median step generates 160–490
+tokens and the longest 10% more than 0.4–1.9K; tokens beyond the first 1,024
+of a step are 13–32% of all output.
+
+In this pass's task runs, the 6% of steps with ≥6K characters of reasoning
+(≈1.5K tokens) hold 40% of all reasoning. Of the 44 such steps in the Pi runs,
+38 were cut off by the 2K budget. Read, they are mostly whole functions drafted in the reasoning and
+redrafted ("Wait", "Actually", "Hmm": ~10 per block), and the step that follows
+is usually a `read` or a `bash` command, not the edit the draft was for. That
+is overthinking, and the budget already stops it at 2K.
+
+Would a lower budget help? debug-16g's 1K budget profiles (`fast`, `lite`,
+Kilo) cut off 13–25% of steps at 25–40K and did not produce fewer tokens
+(81K and 95K, against 60–71K on `long` with 2K), but those runs were also
+restarting tasks at full context, so that is no clean answer. The upper bound
+of a 1K cap is ~25% of output tokens; a cut-off step that has to be redone
+eats into it. Effort is no lever: medium reasoned as much as high, and low was
+never tried. Worth one experiment each (`next-16g`), judged by output tokens
+and hidden tests rather than wall time.
+
+## Is `long` good?
+
+It never failed for memory and passed 4 of 5 task runs. But:
+
+- **It slows down as it goes.** q4_0 decodes 7.0 tok/s below 16K, 5.0 at
+  32–40K, 4.1 at 48–64K and 3.3 at 64–96K. The 96K window lets a stuck task
+  run there: Kilo's T5 (line 10) spent 3.1 h at up to 84K, Pi's T5 (line 9)
+  3.8 h at 53K.
+- **No measurable loss of quality with depth.** Budget cut-offs (Kilo `long`:
+  6–12% per band from 24K to 96K) and reasoning per step (1.4–2.2K characters)
+  don't rise past 40K, and deep sessions fixed their own bugs. Depth goes with
+  hard tasks, so this can't separate the two, but there is no sign of decline.
+- **The window mostly isn't used.** Pi's task sessions peaked at 45–54K. With
+  Pi, what `long` buys over a 48K window is the ~1 GB it wires less than
+  `fast`, and `lite` (q4_0 at 48K, 10.6 GB) would buy more: the same q4_0 speed
+  at the same depth, a window cap that ends a stuck session and resumes it from
+  its checkpoint, and room for a browser. `lite` failed as a task profile in
+  debug-16g, but on Kilo with a 1K budget; Pi with 2K is untried.
+
+So `long` stays for Kilo, whose prompt doesn't fit 48K. For Pi on a Mac in use,
+`lite` may be the better choice; `next-16g` tries it.
+
+## Decisions (bonsai 0.5.0)
+
+- **`bonsai task`: `fast` on Pi, `long` on Kilo.** `fast` takes `fast48b`'s
+  settings (48K, f16 KV, 8K output, 2K reasoning budget). Kilo's prompt leaves
+  too little of 48K (debug-16g), so Kilo keeps `long`. `long` stays the
+  advice for running a task while using the Mac.
+- **`bonsai code`: `lite`**, now also with the 8K output and 2K budget (1K cut
+  off 13–25% of steps at 25–40K in debug-16g). It leaves ~4 GB for a browser,
+  which matters more interactively than decode speed.
+- **Profiles shipped:** `lite`, `fast`, `long`, and two experimental ones:
+  `fast64` (f16 at 64K, -ub 256; no task run yet) and `max` (128K q4_0).
+- **The planner sizes the plan to the goal**: a task should be worth a
+  session (~10–40 minutes); one function with tests is 2–4 tasks, a small API
+  6–10; too-small tasks (a declaration alone, one or two test cases, a build
+  alone) are merged.
+- **`local-16g`** replaces `local`: one night, the defaults only, to run and
+  share. `hard-16g` holds the hard problem.
 
 ## Next
 
-- Run lines 9–13 as planned.
-- Then repeat `fast48b` on Pi. If it holds, test it on a second problem before
-  making it a default: `parson-json-pointer` tasks fit in ~35K, larger ones may
-  not. `fast64` on Pi is the fallback for those, if memory allows.
+1. `local-16g`: a second run of `fast` on the medium problem (does 3.9 h
+   hold?), the new planning rule on the easy one (fewer tasks, about an hour?),
+   and `lite`'s first agent run with the 2K budget.
+2. `next-16g`: `lite` as a task profile on Pi (instead of `long` while the Mac
+   is in use), a 1K reasoning budget on `fast`, and low effort on `fast`.
+3. `hard-16g`: the hard problem on `fast` and `fast64`. It shows whether 48K
+   holds for larger tasks and whether 64K f16 stays below the wired-memory
+   cliff in a real run.
+4. The planner's JSON pointer example is the medium problem's own solution
+   outline. Fine for comparing bonsai versions, but it flatters that problem
+   against others; consider a different example domain before comparing
+   problems.

@@ -248,7 +248,7 @@ def overview(root: Path, settings: Settings) -> int:
                   (f"bonsai eval run {first}", "one run of the task loop, unattended (about an hour)"),
                   ("bonsai eval list", "runs and their results; report.md in each run folder")]
     if suite_bits:
-        name = suites.names(root)[0] if "local" not in suites.names(root) else "local"
+        name = "local-16g" if "local-16g" in suites.names(root) else suites.names(root)[0]
         steps += [(f"bonsai eval list {name}", "a planned series of runs, and what it compares"),
                   (f"bonsai eval run {name}", "work through it; Ctrl-C stops, the same command continues")]
     if not problems:
