@@ -264,30 +264,96 @@ def ensure_sandbox(kilo_bin: Path, assume_yes: bool) -> bool:
     return True
 
 
-def install_pi(assume_yes: bool) -> bool:
-    """Offer to install Pi with npm (and Node.js with Homebrew when it is missing or too old)."""
-    pi = harnesses.get("pi")
-    want = ".".join(map(str, harnesses.PI_MIN_NODE))
-    node = harnesses.node_version()
-    if node is None or node < harnesses.PI_MIN_NODE:
-        what = "is not installed" if node is None else f"is {'.'.join(map(str, node))}"
-        ui.info(f"Pi needs Node.js {want} or newer, which {what}")
-        if not shutil.which("brew"):
-            ui.hint(f"install Node.js {want}+ (https://nodejs.org), then rerun: bonsai setup")
-            return False
-        verb = "install" if node is None else "upgrade"
-        if not ui.confirm(f"{verb.capitalize()} it with `brew {verb} node`?", default=True, assume_yes=assume_yes):
-            ui.hint(f"do it yourself: brew {verb} node")
-            return False
-        if not run_logged(["brew", verb, "node"], f"brew {verb} node"):
-            return False
-    command = list(pi.install_command)
-    ui.info("bonsai needs an agent harness to drive the model. Pi is small (a ~4K-token prompt,"
-            " twice the room of Kilo's in a 48K window) and runs inside bonsai's sandbox.")
-    if not ui.confirm(f"Install Pi with `{' '.join(command)}`?", default=True, assume_yes=assume_yes):
-        ui.hint(f"install it yourself: {' '.join(command)}   (or Kilo: npm install -g @kilocode/cli)")
+HARNESS_CHOICE = [
+    ("Pi", "recommended", [
+        "a small prompt (~4K tokens): ~40K of a 48K window stays free for the work",
+        "a session's first answer in about a minute; tasks took a third less time in our evals",
+        "steer a running task from any terminal: bonsai steer \"…\"",
+        "runs inside bonsai's macOS sandbox; the local model only",
+    ]),
+    ("Kilo", "", [
+        "its own sandbox and TUI: watch a running task in Kilo and type into it (watch --tui)",
+        "cloud models too (-m), and Kilo's phone relay",
+        "a ~15K-token prompt: less room for the work, minutes of reading at each session start",
+    ]),
+]
+
+
+def explain_harnesses() -> None:
+    ui.info("bonsai drives the model through a coding agent (a harness). It works with two:")
+    for name, tag, lines in HARNESS_CHOICE:
+        head = f"{ui.leaf(name)}" + (f" {ui.muted('(' + tag + ')')}" if tag else "")
+        ui.say(f"    {head}")
+        for line in lines:
+            ui.say(f"      {ui.muted('·')} {line}")
+    found = [f"{h.title} {h.version() or ''}".rstrip() for h in harnesses.installed()]
+    ui.hint(f"installed: {', '.join(found) or 'neither'}   ·   change later: bonsai setup --harness kilo")
+
+
+def install_harness(h, assume_yes: bool) -> bool:
+    """Offer to install `h` with npm (and Node.js with Homebrew when Pi needs a newer one)."""
+    command = list(h.install_command)
+    if h.name == "pi":
+        want = ".".join(map(str, harnesses.PI_MIN_NODE))
+        node = harnesses.node_version()
+        if node is None or node < harnesses.PI_MIN_NODE:
+            what = "is not installed" if node is None else f"is {'.'.join(map(str, node))}"
+            ui.info(f"Pi needs Node.js {want} or newer, which {what}")
+            if not shutil.which("brew"):
+                ui.hint(f"install Node.js {want}+ (https://nodejs.org), then rerun: bonsai setup")
+                return False
+            verb = "install" if node is None else "upgrade"
+            if not ui.confirm(f"{verb.capitalize()} it with `brew {verb} node`?", default=True,
+                              assume_yes=assume_yes):
+                ui.hint(f"do it yourself: brew {verb} node")
+                return False
+            if not run_logged(["brew", verb, "node"], f"brew {verb} node"):
+                return False
+    elif not shutil.which("npm"):
+        ui.info(f"{h.title} installs with npm, which comes with Node.js")
+        ui.hint(f"brew install node, then: {' '.join(command)}")
         return False
-    return run_logged(command, " ".join(command)) and pi.installed()
+    if not ui.confirm(f"Install {h.title} with `{' '.join(command)}`?", default=True, assume_yes=assume_yes):
+        ui.hint(f"install it yourself: {' '.join(command)}")
+        return False
+    return run_logged(command, " ".join(command)) and h.installed()
+
+
+def install_pi(assume_yes: bool) -> bool:
+    return install_harness(harnesses.get("pi"), assume_yes)
+
+
+def choose_harness(settings: Settings, assume_yes: bool, wanted: str = "") -> int:
+    """The Agent step of setup: which harness bonsai uses, installed if needed and saved in
+    settings. Asks (recommending Pi, whatever is installed) unless --harness says, or a
+    choice saved earlier still holds. Returns the number of problems."""
+    saved = settings.harness if settings.harness != harnesses.AUTO else ""
+    name = wanted or (saved if saved and harnesses.get(saved).installed() else "")
+    if not name:
+        explain_harnesses()
+        name = ui.choose("Which one should bonsai use?", ["pi", "kilo"], default="pi", assume_yes=assume_yes)
+    h = harnesses.get(name)
+    if not h.installed() and not install_harness(h, assume_yes):
+        others = [o for o in harnesses.installed() if o is not h]
+        if others:
+            ui.warn(f"{h.title} is not installed; bonsai uses {others[0].title} until it is")
+            settings.harness = harnesses.AUTO
+        else:
+            ui.fail("no agent harness: bonsai needs Pi or Kilo")
+            for o in harnesses.all_harnesses():
+                ui.hint(f"{o.title}: {' '.join(o.install_command)}")
+            settings.harness = harnesses.AUTO
+            return 1
+    else:
+        settings.harness = h.name
+        ui.ok(f"{h.title} {h.version() or ''}".rstrip() + ui.muted(" · bonsai uses this one"
+                                                                    + ("" if wanted or not saved else
+                                                                       "   (bonsai setup --harness … changes it)")))
+    for other in harnesses.installed():
+        if other is not h:
+            ui.ok(f"{other.title} {other.version() or ''}".rstrip()
+                  + ui.muted(f" · also installed: --harness {other.name} uses it"))
+    return 0
 
 
 def check_pi_sandbox(settings: Settings) -> bool:
@@ -302,7 +368,7 @@ def check_pi_sandbox(settings: Settings) -> bool:
         return harnesses.require_pi_sandbox(Path(d), settings)
 
 
-def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = False) -> int:
+def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = False, harness: str = "") -> int:
     settings = Settings.load()
     problems = 0
     ui.logo([
@@ -356,28 +422,7 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
 
     # -- agent harness -------------------------------------------------------
     ui.heading("Agent")
-    if not harnesses.installed():
-        install_pi(assume_yes)
-    found = harnesses.installed()
-    try:
-        chosen = harnesses.choose(None, settings)
-    except harnesses.HarnessError:
-        chosen = None
-    for h in harnesses.all_harnesses():
-        if not h.installed():
-            continue
-        v = h.version()
-        used = ui.muted(" · bonsai uses this one" + ("" if settings.harness == harnesses.AUTO
-                                                     else " (config.json)")) if h is chosen else ""
-        ui.ok(f"{h.title} {v or ''}".rstrip() + used)
-    if not found:
-        ui.fail("no agent harness: bonsai needs Pi or Kilo")
-        ui.hint(f"Pi:   {' '.join(harnesses.get('pi').install_command)}   (needs Node.js 22.19+)")
-        ui.hint(f"Kilo: {' '.join(harnesses.get('kilo').install_command)}")
-        problems += 1
-    elif chosen is not None and not chosen.installed():
-        ui.warn(f"config.json asks for {chosen.title}, which is not installed; "
-                f"remove \"harness\" there to use {found[0].title}")
+    problems += choose_harness(settings, assume_yes, harness)
     kilo_bin = cfg.find_kilo()
 
     # -- model -------------------------------------------------------------

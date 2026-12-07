@@ -64,7 +64,8 @@ def print_help() -> None:
 
 def cmd_setup(a, s: Settings) -> int:
     from .install import setup
-    return setup(assume_yes=a.yes, model_dir=a.model_dir or "", skip_model=a.skip_model)
+    return setup(assume_yes=a.yes, model_dir=a.model_dir or "", skip_model=a.skip_model,
+                 harness=a.harness or "")
 
 
 def cmd_uninstall(a, s: Settings) -> int:
@@ -585,6 +586,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")
     sp.add_argument("--model-dir", help="where to download the model (default ~/.local/share/bonsai/models)")
     sp.add_argument("--skip-model", action="store_true", help="do not download the model")
+    sp.add_argument("--harness", choices=("pi", "kilo"),
+                    help="the agent bonsai uses (default: asks, recommending Pi; installs it if missing)")
 
     sp = add("uninstall", cmd_uninstall, "Remove bonsai's server, config, Kilo integration and (if you agree) the model.")
     sp.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")

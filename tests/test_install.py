@@ -48,6 +48,58 @@ class PiInstallTests(IsolatedTest):
         self.assertEqual(argv[-1], "@earendil-works/pi-coding-agent")
 
 
+class HarnessChoiceTests(IsolatedTest):
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("BONSAI_HARNESS", None)
+        from bonsai.config import Settings
+        self.settings = Settings.load()
+
+    def installed(self, *names):
+        self.present = set(names)
+        return (mock.patch.object(install.harnesses.Pi, "executable",
+                                  lambda h: Path("/bin/pi") if "pi" in self.present else None),
+                mock.patch.object(install.harnesses.Kilo, "executable",
+                                  lambda h: Path("/bin/kilo") if "kilo" in self.present else None),
+                mock.patch.object(install.harnesses.Harness, "version", lambda h: "1.0"))
+
+    def test_pi_is_recommended_even_when_only_kilo_is_installed(self):
+        a, b, c = self.installed("kilo")
+        with a, b, c, mock.patch.object(install, "install_harness",
+                                        side_effect=lambda h, y: self.present.add(h.name) or True) as inst:
+            rc, out = self.capture(install.choose_harness, self.settings, True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(inst.call_args.args[0].name, "pi")
+        self.assertEqual(self.settings.harness, "pi")
+        self.assertIn("(recommended)", out)
+        self.assertIn("bonsai steer", out)
+        self.assertIn("watch --tui", out)              # Kilo's strengths are named too
+
+    def test_a_saved_choice_that_still_holds_is_not_asked_again(self):
+        self.settings.harness = "kilo"
+        a, b, c = self.installed("kilo", "pi")
+        with a, b, c, mock.patch.object(install.ui, "choose") as ask:
+            rc, out = self.capture(install.choose_harness, self.settings, False)
+        ask.assert_not_called()
+        self.assertEqual(self.settings.harness, "kilo")
+        self.assertIn("also installed: --harness pi", out)
+
+    def test_if_the_choice_cannot_be_installed_the_other_one_runs(self):
+        a, b, c = self.installed("kilo")
+        with a, b, c, mock.patch.object(install, "install_harness", return_value=False):
+            rc, out = self.capture(install.choose_harness, self.settings, True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.settings.harness, "auto")
+        self.assertIn("bonsai uses Kilo until it is", out)
+
+    def test_none_at_all_is_a_problem(self):
+        a, b, c = self.installed()
+        with a, b, c, mock.patch.object(install, "install_harness", return_value=False):
+            rc, out = self.capture(install.choose_harness, self.settings, True, "kilo")
+        self.assertEqual(rc, 1)
+        self.assertIn("no agent harness", out)
+
+
 if __name__ == "__main__":
     unittest.main()
 

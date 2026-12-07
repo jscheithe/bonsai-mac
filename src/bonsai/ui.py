@@ -239,6 +239,26 @@ def confirm(question: str, default: bool = False, assume_yes: bool = False) -> b
     return answer in ("y", "yes")
 
 
+def choose(question: str, options: Sequence[str], default: str, assume_yes: bool = False) -> str:
+    """One of `options` (typed in full or by its first letters); `default` on Enter, with -y,
+    or without a terminal. Asks again on an answer that matches none."""
+    if assume_yes or not sys.stdin.isatty():
+        return default
+    shown = "/".join(options)
+    Spinner.clear_active()
+    while True:
+        try:
+            answer = input(f"  {accent('?')} {question} {muted(f'[{shown}] ({default})')} ").strip().lower()
+        except EOFError:
+            return default
+        if not answer:
+            return default
+        found = [o for o in options if o.lower().startswith(answer)]
+        if len(found) == 1:
+            return found[0]
+        say(f"    {muted('one of: ' + ', '.join(options))}")
+
+
 # --------------------------------------------------------------------------
 # Formatting helpers
 
