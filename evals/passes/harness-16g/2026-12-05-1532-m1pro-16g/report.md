@@ -3,7 +3,7 @@
 - status: stopped; started 2026-12-05T15:32:36, finished 2026-12-06T18:03:56
 - machine: Apple M1 Pro · 16 GB
 - versions: bonsai 0.3.0, kilo 7.8.40; bonsai 0.3.0, pi 1.8.0
-- written by `bonsai eval suite harness-16g --report`; interpretation goes in `analysis.md` next to this file
+- written by `bonsai eval report harness-16g`; interpretation goes in `analysis.md` next to this file
 
 ## Runs
 

@@ -31,7 +31,7 @@ COMMANDS = [
     ]),
     ("Measure", [
         ("bench [profile…]", "speed and memory of each profile on this Mac"),
-        ("eval list|run|suite|…", "repeatable agent runs (see evals/)"),
+        ("eval list|run|report|…", "repeatable agent runs and suites of them (see evals/)"),
     ]),
     ("Maintenance", [
         ("completion zsh|bash", "tab completion for your shell (setup offers it)"),
@@ -422,33 +422,29 @@ def cmd_eval(a, s: Settings) -> int:
         if not a.eval_cmd:
             return collection.overview(root, s)
         if a.eval_cmd == "list":
-            return collection.list_runs(root)
+            if a.name:
+                return suites.list_suite(root, a.name, s, pass_ref=a.pass_ref or "")
+            if a.pass_ref:
+                raise EvalError("--pass goes with a suite: bonsai eval list <suite> --pass <pass>")
+            return collection.list_runs(root, s)
         if a.eval_cmd == "new":
             return authoring.new_problem(root, a.name, a.repo, a.commit, a.description)
         if a.eval_cmd == "check":
             return authoring.check_problem(root, a.problem, a.against or "", unsafe=unsafe)
         if a.eval_cmd == "run":
-            return run.run(root, a.problem, s, mode=a.mode, profile_name=a.profile or "", variant=a.variant,
-                           dry_run=a.dry_run, model=a.model or "", max_minutes=a.max_minutes or 0,
-                           unsafe=unsafe, harness=a.harness or "", verbose=a.verbose)
-        if a.eval_cmd == "suite":
-            if not a.name or a.name == "list":    # `bonsai eval suite list`, like `bonsai eval list`
-                return suites.list_all(root, s)
-            if a.runs:
-                return suites.list_runs(root, a.name, s)
-            if a.report:
-                from .evals import suitereport
-                return suitereport.write(root, a.name, s, run_ref=a.suite_run or "")
-            return suites.run(root, a.name, s, list_only=a.list, assume_yes=a.yes, unsafe=unsafe,
-                              harness=a.harness, force=a.force, fresh=a.new, run_ref=a.suite_run or "",
-                              verbose=a.verbose)
+            return _eval_run(a, s, root, unsafe)
         if a.eval_cmd == "report":
             if not a.all and not a.run:
                 for line in incomplete_lines(_subparser("eval", "report")):
                     ui.say(line)
                 return 2
             if a.all and a.run:
-                raise EvalError("name one run, or --all for every run without a report")
+                raise EvalError("name one run or suite, or --all for every run without a report")
+            if a.run and a.run in suites.names(root):
+                from .evals import suitereport
+                return suitereport.write(root, a.run, s, run_ref=a.pass_ref or "")
+            if a.pass_ref:
+                raise EvalError(f"--pass goes with a suite; `{a.run}` is not one (see `bonsai eval list`)")
             if a.force and not a.all:
                 raise EvalError("--force goes with --all (a named run is always reported again)")
             if a.all:
@@ -462,13 +458,39 @@ def cmd_eval(a, s: Settings) -> int:
                     ui.say(line)
                 return 2
             return analyze.analyze_many(root, a.runs, model=a.model or "", allow_secrets=a.allow_secrets,
-                                        every=a.all, redo=a.force, assume_yes=a.yes, verbose=a.verbose)
+                                        every=a.all, redo=a.force, assume_yes=a.yes, verbose=a.verbose,
+                                        harness=a.harness or "")
         if a.eval_cmd == "share":
             return share.share(root, a.runs, dry_run=a.dry_run, assume_yes=a.yes, force=a.force)
     except EvalError as exc:
         ui.fail(str(exc))
         return 1
     return 2
+
+
+PROBLEM_OPTIONS = (("mode", "--mode"), ("profile", "-p"), ("model", "-m"), ("variant", "--variant"),
+                   ("max_minutes", "--max-minutes"))
+
+
+def _eval_run(a, s: Settings, root: Path, unsafe: bool) -> int:
+    """`bonsai eval run NAME`: a problem once, or a suite's next pass (or the one it stopped in)."""
+    from .evals import collection, run, suites
+    from .evals.collection import EvalError
+    is_suite, is_problem = a.name in suites.names(root), a.name in collection.problem_names(root)
+    if is_suite and is_problem:
+        raise EvalError(f"`{a.name}` is both a problem and a suite; rename one of them")
+    if is_suite:
+        given = [flag for dest, flag in PROBLEM_OPTIONS if getattr(a, dest) is not None]
+        if given:
+            raise EvalError(f"{', '.join(given)}: a suite's lines set these; edit "
+                            f"{ui.home_path(suites.suites_dir(root) / (a.name + '.txt'))}")
+        return suites.run(root, a.name, s, list_only=a.dry_run, assume_yes=a.yes, unsafe=unsafe,
+                          harness=a.harness or "", fresh=a.new, run_ref=a.pass_ref or "", verbose=a.verbose)
+    if a.new or a.pass_ref:
+        raise EvalError(f"--new and --pass are for suites; `{a.name}` is a problem")
+    return run.run(root, a.name, s, mode=a.mode or "multi", profile_name=a.profile or "",
+                   variant=a.variant or "high", dry_run=a.dry_run, model=a.model or "",
+                   max_minutes=a.max_minutes or 0, unsafe=unsafe, harness=a.harness or "", verbose=a.verbose)
 
 
 def cmd_completion(a, s: Settings) -> int:
@@ -627,7 +649,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("eval", cmd_eval, "Repeatable agent runs collected in evals/runs/ for later analysis.")
     sp.add_argument("--evals", metavar="DIR", help="evals directory (default: ./evals or the nearest parent)")
     esub = sp.add_subparsers(dest="eval_cmd", parser_class=_Parser)
-    esub.add_parser("list", help="problems and runs")
+    e = esub.add_parser("list", help="problems, suites and runs; with a suite: its lines and passes",
+                        epilog="examples:\n  bonsai eval list                    # everything\n"
+                               "  bonsai eval list harness-16g        # its lines in the latest pass, and every pass\n"
+                               "  bonsai eval list harness-16g --pass 1532   # an earlier pass",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    e.add_argument("name", nargs="?", metavar="suite", help="a suite (see `bonsai eval list`)")
+    e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="with a suite: this pass (an id or unique part)")
     e = esub.add_parser("new", help="scaffold a new problem in evals/problems/",
                         epilog="examples:\n  bonsai eval new my-feature --repo https://github.com/owner/project.git"
                                "   # pins its current HEAD",
@@ -640,50 +668,42 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("problem", help="problem name (see `bonsai eval list`)")
     e.add_argument("--against", metavar="DIR", help="a working copy to check instead of the baseline")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
-    e = esub.add_parser("run", help="start a run of a problem")
-    e.add_argument("problem", help="problem name (see `bonsai eval list`)")
-    e.add_argument("--mode", choices=("multi", "single"), default="multi",
-                   help="multi: bonsai task loop (default); single: one agent session")
-    e.add_argument("-p", "--profile", help="local profile (default: problem.json's, else task_profile)")
-    e.add_argument("-m", "--model", help=MODEL_HELP)
-    e.add_argument("--variant", default="high", help=VARIANT_HELP)
-    e.add_argument("--harness", choices=cfg.HARNESSES, default=None, help=HARNESS_HELP)
+    e = esub.add_parser("run", help="run a problem once, or work through a suite (resumable)",
+                        description="Run a problem once, or work through a suite: its lines in order, one "
+                                    "pass at a time. Ctrl-C stops a suite; the same command continues its "
+                                    "pass, and once the pass is complete it starts the next one.",
+                        epilog="examples:\n  bonsai eval run parson-array-find --dry-run   # what it would do\n"
+                               "  bonsai eval run parson-array-find -p long     # one run\n"
+                               "  bonsai eval run harness-16g                   # a suite: start or continue\n"
+                               "  bonsai eval run harness-16g --new             # a suite: a new pass now",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    e.add_argument("name", metavar="problem|suite", help="what to run (see `bonsai eval list`)")
+    e.add_argument("--mode", choices=("multi", "single"), default=None,
+                   help="problem: multi is the bonsai task loop (default), single one agent session")
+    e.add_argument("-p", "--profile", help="problem: local profile (default: problem.json's, else task_profile)")
+    e.add_argument("-m", "--model", help="problem: " + MODEL_HELP)
+    e.add_argument("--variant", default=None, help="problem: " + VARIANT_HELP)
     e.add_argument("--max-minutes", type=float,
-                   help="time limit for the whole run, both modes "
+                   help="problem: time limit for the whole run "
                         f"(default from problem.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
-    e.add_argument("--dry-run", action="store_true", help="show what the run would do; start nothing")
-    e.add_argument("-v", "--verbose", action="store_true",
-                   help="show every thought, the whole tool command, its output and raw lines")
-    e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
-    e = esub.add_parser("suite", help="work through a list of runs in evals/suites/ (resumable)",
-                        description="Work through one pass (a suite run) over evals/suites/<name>.txt: "
-                                    "every entry that has no finished run in the pass, one after another. "
-                                    "Ctrl-C stops; the same command continues that pass. When it is complete, "
-                                    "the same command starts a new pass.")
-    e.add_argument("name", nargs="?", help="suite name; `list` or nothing lists the suites")
-    e.add_argument("--list", action="store_true", help="show the entries and their runs; start nothing")
-    e.add_argument("--runs", action="store_true",
-                   help="list the suite's runs (one per pass through it); start nothing")
-    e.add_argument("--report", action="store_true",
-                   help="write suite-runs/<name>/<pass>/report.md for the latest pass (or --run); start nothing")
-    e.add_argument("--new", action="store_true",
-                   help="start a new pass through the suite, even if the last one is unfinished")
-    e.add_argument("--run", dest="suite_run", metavar="RUN",
-                   help="continue or show this suite run (an id or unique part of it)")
+    e.add_argument("--new", action="store_true", help="suite: start a new pass, even if the last one is unfinished")
+    e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="suite: continue this pass (an id or unique part)")
     e.add_argument("--harness", choices=cfg.HARNESSES, default=None,
-                   help="harness for lines without --harness (default: config.json, else Pi if installed)")
-    e.add_argument("--force", action="store_true",
-                   help="start a new pass, so every entry runs again (same as --new)")
-    e.add_argument("-y", "--yes", action="store_true", help="start without asking")
+                   help=HARNESS_HELP + "; in a suite, for lines without --harness")
+    e.add_argument("--dry-run", action="store_true", help="show what would run; start nothing")
+    e.add_argument("-y", "--yes", action="store_true", help="suite: start without asking")
     e.add_argument("-v", "--verbose", action="store_true",
                    help="show every thought, the whole tool command, its output and raw lines")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
-    e = esub.add_parser("report", help="rerun the checks and rewrite report.md",
+    e = esub.add_parser("report", help="rerun a run's checks and rewrite its report.md, or report a suite's pass",
                         epilog="examples:\n  bonsai eval report 1411-parson     # one run, always rewritten\n"
+                               "  bonsai eval report harness-16g     # passes/harness-16g/<latest pass>/report.md\n"
                                "  bonsai eval report --all          # every finished run without report.md\n"
                                "  bonsai eval report --all --force  # every finished run",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
-    e.add_argument("run", nargs="?", help="run id (or a unique part of it)")
+    e.add_argument("run", nargs="?", metavar="run|suite",
+                   help="run id (or a unique part of it), or a suite: its latest pass (or --pass)")
+    e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="with a suite: this pass (an id or unique part)")
     e.add_argument("--all", action="store_true",
                    help="every finished run that has no report.md yet (runs still marked running are skipped)")
     e.add_argument("--force", action="store_true", help="with --all: also rewrite reports that exist")
@@ -697,7 +717,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("-y", "--yes", action="store_true", help="delete without asking")
     e.add_argument("--force", action="store_true",
                    help="also delete a named run marked running (one that stopped without finishing)")
-    e = esub.add_parser("analyze", help="write AI analysis bundles; with --model, run them through Kilo",
+    e = esub.add_parser("analyze", help="write AI analysis bundles; with --model, send them to that model",
                         epilog="examples:\n  bonsai eval analyze 2026-12-03-1014        # one run\n"
                                "  bonsai eval analyze json-pointer-single    # every run whose id contains it\n"
                                "  bonsai eval analyze 1943 2019              # several\n"
@@ -707,7 +727,10 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("runs", nargs="*", metavar="run",
                    help="run ids, or parts of them: each names every run whose id contains it (newest first)")
     e.add_argument("--all", action="store_true", help="every finished run (runs still marked running are skipped)")
-    e.add_argument("-m", "--model", help="Kilo model for the analysis, e.g. anthropic/claude-sonnet-4-5")
+    e.add_argument("-m", "--model", help="cloud model for the analysis, e.g. anthropic/claude-sonnet-4-5 "
+                                         "(through Kilo if installed, else through your Pi)")
+    e.add_argument("--harness", choices=cfg.HARNESSES[1:], default=None,
+                   help="send it through pi or kilo (default: Kilo if installed)")
     e.add_argument("--force", action="store_true",
                    help="with --model and several runs: also analyze runs that have analysis.md")
     e.add_argument("-y", "--yes", action="store_true", help="with --model and several runs: start without asking")
@@ -846,6 +869,13 @@ def main(argv: list[str] | None = None) -> int:
     if argv[0] == "code" and "--" in argv:
         i = argv.index("--")
         argv, passthrough = argv[:i], argv[i + 1:]
+    if argv[0] == "eval" and "suite" in [w for w in argv[1:4] if not w.startswith("-")][:1]:
+        rest = argv[argv.index("suite") + 1:]
+        name = next((w for w in rest if not w.startswith("-")), "<suite>")
+        ui.fail("`bonsai eval suite` is now part of `eval run`, `eval list` and `eval report`")
+        ui.hint(f"start or continue:  bonsai eval run {name}       new pass:  --new")
+        ui.hint(f"lines and passes:   bonsai eval list {name}      report:    bonsai eval report {name}")
+        return 2
     wrong = _one_dash_long(argv, _long_option_names(parser))
     if wrong:
         ui.fail(f"unknown option '{wrong}'")

@@ -630,19 +630,19 @@ class SuiteTests(_EvalBase):
                      "checks": [{"name": "hidden", "passed": False,
                                  "summary": "/Users/someone/evals/problems/hello/check/run.sh: 2 failed"}]})
         (rdir / "run.json").write_text(json.dumps(info))
-        self.suites.write_suite_run(self.root, self.suites.SuiteRun("p1", "small", status="stopped"))
+        self.suites.write_pass(self.root, self.suites.Pass("p1", "small", status="stopped"))
         self.assertEqual(suitereport.write(self.root, "small", Settings.load()), 0)
-        text = (self.root / "suite-runs" / "small" / "p1" / "report.md").read_text()
+        text = (self.root / "passes" / "small" / "p1" / "report.md").read_text()
         self.assertIn("# small, pass `p1`", text)
         self.assertIn("| 1 | hello | single | long · kilo · high | FAIL: hidden (~/evals/problems/", text)
         self.assertNotIn("/Users/someone", text)
         self.assertIn("line 2 (hello single lite · kilo · high): not run", text)
-        self.assertFalse((self.root / "suite-runs" / "small" / "p1" / "analysis.md").exists())
+        self.assertFalse((self.root / "passes" / "small" / "p1" / "analysis.md").exists())
         # --run takes part of a pass id; the runs are matched by the full id
-        self.suites.write_suite_run(self.root, self.suites.SuiteRun("2026-01-02-0800-m1-16g", "small"))
-        (self.root / "suite-runs" / "small" / "p1" / "report.md").unlink()
+        self.suites.write_pass(self.root, self.suites.Pass("2026-01-02-0800-m1-16g", "small"))
+        (self.root / "passes" / "small" / "p1" / "report.md").unlink()
         self.assertEqual(suitereport.write(self.root, "small", Settings.load(), run_ref="p1"), 0)
-        self.assertIn("| 1 | hello |", (self.root / "suite-runs" / "small" / "p1" / "report.md").read_text())
+        self.assertIn("| 1 | hello |", (self.root / "passes" / "small" / "p1" / "report.md").read_text())
         info["suite_run"] = "2026-01-02-0800-m1-16g"
         (rdir / "run.json").write_text(json.dumps(info))
         with mock.patch.object(self.suites, "show") as show:
@@ -732,17 +732,18 @@ class SuiteTests(_EvalBase):
         runs = sorted((self.root / "runs").iterdir())
         self.assertEqual(len(runs), 4)
         self.assertNotEqual(json.loads((runs[-1] / "run.json").read_text())["suite_run"], first_pass)
-        self.assertEqual(len(self.suites.read_suite_runs(self.root, "nightly")), 2)
-        self.assertIn("run the suite again", out)
+        self.assertEqual(len(self.suites.read_passes(self.root, "nightly")), 2)
+        self.assertIn("again (a new pass):  bonsai eval run nightly", out)
 
-        rc, out = self.capture(self.suites.list_all, self.root, Settings.load())
+        rc, out = self.capture(self.suites.suites_table, self.root, Settings.load())
         self.assertIn("2/5 done", out)
         self.assertIn("A test suite", out)
-        self.assertIn("latest run", out)
+        self.assertIn("latest pass", out)
 
-        rc, out = self.capture(self.suites.list_runs, self.root, "nightly", Settings.load())
-        self.assertEqual(out.count("complete"), 2)
-        self.assertIn("continue one", out)
+        rc, out = self.capture(self.suites.list_suite, self.root, "nightly", Settings.load())
+        self.assertIn("Passes", out)
+        self.assertEqual(out.split("Passes")[1].count(" complete "), 2)
+        self.assertIn("bonsai eval list nightly --pass <pass>", out)
 
     def _made_run(self, runs: list):
         """A stand-in for evals.run.run that records a finished run for the suite entry."""
@@ -766,12 +767,12 @@ class SuiteTests(_EvalBase):
             rc, out = self.capture(self.suites.run, self.root, "twice", Settings.load(), assume_yes=True)
             self.assertEqual(rc, 0, out)
             self.assertEqual(fake.call_count, 2)
-            self.assertEqual([r.status for r in self.suites.read_suite_runs(self.root, "twice")], ["complete"])
+            self.assertEqual([r.status for r in self.suites.read_passes(self.root, "twice")], ["complete"])
             # the pass is complete, so this starts a second pass rather than doing nothing
             rc, out = self.capture(self.suites.run, self.root, "twice", Settings.load(), assume_yes=True)
             self.assertEqual(rc, 0, out)
             self.assertEqual(fake.call_count, 4)
-        passes = self.suites.read_suite_runs(self.root, "twice")
+        passes = self.suites.read_passes(self.root, "twice")
         self.assertEqual([r.status for r in passes], ["complete", "complete"])
         by_pass = {}
         for p in (self.root / "runs").iterdir():
@@ -781,9 +782,9 @@ class SuiteTests(_EvalBase):
         self.assertEqual(len(by_pass), 2)
 
     def test_failed_run_ends_its_entry_for_the_pass(self):
-        record = self.suites.SuiteRun("2026-01-01-1200-m1", "nightly", started="2026-01-01T12:00:00",
+        record = self.suites.Pass("2026-01-01-1200-m1", "nightly", started="2026-01-01T12:00:00",
                                       status="complete", harness="kilo")
-        self.suites.write_suite_run(self.root, record)
+        self.suites.write_pass(self.root, record)
         rdir = self.root / "runs" / "failed-one"
         rdir.mkdir()
         (rdir / "run.json").write_text(json.dumps({
@@ -803,9 +804,9 @@ class SuiteTests(_EvalBase):
         self.assertEqual(fake.call_count, 2)
 
     def test_leftover_running_is_failed_not_in_progress(self):
-        record = self.suites.SuiteRun("2026-01-01-1200-m1", "nightly", started="2026-01-01T12:00:00",
+        record = self.suites.Pass("2026-01-01-1200-m1", "nightly", started="2026-01-01T12:00:00",
                                       status="running", harness="kilo")
-        self.suites.write_suite_run(self.root, record)
+        self.suites.write_pass(self.root, record)
         rdir = self.root / "runs" / "killed-one"
         (rdir / "repo").mkdir(parents=True)
         (rdir / "run.json").write_text(json.dumps({
@@ -824,9 +825,9 @@ class SuiteTests(_EvalBase):
             rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load())
         self.assertEqual(rc, 130)
         self.assertEqual(fake.call_count, 1)
-        self.assertIn("eval suite nightly` to continue", out)
+        self.assertIn("`bonsai eval run nightly` continues it", out)
         # an interrupted run belongs to the pass that was stopped: the next call resumes that pass
-        run_id = self.suites.read_suite_runs(self.root, "nightly")[0].id
+        run_id = self.suites.read_passes(self.root, "nightly")[0].id
         rdir = self.root / "runs" / "x"
         rdir.mkdir()
         (rdir / "run.json").write_text(json.dumps({"suite": "nightly", "suite_run": run_id,
@@ -898,15 +899,41 @@ class SuiteTests(_EvalBase):
                 self.capture(self.suites.run, self.root, "nightly", Settings.load())
         fake.assert_not_called()
 
-    def test_suite_list_like_eval_list(self):
+    def test_eval_list_shows_suites_and_a_suite_its_lines_and_passes(self):
         from bonsai import cli
-        (self.root / "suites" / "list.txt").write_text("hello -p long\n")   # reserved: never a suite
-        for argv in (["suite"], ["suite", "list"], ["suite", "--list"]):
-            rc, out = self.capture(cli.main, ["eval", "--evals", str(self.root), *argv])
-            self.assertEqual(rc, 0, out)
-            self.assertIn("Suites", out, argv)
-            self.assertIn("nightly", out, argv)
-        self.assertNotIn("list", self.suites.names(self.root))
+        ev = ["eval", "--evals", str(self.root)]
+        rc, out = self.capture(cli.main, [*ev, "list"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Suites", out)
+        self.assertIn("nightly", out)
+        rc, out = self.capture(cli.main, [*ev, "list", "nightly"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("suite nightly", out)
+        self.assertIn("start or continue:  bonsai eval run nightly", out)
+
+    def test_eval_run_takes_a_suite_and_keeps_problem_options_for_problems(self):
+        from bonsai import cli
+        ev = ["eval", "--evals", str(self.root)]
+        with mock.patch.object(self.suites, "run", return_value=0) as suite_run:
+            rc, out = self.capture(cli.main, [*ev, "run", "nightly", "--new", "-y"])
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(suite_run.call_args.kwargs["fresh"])
+        rc, out = self.capture(cli.main, [*ev, "run", "nightly", "-p", "long"])
+        self.assertEqual(rc, 1)
+        self.assertIn("a suite's lines set these", out)
+        rc, out = self.capture(cli.main, [*ev, "run", "hello", "--new"])
+        self.assertEqual(rc, 1)
+        self.assertIn("--new and --pass are for suites", out)
+        with mock.patch.object(self.suites, "run", return_value=0) as suite_run:
+            rc, out = self.capture(cli.main, [*ev, "run", "nightly", "--dry-run"])
+        self.assertTrue(suite_run.call_args.kwargs["list_only"])
+
+    def test_the_old_suite_command_says_where_it_went(self):
+        from bonsai import cli
+        rc, out = self.capture(cli.main, ["eval", "suite", "nightly", "--list"])
+        self.assertEqual(rc, 2)
+        self.assertIn("bonsai eval run nightly", out)
+        self.assertIn("bonsai eval list nightly", out)
 
     def test_a_suite_waits_for_another_local_run(self):
         other = [{"project": str(self.tmp / "x"), "pid": 4242, "local": True, "profile": "max"}]

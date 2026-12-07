@@ -173,7 +173,7 @@ def _runs(words):
 def _suites(words):
     from .evals import suites
     root = _evals_root(words)
-    out = [("list", "all suites and their progress")]
+    out = []
     for name in suites.names(root) if root else []:
         try:
             about = suites._about((suites.suites_dir(root) / f"{name}.txt").read_text().splitlines())
@@ -197,8 +197,11 @@ PATHS = {"dir": "__dirs__", "evals": "__dirs__", "model_dir": "__dirs__", "again
 def _values(action: argparse.Action, words: list[str], parser: argparse.ArgumentParser) -> list | str:
     if action.dest in PATHS:
         return PATHS[action.dest]
-    if parser.prog == "bonsai eval suite" and action.dest == "name":
+    if parser.prog == "bonsai eval list" and action.dest == "name":
         return _suites(words)
+    if parser.prog in ("bonsai eval run", "bonsai eval report") and action.dest in ("name", "run"):
+        both = _suites(words) + (_problems(words) if parser.prog.endswith("run") else _runs(words))
+        return both
     if action.dest in DYNAMIC:
         return DYNAMIC[action.dest](words)
     if action.choices:

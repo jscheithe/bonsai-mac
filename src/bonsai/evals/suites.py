@@ -1,8 +1,11 @@
-"""`bonsai eval suite`: a list of eval runs to work through, unattended and resumable.
+"""Suites: a list of eval runs to work through, unattended and resumable.
 
     evals/suites/<name>.txt          one run per line, written like the arguments of
                                      `bonsai eval run`, e.g.  parson-json-pointer -p fast
-    evals/suite-runs/<name>/<id>.json  one suite run: its entries (the eval runs) and status
+    evals/passes/<name>/<id>.json    one pass through it: when, its status, how many lines
+
+`bonsai eval run <suite>` works through a pass, `bonsai eval list <suite>` shows
+its lines and passes, `bonsai eval report <suite>` writes a pass's report.
 
 A line `profile <name> {json}` defines a profile for this suite's runs, with the
 same keys as "profiles" in config.json, so a suite that compares a custom window
@@ -18,14 +21,15 @@ benches/<suite>/<date>-<profile>.json beside runs/. Minutes per profile instead
 of hours per run, and no agent in the loop: the numbers to choose a window and a
 KV cache type from.
 
-Every invocation works through one *suite run*: a collection of eval runs with
-its own id, so the same suite can be repeated and its passes compared. A suite
-run skips entries that already have a finished run in that pass, so it can be
-stopped (Ctrl-C) and started again; it continues with the next entry. Running
-the command after the last pass finished starts a new pass (`--new` starts one
-early, `--run` selects one). Listing a line twice asks for two runs of it.
-A failed eval run ends its entry for that pass: `bonsai eval suite <name>` after
-the pass finished starts a new pass, which tries it again.
+Every invocation works through one *pass*: a collection of eval runs with its
+own id, so the same suite can be repeated and its passes compared (eval runs
+name theirs as `suite_run` in run.json). A pass skips entries that already have
+a finished run in it, so it can be stopped (Ctrl-C) and started again; it
+continues with the next entry. Running the command after the last pass finished
+starts a new pass (`--new` starts one early, `--pass` selects one). Listing a
+line twice asks for two runs of it. A failed eval run ends its entry for that
+pass: `bonsai eval run <suite>` after the pass finished starts a new pass, which
+tries it again.
 """
 from __future__ import annotations
 
@@ -51,7 +55,7 @@ from .report import token_volume
 
 DONE = ("complete", "timeout", "stopped")   # a run that took the entry
 FAILED = ("failed",)                        # a terminal failure: attempted, not done
-LEGACY = "legacy"                           # runs from before suite runs had ids
+LEGACY = "legacy"                           # runs from before passes had ids
 QUICK_FAIL_SECONDS = 120   # a run failing this fast points at the setup, not the problem
 
 
@@ -72,12 +76,13 @@ def _bench_parser() -> argparse.ArgumentParser:
     return p
 
 
-def line_harness(harness: str, settings: Settings) -> str:
+def line_harness(harness: str, settings: Settings, local: bool = True) -> str:
     """The harness of a line without --harness: the run's choice (--harness, config.json,
-    else the installed one Pi first); Kilo where none is installed, so a suite can still be
-    listed. Runs record theirs, and an entry only counts runs of its own harness."""
+    else the installed one, Pi first, but Kilo for a cloud model); Kilo where none is
+    installed, so a suite can still be listed. Runs record theirs, and an entry only
+    counts runs of its own harness."""
     try:
-        return harnesses.normalize(harness, settings)
+        return harnesses.choose(harness, settings, local=local).name
     except harnesses.HarnessError:
         return "kilo"
 
@@ -90,7 +95,7 @@ def _parser(default_harness: str = "") -> argparse.ArgumentParser:
     p.add_argument("-m", "--model", default="")
     p.add_argument("--variant", default="high")
     p.add_argument("--max-minutes", type=float, default=0)
-    p.add_argument("--harness", choices=harnesses.NAMES, default=default_harness or "kilo")
+    p.add_argument("--harness", choices=harnesses.NAMES, default=None)
     return p
 
 
@@ -110,7 +115,7 @@ class Entry:
     sizes: str = ""                            # bench: prompt sizes in tokens
     max_tokens: int = 0                        # bench: tokens generated per prompt
     runs: list = field(default_factory=list)   # finished runs that count for this entry
-    failed: list = field(default_factory=list) # terminal failures in this suite run
+    failed: list = field(default_factory=list) # terminal failures in this pass
     attempts: list = field(default_factory=list)   # interrupted or still-running attempts
     live: bool = False                          # an attempt is going on right now
 
@@ -146,16 +151,13 @@ def suites_dir(root: Path) -> Path:
     return root / "suites"
 
 
-RESERVED = ("list",)   # `bonsai eval suite list` lists the suites, so no suite can have that name
-
-
 def names(root: Path) -> list[str]:
     d = suites_dir(root)
-    return sorted(p.stem for p in d.glob("*.txt") if p.stem not in RESERVED) if d.is_dir() else []
+    return sorted(p.stem for p in d.glob("*.txt")) if d.is_dir() else []
 
 
 @dataclass
-class SuiteRun:
+class Pass:
     """One pass through a suite: a collection of eval runs, kept so passes can be compared."""
     id: str
     suite: str
@@ -167,17 +169,17 @@ class SuiteRun:
     path: Path | None = None       # its .json, once written
 
 
-def suite_runs_dir(root: Path, name: str) -> Path:
-    return root / "suite-runs" / name
+def passes_dir(root: Path, name: str) -> Path:
+    return root / "passes" / name
 
 
-def suite_run_path(root: Path, name: str, run_id: str) -> Path:
-    return suite_runs_dir(root, name) / f"{run_id}.json"
+def pass_path(root: Path, name: str, run_id: str) -> Path:
+    return passes_dir(root, name) / f"{run_id}.json"
 
 
 def _pass_ids(root: Path, name: str) -> dict[str, str]:
     """The pass ids that the runs and benchmarks name, with their earliest start. A
-    collection cloned from someone else may have the runs but not the suite-run files."""
+    collection cloned from someone else may have the runs but not the pass files."""
     found: dict[str, str] = {}
 
     def note(info) -> None:
@@ -202,9 +204,9 @@ def _pass_ids(root: Path, name: str) -> dict[str, str]:
     return found
 
 
-def read_suite_runs(root: Path, name: str) -> list[SuiteRun]:
+def read_passes(root: Path, name: str) -> list[Pass]:
     """A suite's passes, newest first (the legacy pass, if any, is the oldest)."""
-    d = suite_runs_dir(root, name)
+    d = passes_dir(root, name)
     found = []
     known = set()
     for p in d.glob("*.json") if d.is_dir() else []:
@@ -213,7 +215,7 @@ def read_suite_runs(root: Path, name: str) -> list[SuiteRun]:
             entries = int(raw.get("entries") or 0)
         except (OSError, ValueError, TypeError, AttributeError):
             continue
-        run = SuiteRun(
+        run = Pass(
             id=raw.get("id") or p.stem, suite=raw.get("suite") or name,
             started=raw.get("started") or "", finished=raw.get("finished") or "",
             status=raw.get("status") or "running", harness=raw.get("harness") or "",
@@ -224,14 +226,14 @@ def read_suite_runs(root: Path, name: str) -> list[SuiteRun]:
         if rid == LEGACY or rid in known:
             continue
         # No record: a collection from elsewhere. Assume it is complete so it is not
-        # resumed silently; `--run` still selects it.
-        found.append(SuiteRun(rid, name, started=started, status="complete"))
+        # resumed silently; `--pass` still selects it.
+        found.append(Pass(rid, name, started=started, status="complete"))
     found.sort(key=lambda r: "" if r.id == LEGACY else r.id, reverse=True)
     return found
 
 
-def write_suite_run(root: Path, run: SuiteRun) -> None:
-    path = suite_run_path(root, run.suite, run.id)
+def write_pass(root: Path, run: Pass) -> None:
+    path = pass_path(root, run.suite, run.id)
     path.parent.mkdir(parents=True, exist_ok=True)
     run.path = path
     path.write_text(json.dumps({
@@ -241,40 +243,40 @@ def write_suite_run(root: Path, run: SuiteRun) -> None:
 
 
 def _legacy_runs(root: Path, name: str) -> bool:
-    """Are there runs from before suite runs had ids?"""
+    """Are there runs from before passes had ids?"""
     return LEGACY in _pass_ids(root, name)
 
 
-def resolve_suite_run(root: Path, name: str, ref: str = "", fresh: bool = False) -> tuple[SuiteRun, bool]:
+def resolve_pass(root: Path, name: str, ref: str = "", fresh: bool = False) -> tuple[Pass, bool]:
     """The pass to work on, and whether it is new. No ref and no unfinished pass: a new one.
-    A suite with runs from before suite runs keeps them as the `legacy` pass first, so an
+    A suite with runs from before passes had ids keeps them as the `legacy` pass first, so an
     upgrade does not rerun everything."""
-    runs = read_suite_runs(root, name)
+    runs = read_passes(root, name)
     if ref:
         if ref == LEGACY:
-            return SuiteRun(LEGACY, name), False
+            return Pass(LEGACY, name), False
         matches = [r for r in runs if r.id == ref] or [r for r in runs if ref in r.id]
         if not matches:
-            raise EvalError(f"suite {name} has no run `{ref}`; see `bonsai eval suite {name} --runs`")
+            raise EvalError(f"suite {name} has no pass `{ref}`; see `bonsai eval list {name}`")
         if len(matches) > 1:
-            raise EvalError(f"`{ref}` names {len(matches)} suite runs: {', '.join(r.id for r in matches[:5])}")
+            raise EvalError(f"`{ref}` names {len(matches)} passes: {', '.join(r.id for r in matches[:5])}")
         return matches[0], False
     if fresh:
-        return new_suite_run(root, name), True
+        return new_pass(root, name), True
     if runs:
         latest = runs[0]
-        return (latest, False) if latest.status != "complete" else (new_suite_run(root, name), True)
+        return (latest, False) if latest.status != "complete" else (new_pass(root, name), True)
     if _legacy_runs(root, name):
-        return SuiteRun(LEGACY, name), False
-    return new_suite_run(root, name), True
+        return Pass(LEGACY, name), False
+    return new_pass(root, name), True
 
 
-def new_suite_run(root: Path, name: str) -> SuiteRun:
+def new_pass(root: Path, name: str) -> Pass:
     stem = f"{datetime.now():%Y-%m-%d-%H%M}-{cfg.machine_tag()}"
     run_id, n = stem, 2
-    while suite_run_path(root, name, run_id).exists():
+    while pass_path(root, name, run_id).exists():
         run_id, n = f"{stem}-{n}", n + 1
-    return SuiteRun(run_id, name, started=datetime.now().isoformat(timespec="seconds"))
+    return Pass(run_id, name, started=datetime.now().isoformat(timespec="seconds"))
 
 
 def live_pass(root: Path, name: str) -> str:
@@ -293,6 +295,14 @@ def live_pass(root: Path, name: str) -> str:
     return ""
 
 
+def pass_status(root: Path, p: Pass) -> str:
+    """A pass's recorded status, but `stopped` for one marked running with no run going on
+    (its process was killed)."""
+    if p.status == "running" and live_pass(root, p.suite) != p.id:
+        return "stopped"
+    return p.status
+
+
 @dataclass
 class Suite:
     name: str
@@ -303,7 +313,7 @@ class Suite:
     errors: list = field(default_factory=list)     # bad `profile` and `price` lines
     prices: dict = field(default_factory=dict)     # model -> Price, from `price` lines
     root: Path | None = None                         # the eval collection it belongs to
-    run: SuiteRun | None = None                       # the pass these entries are matched in
+    run: Pass | None = None                       # the pass these entries are matched in
 
     @property
     def todo(self) -> list:
@@ -375,13 +385,13 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
         raise EvalError(f"no suite `{name}` in {ui.home_path(suites_dir(root))} (have: {have})")
     lines = path.read_text().splitlines()
     suite = Suite(name, [], copy.copy(settings), _about(lines), root=root)
-    runs = read_suite_runs(root, name)
+    runs = read_passes(root, name)
     if suite_run:
-        suite.run = next((r for r in runs if r.id == suite_run), None) or SuiteRun(suite_run, name)
+        suite.run = next((r for r in runs if r.id == suite_run), None) or Pass(suite_run, name)
     else:
-        suite.run = runs[0] if runs else SuiteRun(LEGACY, name)
+        suite.run = runs[0] if runs else Pass(LEGACY, name)
     suite.settings.profiles = dict(settings.profiles)
-    parser, bench_parser = _parser(line_harness(harness, settings)), _bench_parser()
+    parser, bench_parser = _parser(), _bench_parser()
     # Profiles and prices first, so a line may use one defined further down.
     for n, raw in enumerate(lines, 1):
         text = raw.split("#", 1)[0].strip()
@@ -417,7 +427,9 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
         try:
             a = parser.parse_args(shlex.split(text))
             e.problem, e.mode, e.profile, e.model = a.problem, a.mode, a.profile, a.model
-            e.variant, e.max_minutes, e.harness = a.variant, a.max_minutes, a.harness
+            e.variant, e.max_minutes = a.variant, a.max_minutes
+            e.harness = a.harness or line_harness(harness, settings,
+                                                  local=not e.model or bool(suite.settings.profile_for_model(e.model)))
             if e.profile and e.model:
                 e.error = "use either -p or -m"
             if e.harness == "pi" and e.model and not settings.profile_for_model(e.model):
@@ -551,9 +563,9 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
         bits.append(suite.run.id)
     ui.title(f"suite {suite.name}  {ui.muted(' · '.join(bits))}")
     if about and suite.about:
-        # The suite file's own "Start or continue: bonsai eval suite …" lines: bonsai shows
+        # The suite file's own "Start or continue: bonsai eval …" lines: bonsai shows
         # the command at the end, so they would only repeat it.
-        text = [l for l in suite.about if not re.match(r"(Start or continue|Progress):\s+bonsai eval suite\b", l)]
+        text = [l for l in suite.about if not re.match(r"(Start or continue|Progress):\s+bonsai eval\b", l)]
         text = [l for i, l in enumerate(text) if l.strip() or (i and text[i - 1].strip())]
         while text and not text[-1].strip():
             text.pop()
@@ -639,67 +651,60 @@ def _bench_detail(info: dict, sizes: bool = True) -> str:
     return text + (ui.error_text(f" {ui.DOT} {failed} failed") if failed else "")
 
 
-def list_all(root: Path, settings: Settings) -> int:
-    found = names(root)
-    ui.title("Suites")
-    if not found:
-        ui.hint(f"none yet: put run lines in {ui.home_path(suites_dir(root))}/<name>.txt")
-        return 0
+def suites_table(root: Path, settings: Settings) -> None:
+    """The suites of a collection with the progress of their latest pass (`bonsai eval list`)."""
     rows = []
-    for name in found:
+    for name in names(root):
         try:
-            suite = parse(root, name, settings, harness=settings.harness)
+            suite = parse(root, name, settings)
         except EvalError as exc:
             rows.append([ui.accent(name), ui.error_text(str(exc)), "", ""])
             continue
-        done = suite.done
         bad = sum(1 for e in suite.entries if e.error) + len(suite.errors)
-        progress = f"{done}/{len(suite.entries)} done"
+        progress = f"{suite.done}/{len(suite.entries)} done"
         if suite.failed:
             progress += f" · {suite.failed} failed"
         if bad:
             progress += f" · {bad} invalid"
         last = ""
         if suite.run is not None and suite.run.id != LEGACY:
-            last = f"{suite.run.id} {suite.run.status}"
+            last = f"{suite.run.id} {pass_status(root, suite.run)}"
         rows.append([ui.accent(name), progress, ui.muted(last),
                      ui.muted(ui.shorten(suite.about[0], 60) if suite.about else "")])
-    ui.table(["suite", "progress", "latest run", ""], rows, align="llll", indent=4)
-    ui.hint("what a suite does and its runs:  bonsai eval suite <name> --list")
-    ui.hint("start, or continue where it stopped:  bonsai eval suite <name>")
-    ui.hint("every pass through a suite:  bonsai eval suite <name> --runs")
-    ui.say("")
-    return 0
+    if rows:
+        ui.table(["suite", "latest pass", "", ""], rows, align="llll", indent=4)
+        ui.hint("its lines and passes:  bonsai eval list <suite>      start or continue:  bonsai eval run <suite>")
+    else:
+        ui.hint(f"none yet: put run lines in {ui.home_path(suites_dir(root))}/<name>.txt")
 
 
-def list_runs(root: Path, name: str, settings: Settings) -> int:
-    """`bonsai eval suite <name> --runs`: every pass through the suite, newest first."""
+def list_suite(root: Path, name: str, settings: Settings, pass_ref: str = "") -> int:
+    """`bonsai eval list <suite>`: what the suite compares, its lines in the latest pass (or
+    `pass_ref`) with their runs and estimates, then every pass, newest first."""
     if name not in names(root):
-        have = ", ".join(names(root)) or "none"
-        raise EvalError(f"no suite `{name}` (have: {have})")
-    runs = read_suite_runs(root, name)
-    if _legacy_runs(root, name) and not any(r.id == LEGACY for r in runs):
-        runs.append(SuiteRun(LEGACY, name))
-    ui.title(f"suite {name}  {ui.muted('runs, newest first')}")
-    if not runs:
-        ui.hint(f"no runs yet: bonsai eval suite {name}")
-        ui.say("")
+        raise EvalError(f"no suite `{name}` in {ui.home_path(suites_dir(root))} "
+                        f"(have: {', '.join(names(root)) or 'none'})")
+    run(root, name, settings, list_only=True, run_ref=pass_ref)
+    passes = read_passes(root, name)
+    if _legacy_runs(root, name) and not any(r.id == LEGACY for r in passes):
+        passes.append(Pass(LEGACY, name))
+    if not passes:
         return 0
     rows = []
-    for r in runs:
+    for r in passes:
         suite = parse(root, name, settings, check_models=False, suite_run=r.id)
         seconds = sum(((info.get("metrics") or {}).get("seconds") or info.get("seconds") or 0)
                       for e in suite.entries for _, info in e.runs + e.failed)
         progress = f"{suite.done}/{len(suite.entries)} done"
         if suite.failed:
             progress += f" · {suite.failed} failed"
-        status = "before suite runs" if r.id == LEGACY else r.status
+        status = "before passes had ids" if r.id == LEGACY else pass_status(root, r)
         rows.append([ui.accent(r.id), r.started or "", status, progress,
                      ui.duration(seconds) if seconds else ""])
-    ui.table(["run", "started", "status", "progress", "agent time"], rows, align="lllrl", indent=4)
-    ui.hint(f"see a pass's entries:  bonsai eval suite {name} --run <run> --list")
-    ui.hint(f"continue one:  bonsai eval suite {name} --run <run>")
-    ui.hint(f"start a new one:  bonsai eval suite {name} --new")
+    ui.heading("Passes" + (f"  {ui.muted('newest first')}" if len(rows) > 1 else ""))
+    ui.table(["pass", "started", "status", "progress", "agent time"], rows, align="lllrl", indent=4)
+    ui.hint(f"another pass's lines:  bonsai eval list {name} --pass <pass>      "
+            f"its report:  bonsai eval report {name} --pass <pass>")
     ui.say("")
     return 0
 
@@ -893,22 +898,25 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
 
 
 def run(root: Path, name: str, settings: Settings, list_only: bool = False, assume_yes: bool = False,
-        unsafe: bool = False, harness: str = "", force: bool = False, fresh: bool = False,
+        unsafe: bool = False, harness: str = "", fresh: bool = False,
         run_ref: str = "", verbose: bool = False) -> int:
+    """`bonsai eval run <suite>`: work through the latest unfinished pass, else a new one
+    (`fresh`: a new one anyway; `run_ref`: that pass). `list_only`: show it, start nothing."""
     harness = line_harness(harness, settings)
-    if list_only:   # show the latest pass (or --run), never start one
-        # --run takes any unique part of a pass id; entries match the full one
-        full = resolve_suite_run(root, name, ref=run_ref)[0].id if run_ref else ""
+    if list_only:   # show the latest pass (or --pass), never start one
+        # --pass takes any unique part of a pass id; entries match the full one
+        full = resolve_pass(root, name, ref=run_ref)[0].id if run_ref else ""
         suite = parse(root, name, settings, harness=harness, suite_run=full)
         est = estimates(root, suite)
         show(suite, about=True, est=est)
         for line in cost_lines(suite, est):
             ui.hint(line.strip())
         if suite.todo:
-            again = f" --run {suite.run.id}" if run_ref and suite.run else ""
-            ui.hint(f"start or continue: bonsai eval suite {name}{again} --harness {harness}")
+            again = f" --pass {suite.run.id}" if run_ref and suite.run else ""
+            ui.hint(f"start or continue:  bonsai eval run {name}{again}"
+                    + (f"   (lines without --harness run on {harness})" if harness else ""))
         return 0
-    target, is_new = resolve_suite_run(root, name, ref=run_ref, fresh=fresh or force)
+    target, is_new = resolve_pass(root, name, ref=run_ref, fresh=fresh)
     suite = parse(root, name, settings, harness=harness, suite_run=target.id)
     entries = suite.entries
     est = estimates(root, suite)
@@ -924,17 +932,17 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
         target.status = status or ("complete" if not left else "stopped")
         target.finished = datetime.now().isoformat(timespec="seconds")
         target.entries = len(entries)
-        write_suite_run(root, target)
+        write_pass(root, target)
 
     cloud = [e for e in todo if is_cloud(suite, e)]
     busy = live_pass(root, name)
     if busy:
-        ui.fail(f"suite {name} is already going on (suite run {busy}); `bonsai eval suite {name} --list` shows it")
+        ui.fail(f"suite {name} is already going on (pass {busy}); `bonsai eval list {name}` shows it")
         return 1
     if not todo:
         if suite.failed:
             ui.warn(f"{suite.failed} run{'s' if suite.failed != 1 else ''} failed; "
-                    f"the wording or setup can be fixed, then `bonsai eval suite {name}` tries them in a new pass")
+                    f"the wording or setup can be fixed, then `bonsai eval run {name}` tries them in a new pass")
         else:
             ui.ok("nothing left to run" + (" (fix the invalid lines first)" if any(e.error for e in entries) else ""))
         if suite.done or suite.failed or not is_new:
@@ -978,7 +986,7 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
     target.status, target.finished, target.harness = "running", "", harness
     target.entries = len(entries)
     target.started = target.started or datetime.now().isoformat(timespec="seconds")
-    write_suite_run(root, target)
+    write_pass(root, target)
     suite.run = target
     caffeinate = keep_awake()
     failed = quick_fails = 0
@@ -1002,7 +1010,7 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
                 rc = exc.code if isinstance(exc.code, int) else 1
             if rc == 130:
                 finish("stopped")
-                ui.warn(f"suite {name} stopped; run `bonsai eval suite {name}` to continue")
+                ui.warn(f"suite {name} stopped; `bonsai eval run {name}` continues it")
                 return 130
             if rc != 0:
                 failed += 1
@@ -1017,7 +1025,7 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
                 quick_fails = 0
     except KeyboardInterrupt:
         finish("stopped")
-        ui.warn(f"suite {name} stopped; run `bonsai eval suite {name}` to continue")
+        ui.warn(f"suite {name} stopped; `bonsai eval run {name}` continues it")
         return 130
     finally:
         if caffeinate:
@@ -1026,6 +1034,6 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
     ui.say("")
     show(parse(root, name, settings, harness=harness, suite_run=target.id))
     if target.status == "complete":
-        ui.hint(f"run the suite again (a new pass):  bonsai eval suite {name}")
+        ui.hint(f"its report:  bonsai eval report {name}      again (a new pass):  bonsai eval run {name}")
     ui.hint("to add the results to the shared ones (a pull request): bonsai eval share")
     return 1 if failed else 0

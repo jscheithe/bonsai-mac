@@ -90,8 +90,8 @@ class CliTests(IsolatedTest):
         with self.assertRaises(SystemExit):
             self.capture(cli.main, ["eval", "report", "--help"])
         out = "\n".join(clihelp.help_lines(self._parser(["eval", "report"])))
-        self.assertIn("Rerun the checks and rewrite report.md.", out)
-        self.assertIn("bonsai eval report [options] [run]", out)
+        self.assertIn("Rerun a run's checks and rewrite its report.md, or report a suite's pass.", out)
+        self.assertIn("bonsai eval report [options] [run|suite]", out)
         self.assertIn("Examples", out)
         out = "\n".join(clihelp.help_lines(self._parser(["eval"])))
         self.assertIn("Commands", out)

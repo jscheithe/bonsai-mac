@@ -3,7 +3,7 @@
 - status: complete; started 2026-12-03T13:00:19, finished 2026-12-05T13:35:28
 - machine: Apple M1 Pro · 16 GB
 - versions: bonsai 0.3.0, kilo 7.8.40
-- written by `bonsai eval suite debug-16g --report`; interpretation goes in `analysis.md` next to this file
+- written by `bonsai eval report debug-16g`; interpretation goes in `analysis.md` next to this file
 
 ## Runs
 

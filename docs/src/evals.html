@@ -10,7 +10,8 @@ runs, hidden checks, reports and suites. Code: the [[evals]] package, one module
   problems/&lt;name&gt;/PROMPT.md      the prompt (the goal, in multi-session mode)
   problems/&lt;name&gt;/check/        hidden checks and reference.patch; never shown to the agent
   suites/&lt;name&gt;.txt              queues of runs
-  suite-runs/&lt;name&gt;/&lt;id&gt;.json  one pass through a suite, with its status
+  passes/&lt;name&gt;/&lt;id&gt;.json      one pass through a suite, with its status
+  passes/&lt;name&gt;/&lt;id&gt;/report.md one page per pass (<code>bonsai eval report &lt;suite&gt;</code>), analysis.md beside it
   runs/&lt;run-id&gt;/                 one run: run.json, report.md, changes.patch, logs/, plan/, checks/
   runs/&lt;run-id&gt;/repo/            the working copy (git-ignored)</code></pre>
 <p>A <em>problem</em> is what an eval asks the agent to solve. It is deliberately not called a task: tasks are the
@@ -127,7 +128,7 @@ so the actual cost is known before sending the rest.</p>
 [[evals.suites.Suite]]:</p>
 <ul>
   <li><strong>Description.</strong> The comment block at the top ([[evals.suites._about]]) is shown with
-    <code>--list</code> and before the suite starts; it is where a suite says what it compares and how long it
+    <code>bonsai eval list &lt;suite&gt;</code> and before the suite starts; it is where a suite says what it compares and how long it
     takes.</li>
   <li><strong>Profiles.</strong> A line <code>profile fast36 {"context": 36864, "kv": "f16", "wired_gb": 12.5}</code>
     defines a profile for this suite's runs, with the same keys as in <code>config.json</code>
@@ -141,12 +142,12 @@ so the actual cost is known before sending the rest.</p>
   <li><strong>Validation up front.</strong> Each run line is parsed with a small argument parser; an unknown problem or
     profile, or a model Kilo doesn't list ([[evals.suites._kilo_models]], one <code>kilo models</code> call), marks the line
     invalid instead of failing hours later.</li>
-  <li><strong>Suite runs.</strong> Every invocation works through one pass, a <code>suite_run</code> with its own id
-    ([[evals.suites.SuiteRun]]). Runs and benchmarks record that id in their JSON, so each pass is its own collection
-    of results and a suite can be repeated and the passes compared. [[evals.suites.resolve_suite_run]] resumes the
-    latest unfinished pass and starts a new one once it is complete; <code>--new</code> starts one early, <code>--run</code>
-    selects one, <code>--runs</code> lists them. Runs from before suite runs had ids form the <code>legacy</code> pass,
-    so upgrading does not rerun everything.</li>
+  <li><strong>Passes.</strong> Every <code>bonsai eval run &lt;suite&gt;</code> works through one pass with its own id
+    ([[evals.suites.Pass]]). Runs and benchmarks record that id in their JSON (as <code>suite_run</code>), so each pass
+    is its own collection of results and a suite can be repeated and the passes compared. [[evals.suites.resolve_pass]]
+    resumes the latest unfinished pass and starts a new one once it is complete; <code>--new</code> starts one early,
+    <code>--pass</code> selects one, and <code>bonsai eval list &lt;suite&gt;</code> lists them. Runs from before passes had
+    ids form the <code>legacy</code> pass, so upgrading does not rerun everything.</li>
   <li><strong>Matching runs.</strong> Each line gets a canonical key ([[evals.suites.Entry.key]]), and runs remember the
     suite, pass and key in <code>run.json</code>. Only lines without a finished run in the pass
     (<code>complete</code>, <code>timeout</code> or <code>stopped</code>; [[evals.suites.DONE]]) run again, and a line
@@ -161,10 +162,10 @@ line on a model that already has finished, priced runs of the same problem and m
 otherwise from the tokens of any finished run of that problem and mode ([[evals.report.token_volume]]): every prompt token at
 the input price for the high end, and for the low end only each session's largest context at the input price and the
 rest at the cache price.</p>
-<p>[[evals.suites.run]] then checks Kilo's setup and sandbox once, prints [[evals.suites.plan_summary]] (runs left, time limits,
+<p>[[evals.suites.run]] then checks each harness the lines use, and its sandbox, once, prints [[evals.suites.plan_summary]] (runs left, time limits,
 local vs cloud, the cost estimate) and asks once (<code>-y</code> skips it). With cloud runs the default answer is no,
 and without a terminal only <code>-y</code> starts it. It writes the pass's record
-([[evals.suites.write_suite_run]]) and keeps the Mac awake, runs the lines one by one, and stops after two runs in a
+([[evals.suites.write_pass]]) and keeps the Mac awake, runs the lines one by one, and stops after two runs in a
 row that fail within [[evals.suites.QUICK_FAIL_SECONDS]] seconds, because that pattern points at the setup rather
 than at a problem.</p>
 <p>A suite profile the running model server doesn't know yet is handled in [[preflight.ensure_server]]:

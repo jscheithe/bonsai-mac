@@ -1,12 +1,12 @@
 # Kilo or Pi, and what else fits in 16 GB. Follows debug-16g (see
-# suite-runs/debug-16g/legacy/analysis.md): there, wall time was ~75% decoding
+# passes/debug-16g/legacy/analysis.md): there, wall time was ~75% decoding
 # and ~25% prompt reading, f16 KV decoded 45% faster than q4_0 at 30-40K, but the
 # 48K window (Kilo's prompt takes 15K of it) cost restarts and one failed run.
 # About 3 h of benchmarks, then ~30 h of runs; lines are in order of priority,
 # so stopping early still answers the first questions.
 #
-# Start or continue:  bonsai eval suite harness-16g
-# Progress:           bonsai eval suite harness-16g --list
+# Start or continue:  bonsai eval run harness-16g
+# Progress:           bonsai eval list harness-16g
 #
 # Needs Pi (https://pi.dev) for the --harness pi lines. Reboot first and keep
 # other apps closed, as for debug-16g. bonsai's worker prompt changed after

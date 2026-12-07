@@ -40,14 +40,15 @@ class CompletionTests(IsolatedTest):
         self.assertNotIn("checkpoint", self.names(""))               # the agent's command
         self.assertEqual(self.names("ev"), ["eval"])
         self.assertIn(["start", "start the server (and load a profile)"], self.complete("st"))
-        self.assertIn("suite", self.names("eval", ""))
-        self.assertIn("suite", self.names("help", "eval", ""))       # `bonsai help eval …` too
+        self.assertIn("run", self.names("eval", ""))
+        self.assertIn("report", self.names("help", "eval", ""))      # `bonsai help eval …` too
+        self.assertNotIn("suite", self.names("eval", ""))
 
     def test_names_bonsai_knows(self):
         ev = ["eval", "--evals", str(self.root)]
-        self.assertEqual(self.complete(*ev, "run", ""), [["demo-one", "the first"]])
-        self.assertEqual(self.names(*ev, "suite", ""), ["list", "nightly"])
-        self.assertIn(["nightly", "Every night"], self.complete(*ev, "suite", "n"))
+        self.assertEqual(self.complete(*ev, "run", ""), [["nightly", "Every night"], ["demo-one", "the first"]])
+        self.assertEqual(self.names(*ev, "list", ""), ["nightly"])
+        self.assertIn(["nightly", "Every night"], self.complete(*ev, "report", "n"))
         self.assertEqual(self.names(*ev, "report", "2026"), ["2026-01-02-0304-demo-one-single-long"])
         self.assertIn("long", self.names("start", ""))
         self.assertIn("max", self.names("task", "-p", ""))

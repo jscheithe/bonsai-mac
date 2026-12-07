@@ -216,7 +216,7 @@ def overview(root: Path, settings: Settings) -> int:
             status = ""
         newest = (runs[0].name, f" {ui.muted(f'({status})')}" if status else "")
     rows = [["problems", str(len(problems)), problems, "bonsai eval list"],
-            ["suites", str(len(suite_bits)), suite_bits, "bonsai eval suite list"],
+            ["suites", str(len(suite_bits)), suite_bits, "bonsai eval list"],
             ["runs", str(len(runs)), newest, "bonsai eval list"]]
     ui.say("")
     w0 = max(len(r[0]) for r in rows)
@@ -249,8 +249,8 @@ def overview(root: Path, settings: Settings) -> int:
                   ("bonsai eval list", "runs and their results; report.md in each run folder")]
     if suite_bits:
         name = suites.names(root)[0] if "local" not in suites.names(root) else "local"
-        steps += [(f"bonsai eval suite {name} --list", "a planned series of runs, and what it compares"),
-                  (f"bonsai eval suite {name}", "work through it; Ctrl-C stops, rerun to continue")]
+        steps += [(f"bonsai eval list {name}", "a planned series of runs, and what it compares"),
+                  (f"bonsai eval run {name}", "work through it; Ctrl-C stops, the same command continues")]
     if not problems:
         steps += [("bonsai eval new <name> --repo <git url>", "create the first problem")]
     pad = max(len(c) for c, _ in steps)
@@ -264,7 +264,8 @@ def overview(root: Path, settings: Settings) -> int:
     return 0
 
 
-def list_runs(root: Path) -> int:
+def list_runs(root: Path, settings: Settings | None = None) -> int:
+    """`bonsai eval list`: problems, suites (with their latest pass) and runs."""
     problems = problem_names(root)
     ui.title(f"Evals  {ui.muted(ui.home_path(root))}")
     ui.heading("Problems")
@@ -274,12 +275,11 @@ def list_runs(root: Path) -> int:
         ui.say(f"    {ui.accent(t.ljust(pad))}  {spec.get('description', '')}")
     if problems:
         ui.hint("run:  bonsai eval run <problem>                  multi-session (bonsai task loop)")
-        ui.hint("      bonsai eval run <problem> --mode single    one long Kilo session")
-    if (root / "suites").is_dir():
-        from . import suites
-        found = suites.names(root)
-        if found:
-            ui.hint(f"suites ({', '.join(found)}):  bonsai eval suite list")
+        ui.hint("      bonsai eval run <problem> --mode single    one long agent session")
+    from . import suites
+    if suites.names(root):
+        ui.heading("Suites")
+        suites.suites_table(root, settings or Settings.load())
     runs = run_dirs(root)
     ui.heading("Runs" + (f"  {ui.muted('newest first')}" if len(runs) > 1 else ""))
     if not runs:

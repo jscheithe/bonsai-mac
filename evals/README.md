@@ -2,8 +2,8 @@
 
 Repeatable agent runs, kept so they can be compared and interpreted later, by
 hand or by a stronger model. Each run takes one *problem* (a repository at a
-pinned commit, a prompt and hidden checks), lets the agent solve it unattended
-inside Kilo's sandbox, checks the result in a second sandbox and writes a report.
+pinned commit, a prompt and hidden checks), lets the agent (Pi or Kilo) solve it
+unattended inside its sandbox, checks the result in a second sandbox and writes a report.
 
 ```
 evals/
@@ -11,14 +11,15 @@ evals/
     problem.json         repo + commit, checks, allowed files, limits
     PROMPT.md            the prompt (the goal, for multi-session runs)
     check/               hidden tests the agent never sees, and reference.patch
-  suites/<name>.txt      a queue of runs (`bonsai eval suite`)
-  suite-runs/<name>/     one file per pass through a suite, with its status
+  suites/<name>.txt      a queue of runs (`bonsai eval run <suite>`)
+  passes/<name>/         one file per pass through a suite, with its status;
+                         <pass>/report.md and analysis.md (`bonsai eval report <suite>`)
   benches/<suite>/       results of a suite's `bench` lines, one JSON file each
   runs/<run-id>/         one run: <date>-<machine>-<problem>-<mode>-<profile>,
                          e.g. 2026-12-03-2019-m1pro-16g-parson-json-pointer-multi-long
     run.json, report.md  settings, versions, status, metrics, check results
     changes.patch        everything the agent changed; commits.txt, one commit per session
-    logs/, plan/         every Kilo event; the final .bonsai/ plan and journal
+    logs/, plan/         every agent event; the final .bonsai/ plan and journal
                          (local runs: memory once a minute, memory-NN.jsonl, and
                          the model server's log, server.log)
     checks/              the output of every check
@@ -41,16 +42,17 @@ git clone https://github.com/jscheithe/bonsai-mac && cd bonsai-mac
 bonsai eval                                      # what is here, and how to start
 bonsai eval run parson-array-find --dry-run      # what a run would do; nothing starts
 bonsai eval run parson-array-find                # the quickest real run (about an hour)
-bonsai eval list                                 # problems, runs and their results
+bonsai eval list                                 # problems, suites, runs and their results
 ```
 
 ## Running
 
 ```sh
 bonsai eval run parson-json-pointer                # multi-session: the bonsai task loop on `long`
-bonsai eval run parson-json-pointer --mode single  # one long Kilo session
+bonsai eval run parson-json-pointer --mode single  # one long agent session
 bonsai eval run parson-json-pointer -p max         # another profile
-bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b   # any Kilo model
+bonsai eval run parson-json-pointer --harness kilo # the other harness (default: Pi if installed)
+bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b   # a cloud model, through Kilo
 ```
 
 - **One local run at a time.** Two runs on the local model would swap profiles
@@ -60,7 +62,7 @@ bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b   # any Kilo m
   `--max-minutes`). A session still running then is stopped, the run is recorded
   as `timeout`, and the checks run on what exists. Eval runs aren't resumed.
 - **Afterwards** bonsai commits what's left, exports the patch, logs and plan,
-  runs the checks, writes `report.md` and deletes the run's Kilo sessions (the
+  runs the checks, writes `report.md` and deletes the run's agent sessions (the
   logs keep every event). Machine-specific paths become `<repo>` and `~`, so
   everything but `repo/` can be committed.
 - **Cleaning up.** `bonsai eval clean` deletes failed and interrupted runs (it
@@ -74,14 +76,15 @@ session.
 ## Suites
 
 A suite is a text file in `suites/` with one run per line, written like the
-arguments of `bonsai eval run`. `bonsai eval suite <name>` works through one
-*suite run*: a collection of eval runs with its own id, so the same suite can be
+arguments of `bonsai eval run`. `bonsai eval run <suite>` works through one
+*pass*: a collection of eval runs with its own id, so the same suite can be
 repeated and its passes compared. Each pass skips entries that already have a
 finished run in it and keeps going one after another, keeping the Mac awake.
 Ctrl-C stops it; the same command continues that pass. When the last pass is
-complete, the same command starts a new pass (`--new` starts one early, `--run`
+complete, the same command starts a new pass (`--new` starts one early, `--pass`
 selects a specific pass). Two runs in a row that fail within two minutes stop the
-suite, since that points at the setup.
+suite, since that points at the setup. A line without `--harness` runs on the
+harness bonsai picks (Pi if installed), a line with a cloud `-m` model on Kilo.
 
 A failed eval run ends its entry for that pass: the table shows it as `failed`
 and the pass can finish without retrying it. The next pass, which the same
@@ -90,11 +93,11 @@ command starts once the current one is complete, tries it again. A run left
 (and `bonsai eval list` shows it that way too), not as in progress.
 
 ```sh
-bonsai eval suite list            # the suites, their latest pass and progress
-bonsai eval suite local --list    # the lines, their runs, results and cost estimates
-bonsai eval suite local --runs    # every pass through the suite, newest first
-bonsai eval suite local           # start, or continue the unfinished pass (-y skips the question)
-bonsai eval suite local --new     # start a new pass even if the last one is unfinished
+bonsai eval list                  # the suites with their latest pass, among problems and runs
+bonsai eval list local            # its lines, their runs, results, cost estimates, and every pass
+bonsai eval run local             # start, or continue the unfinished pass (-y skips the question)
+bonsai eval run local --new       # start a new pass even if the last one is unfinished
+bonsai eval run local --dry-run   # what it would run
 ```
 
 | suite | what it compares |
@@ -139,14 +142,14 @@ tools), generation speed per context band, and how often the reasoning budget
 cut a step off. For a whole pass through a suite:
 
 ```sh
-bonsai eval suite debug-16g --report              # suite-runs/debug-16g/<pass>/report.md (latest pass)
-bonsai eval suite debug-16g --report --run legacy # a given pass
+bonsai eval report debug-16g                 # passes/debug-16g/<pass>/report.md (latest pass)
+bonsai eval report debug-16g --pass legacy   # a given pass
 ```
 
 `report.md` is tables only and can be rewritten at any time. What the pass
 found, and which defaults it supports, goes in `analysis.md` next to it,
 written by you or a model; bonsai never touches it. Examples:
-`suite-runs/debug-16g/legacy/analysis.md`, and the interim one for
+`passes/debug-16g/legacy/analysis.md`, and the interim one for
 `harness-16g`. Check claims against the logs before acting on them, a model's
 analysis especially: in debug-16g the per-run AI analyses were mostly right but
 miscounted start-up time and misnamed one leak's cause.
@@ -154,7 +157,8 @@ miscounted start-up time and misnamed one leak's cause.
 ```sh
 bonsai eval report <run>          # rerun the checks, rewrite report.md (--all: every run without one)
 bonsai eval analyze <run>         # write analysis-prompt.md, to paste into any model
-bonsai eval analyze <run> --model anthropic/claude-sonnet-4-5   # or let a Kilo model write analysis.md
+bonsai eval analyze <run> --model anthropic/claude-sonnet-4-5   # or let a cloud model write analysis.md
+                                  # (through Kilo if installed, else your own Pi and its sign-ins)
 bonsai eval analyze json-pointer-single 1943   # several: every run whose id contains one of them
 bonsai eval analyze --all -m <provider/model>  # every finished run without analysis.md (--force: all)
 ```
@@ -162,7 +166,7 @@ bonsai eval analyze --all -m <provider/model>  # every finished run without anal
 `<run>` can be any unique part of the run id. For `report` that part must name
 one run; for `analyze` it names every run that contains it, newest first. Run
 ids are `<date>-<time>-<machine>-<problem>-<mode>-<model>`, so the date and time alone
-usually name a run (`bonsai eval list` and `bonsai eval suite <name> --list`
+usually name a run (`bonsai eval list` and `bonsai eval list <suite>`
 show the shortest one). With `--model` and several runs, bonsai asks once
 before sending them (`-y` skips that) and sends each run on its own. The analysis bundle holds the
 prompt, metrics, check output, integrity findings, patch, plan, journal and a
@@ -170,7 +174,8 @@ condensed transcript, and asks for scores, a requirement-by-requirement review,
 a process review and concrete changes to bonsai. If the secret scanner finds
 something, `--model` refuses to send it (`--allow-secrets` overrides).
 
-The hidden checks aren't tamper-proof: Kilo's sandbox doesn't restrict reads.
+The hidden checks aren't tamper-proof: the agent's sandbox doesn't restrict reads
+outside your home folder (Kilo's restricts none).
 So the report scans every tool call for the problem's folder, `reference.patch`
 and other runs, and lists hits under "Possible access to hidden checks".
 
@@ -200,8 +205,8 @@ runs from different Macs sit side by side.
 Most useful are whole suite passes, especially on stronger Macs, where profiles
 the 16 GB machine can't hold become possible: copy a suite (say
 `debug-16g.txt` to `debug-32g.txt`), add `profile` lines for the larger windows
-or f16 caches your memory allows, run it, then `--report`. `eval share` sends
-the runs and benchmarks; it does not send `suite-runs/` yet, so add the pass's
+or f16 caches your memory allows, run it, then `bonsai eval report <suite>`.
+`eval share` sends the runs and benchmarks; it does not send `passes/` yet, so add the pass's
 `report.md` (and your `analysis.md`, if you wrote one) to the pull request. Every `run.json` also records the
 macOS, llama-server and bonsai versions.
 

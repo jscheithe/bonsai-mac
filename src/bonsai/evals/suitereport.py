@@ -1,6 +1,6 @@
-"""`bonsai eval suite NAME --report`: one page for a pass through a suite.
+"""`bonsai eval report <suite>`: one page for a pass through a suite.
 
-Writes evals/suite-runs/<suite>/<pass>/report.md from the pass's runs and
+Writes evals/passes/<suite>/<pass>/report.md from the pass's runs and
 benchmarks: outcomes, where the time went, generation speed per context band,
 thinking (reasoning budget and output-limit stops) and memory. It is mechanical
 and can be rewritten at any time; what the pass *means* goes in analysis.md next
@@ -19,7 +19,7 @@ from . import report as run_report
 from .collection import EvalError
 from .timing import BANDS, band_label, hours
 
-DOC = "suite-runs/<suite>/<pass>/"
+DOC = "passes/<suite>/<pass>/"
 
 
 def _memory(rdir: Path) -> dict:
@@ -119,7 +119,7 @@ def build(root: Path, suite) -> str:
         lines.append(f"- machine: {', '.join(sorted(machines))}")
     if versions:
         lines.append(f"- versions: {'; '.join(sorted(versions))}")
-    lines += ["- written by `bonsai eval suite " + suite.name + " --report`; interpretation goes in "
+    lines += ["- written by `bonsai eval report " + suite.name + "`; interpretation goes in "
               "`analysis.md` next to this file", ""]
     if rows:
         head = ["#", "problem", "mode", "model", "checks", "wall", "sessions", "ctx-full", "out",
@@ -158,7 +158,7 @@ def build(root: Path, suite) -> str:
 def write(root: Path, name: str, settings: Settings, run_ref: str = "") -> int:
     from . import suites   # suites imports this module's caller; avoid a cycle at import time
     try:
-        full = suites.resolve_suite_run(root, name, ref=run_ref)[0].id if run_ref else ""
+        full = suites.resolve_pass(root, name, ref=run_ref)[0].id if run_ref else ""
         suite = suites.parse(root, name, settings, check_models=False, suite_run=full)
     except EvalError as exc:
         ui.fail(str(exc))
@@ -166,7 +166,7 @@ def write(root: Path, name: str, settings: Settings, run_ref: str = "") -> int:
     if suite.run is None:
         ui.fail(f"suite {name} has no pass yet")
         return 1
-    out = suites.suite_runs_dir(root, name) / suite.run.id / "report.md"
+    out = suites.passes_dir(root, name) / suite.run.id / "report.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(build(root, suite))
     ui.ok(f"wrote {ui.home_path(out)}")

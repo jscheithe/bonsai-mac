@@ -2,7 +2,7 @@
 
 **Interim**, written on 6 December 2026 after the benchmarks (lines 1–5) and
 lines 6–8; lines 9–13 are still to run (line 14 dropped). Tables: `report.md`
-next to this file (`bonsai eval suite harness-16g --report`).
+next to this file (`bonsai eval report harness-16g`).
 
 ## Benchmarks: what else fits
 

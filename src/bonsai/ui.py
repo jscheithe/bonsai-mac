@@ -132,7 +132,7 @@ def fail(text: str) -> None:
     _emit(f"  {error_text(FAIL)} {text}", sys.stderr)
 
 
-# A hint that ends in a command: "start or continue:  bonsai eval suite local"
+# A hint that ends in a command: "start or continue:  bonsai eval run local"
 _HINT_COMMAND = re.compile(r"^(.*?:\s+|\s*)((?:bonsai|kilo|uv|git|brew|npm)\s.*)$")
 
 

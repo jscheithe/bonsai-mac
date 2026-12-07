@@ -94,8 +94,8 @@ cache. In a task run, add up to 0.9 GiB of context checkpoints.
 ## What the eval suites showed (December 2026)
 
 Two suites on a 16 GB M1 Pro, all on `parson-json-pointer` (multi-session
-unless noted). The write-ups are in `evals/suite-runs/debug-16g/legacy/analysis.md`
-and `evals/suite-runs/harness-16g/<pass>/analysis.md`; the tables in the
+unless noted). The write-ups are in `evals/passes/debug-16g/legacy/analysis.md`
+and `evals/passes/harness-16g/<pass>/analysis.md`; the tables in the
 `report.md` next to them.
 
 - **Wall time is model time.** About 75% generating, 25% reading prompts,
