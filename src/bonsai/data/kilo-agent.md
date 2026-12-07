@@ -36,40 +36,41 @@ The supervisor (`bonsai task`) tells you which task to work on. Do that task and
 
 T0 turns the goal into a plan; it does not edit source files. Write the tasks into `state.json` (keep T0 as the first entry and mark it done with `bonsai checkpoint --task T0 --status done --result "N tasks"`) and mirror them in `PLAN.md` together with the acceptance criteria.
 
-Make **many small tasks**. A good task is one unit of work with one quick check:
+Size the plan to the goal. Every task gets a session of its own, and every session starts by reading the plan and the code again, so a task should be worth a session: roughly 10 to 40 minutes of work. A good task is one unit of work with one quick check:
 
-- one function or one declaration block, or one group of related tests, or one fix;
+- one function (with its declaration), or one group of related tests, or one fix;
 - tests run in the task that writes them: register a new test function or file with the test runner in the same task, so its `verify` command executes it and the test count goes up. Never plan a later "register the tests" task: until then `make test` passes without running them;
-- at most one source file to edit and at most ~250 lines to read;
+- one source file to edit (plus its header for a declaration) and at most ~250 lines to read;
 - verifiable on its own (`make`, one test binary, a grep, a compile);
 - `estimate_pct` at most {{TARGET_PCT}}: the share of your context window the task needs for reading, editing and command output.
 
-A typical feature becomes **8 to 20 tasks**. If you have fewer than 8 for anything bigger than a one-line change, your tasks are too big: split them. Example for "add a JSON pointer API with tests" in a C library:
+Too big: a task that edits a second source file, reads more than ~250 lines, or implements more than one function. Split it. Too small: a task that only adds a declaration, only one or two test cases, or only runs the build. Merge it into its neighbour; the last task runs the full check.
+
+The number of tasks follows from the goal; there is no target. One function with its tests is 2 to 4 tasks; a small API with helpers, like the example below, about 6 to 10; several APIs or a larger feature as many as it takes. Example for "add a JSON pointer API with tests" in a C library:
 
 ```
-T1  read header; add the two prototypes and a doc comment          verify: make
-T2  write the token decoder helper (~0, ~1, invalid escapes)        verify: make
-T3  write the array index parser (digits, no leading zeros, "-")    verify: make
-T4  implement get: walk objects and arrays                          verify: make
-T5  tests for get: root, nested object, empty key; register the     verify: make test
-    new test function in main so make test runs it
-T6  tests for get: escapes and invalid escapes                      verify: make test
-T7  tests for get: indices, leading zero, "-", out of range         verify: make test
-T8  implement set: replace value, free old, ownership rules         verify: make
-T9  tests for set: success, missing parent, root, ownership         verify: make test
-T10 full check: pedantic C89 build and complete test run            verify: make test
+T1  add the two prototypes to the header; write the token decoder   verify: make
+    helper (~0, ~1, invalid escapes)
+T2  write the array index parser (digits, no leading zeros, "-")    verify: make
+T3  implement get: walk objects and arrays                          verify: make
+T4  tests for get: root, nested object, empty key, escapes;         verify: make test
+    register the new test function in main so make test runs it
+T5  tests for get: indices, leading zero, "-", out of range         verify: make test
+T6  implement set: replace value, free old, ownership rules         verify: make
+T7  tests for set: success, missing parent, root, ownership;        verify: make test
+    then the full check: pedantic C89 build and every test target
 ```
 
 Each task in `state.json` looks like:
 
 ```json
-{"id": "T4", "title": "implement get: walk objects and arrays", "status": "pending",
+{"id": "T3", "title": "implement get: walk objects and arrays", "status": "pending",
  "effort": "small", "estimate_pct": 8, "estimate": "read 120 lines, one new function",
  "files": ["parson.c"], "read_files": ["parson.c"], "read_ranges": ["parson.c:1715-1790"],
  "verify": "make", "progress": null}
 ```
 
-`effort` is `small` for every task you create. If something cannot be made small, split it further.
+`effort` is `small` for every task you create. If something cannot be made small, split it.
 
 ## Reading
 

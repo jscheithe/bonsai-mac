@@ -74,8 +74,9 @@ def session_message(task: Task, resumed: str = "") -> str:
     early, "context" (ContextGuard) or "date" (DateGuard)."""
     if task.id == "T0":
         return ("Continue the plan in .bonsai/. This session's task: T0 — break the goal into small "
-                "tasks (typically 8-20, each one function, one test group or one fix, with its own "
-                "verify command). Plan only; do not edit source files. Read state.json and PLAN.md, "
+                "tasks, each one function, one test group or one fix, with its own verify command, "
+                "and as many as the goal needs (one function with tests: 2-4). Plan only; do not edit "
+                "source files. Read state.json and PLAN.md, "
                 "write the tasks to both, mark T0 done with `bonsai checkpoint --task T0 --status done`, "
                 "then stop.")
     return (f"Continue the plan in .bonsai/. This session's task: {task.id} — {task.title}. "

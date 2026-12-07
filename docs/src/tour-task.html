@@ -159,7 +159,7 @@ files; run the task's <code>verify</code> command; then
 <code>bonsai checkpoint --task T3 --status done --command … --result …</code>. That command runs
 [[plan.Plan.checkpoint]] <em>inside the sandbox</em>: it appends to the journal, updates the task, and replies "STOP
 NOW". The runner sees the status change through [[task.OneTaskGuard]] and ends the session two steps later.</p>
-<p>T0 is special: its session writes the task list (typically 8–20 small tasks, each with a <code>verify</code>
+<p>T0 is special: its session writes the task list (as many small tasks as the goal needs, each worth a session of 10–40 minutes and each with a <code>verify</code>
 command and an <code>estimate_pct</code>) into <code>state.json</code> and <code>PLAN.md</code> and edits no source
 files.</p>
 
