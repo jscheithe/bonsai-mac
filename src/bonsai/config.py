@@ -136,7 +136,7 @@ PROFILES: dict[str, Profile] = {
         Profile("long", 98304, "q4_0", 8192, 2048, 12.8, "6.5 → 3.1 tok/s",
                 "long tasks (default for `bonsai task`)"),
         Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "5.8 tok/s at 24K",
-                "largest window; at the edge of 16 GB, can stall the Mac", experimental=True),
+                "largest window; can stall a 16 GB Mac", experimental=True),
     )
 }
 

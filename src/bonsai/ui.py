@@ -587,7 +587,7 @@ def logo(lines: Sequence[str] = ()) -> None:
     _emit("")
     for i, row in enumerate(art):
         _emit(f"  {row}    {clip(padded[i], room) if padded[i] else ''}".rstrip())
-    blank = " " * max((len(r) for r in art), default=0)
+    blank = " " * TREE_WIDTH
     for extra in text[len(art) - top:] if len(text) > len(art) - top else []:   # more lines than tree
         _emit(f"  {blank}    {clip(extra, room)}".rstrip())
     _emit("")

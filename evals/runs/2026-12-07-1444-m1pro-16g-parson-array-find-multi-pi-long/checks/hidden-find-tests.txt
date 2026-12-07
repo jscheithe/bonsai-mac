@@ -1,0 +1,42 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+ok: parson.c compiles with -std=c89 -pedantic-errors
+FAIL: find tests do not link (missing or misdeclared API?)
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:28:42: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   28 |     CHECK("match at the first position", json_array_find(arr, needle, &idx) == 1 && idx == 0);
+      |                                          ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:33:34: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   33 |     CHECK("match in the middle", json_array_find(arr, needle, &idx) == 1 && idx == 4);
+      |                                  ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:38:39: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   38 |     CHECK("first of several matches", json_array_find(arr, needle, &idx) == 1 && idx == 1);
+      |                                       ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:39:36: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   39 |     CHECK("NULL index is allowed", json_array_find(arr, needle, NULL) == 1);
+      |                                    ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:44:33: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   44 |     CHECK("no match returns 0", json_array_find(arr, missing, &idx) == 0);
+      |                                 ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:46:26: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   46 |     CHECK("empty array", json_array_find(none, missing, &idx) == 0 && idx == 99);
+      |                          ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:47:25: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   47 |     CHECK("NULL array", json_array_find(NULL, missing, &idx) == 0 && idx == 99);
+      |                         ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:48:25: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   48 |     CHECK("NULL value", json_array_find(arr, NULL, &idx) == 0 && idx == 99);
+      |                         ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:49:35: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   49 |     CHECK("NULL array and value", json_array_find(NULL, NULL, NULL) == 0);
+      |                                   ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:54:34: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   54 |     CHECK("equal nested object", json_array_find(arr, nested, &idx) == 1 && idx == 2);
+      |                                  ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:58:33: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   58 |     CHECK("equal nested array", json_array_find(arr, nested, &idx) == 1 && idx == 5);
+      |                                 ^
+~/s/bonsai/evals/problems/parson-array-find/check/find_test.c:61:47: error: call to undeclared function 'json_array_find'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   61 |     CHECK("nested difference is not a match", json_array_find(arr, nested, NULL) == 0);
+      |                                               ^
+12 errors generated.
