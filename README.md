@@ -76,7 +76,9 @@ stopping rules: the [user guide](https://jscheithe.github.io/bonsai-mac/guide.ht
   second. A task that needs one file and one check fits a window comfortably and fails cheaply.
 - **Pi by default.** Pi's prompt is ~4K tokens, Kilo's ~15K. In a 48K window that is ~40K against
   ~28K left for the work, and a minute against several to read it at each session start. In the
-  `harness-16g` eval the same task took 5h51m with Pi and 8h51m with Kilo.
+  `harness-16g` eval, Pi's runs of the same task passed every hidden test (3 of 3) and Kilo's 1 of 2;
+  their times overlapped (Pi 5.9 h and 8.5 h, Kilo 6.8 h and 8.8 h on `long`), since most of the
+  time goes to the model's own writing.
 - **One model in memory at a time.** [llama-swap](https://github.com/mostlygeek/llama-swap) loads
   the profile a request asks for (about 6 seconds to switch) and unloads it when idle, because the
   model's memory is wired: macOS can't swap it out, and two profiles would not fit.

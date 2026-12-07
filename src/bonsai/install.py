@@ -267,7 +267,7 @@ def ensure_sandbox(kilo_bin: Path, assume_yes: bool) -> bool:
 HARNESS_CHOICE = [
     ("Pi", "recommended", [
         "a small prompt (~4K tokens): ~40K of a 48K window stays free for the work",
-        "a session's first answer in about a minute; tasks took a third less time in our evals",
+        "a session's first answer in about a minute; all its eval runs passed (Kilo's: 1 of 2)",
         "steer a running task from any terminal: bonsai steer \"…\"",
         "runs inside bonsai's macOS sandbox; the local model only",
     ]),

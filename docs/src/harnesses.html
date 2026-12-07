@@ -32,8 +32,10 @@ even if that harness is missing; the command then says how to install it, and na
 <p>Why Pi first: its prompt and seven tool definitions take ~4K tokens ([[harness.PI_PROMPT_TOKENS]]) against Kilo's
 ~15K ([[config.KILO_PROMPT_TOKENS]]). On a 48K window that is the difference between ~40K and ~28K tokens for the work,
 and every session starts by reading that prompt at ~60 tokens a second. In <code>harness-16g</code>, the same task on
-<code>long</code> took 5h51m on Pi (all checks pass) and 8h51m on Kilo (2 hidden tests failed), mostly from less
-prompt reading and faster decoding at a smaller context.</p>
+<code>long</code> passed every hidden test in both Pi runs (5.9 h and 8.5 h) and in one of the two Kilo runs (8.8 h with
+two hidden tests failing, 6.8 h passing); Pi on <code>fast48b</code> passed too, in 3.9 h. The times overlap because most of a
+run is the model writing, which the harness doesn't change; what Pi saves is reading its prompt at every session start,
+and what it adds is room.</p>
 
 <h2 id="context">Where a session ends</h2>
 <p>bonsai never lets a task session compact: a summary written by a 2-bit model is lossy and slow, and the checkpoint

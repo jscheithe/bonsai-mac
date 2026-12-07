@@ -4,8 +4,8 @@
 
 bonsai works with Pi or Kilo, and either one alone is enough. It picks Pi when
 both are installed: its ~4K-token prompt leaves a 48K window ~40K tokens for the
-work (Kilo: ~28K), and in `harness-16g` the same task took 5h51m on Pi and
-8h51m on Kilo. Overnight runs no longer fill swap, and the eval commands are
+work (Kilo: ~28K), and in `harness-16g` its runs passed every hidden test
+(3 of 3; Kilo's 1 of 2), in about the same time. Overnight runs no longer fill swap, and the eval commands are
 simpler.
 
 ### Upgrading
