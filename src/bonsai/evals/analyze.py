@@ -9,9 +9,9 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import config as cfg
-from .. import events, kilo, ui
+from .. import events, harness as harnesses, kilo, ui
 from ..secretscan import scan_tree
-from ..session import run_kilo
+from ..session import run_session
 from .checks import hidden_access
 from .collection import EvalError, effective_info, load_problem, resolve_run, resolve_runs, run_dirs, short_ref
 from .report import PATCH_LIMIT
@@ -112,9 +112,15 @@ def _analysis_costs(root: Path, model: str) -> list[float]:
     return costs
 
 
+def analysis_harness(name: str = "", settings: cfg.Settings | None = None) -> harnesses.Harness:
+    """Who sends the bundle to a cloud model: --harness, else Kilo if installed (it knows your
+    providers through `kilo models`), else Pi with your own Pi sign-ins."""
+    return harnesses.choose(name, settings, local=False)
+
+
 def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bool = False,
                  every: bool = False, redo: bool = False, assume_yes: bool = False,
-                 verbose: bool = False) -> int:
+                 verbose: bool = False, harness: str = "") -> int:
     """`bonsai eval analyze`: the runs `refs` match (each a run id or any part of one), or with
     `every` all finished runs; newest first. With a model, runs that already have analysis.md
     are skipped unless `redo`."""
@@ -145,8 +151,13 @@ def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bo
     if not todo:
         ui.ok("nothing to analyze")
         return 0
+    h = None
     if model:
-        why = _check_model(model)
+        try:
+            h = analysis_harness(harness)
+        except harnesses.HarnessError as exc:
+            raise EvalError(str(exc)) from None
+        why = _check_model(model) if h.name == "kilo" else ""
         if why:
             ui.fail(why)
             ui.hint("list them:  kilo models")
@@ -176,7 +187,7 @@ def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bo
             ui.say(ui.rule(f"{ui.accent(ui.middle(rdir.name, ui.width() - 24, 15))}  {ui.muted(f'{i}/{len(todo)}')}"))
         try:
             rc = analyze(root, rdir, model=model, force=allow_secrets, hint=len(todo) == 1,
-                         verbose=verbose)
+                         verbose=verbose, harness=h.name if h else "")
         except EvalError as exc:
             ui.fail(str(exc))
             rc = 1
@@ -195,12 +206,12 @@ def analyze_many(root: Path, refs: list[str], model: str = "", allow_secrets: bo
             + (f"; {failed} failed (see above)" if failed else ""))
         if not model:
             ui.hint("each is analysis-prompt.md in its run folder; paste one into any capable model, or:")
-            ui.hint("let Kilo run them:  bonsai eval analyze … --model <provider/model>")
+            ui.hint("or send them yourself:  bonsai eval analyze … --model <provider/model>")
     return 1 if failed else 0
 
 
 def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False, hint: bool = True,
-            verbose: bool = False) -> int:
+            verbose: bool = False, harness: str = "") -> int:
     """One run (a folder, or a run id or unique part of one). `force`: send it despite possible secrets."""
     rdir = run if isinstance(run, Path) else resolve_run(root, run)
     info = effective_info(rdir)
@@ -247,17 +258,17 @@ def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False,
     ui.ok(f"analysis bundle {ui.muted(ui.home_path(prompt_path))} ({len(bundle) // 1000}K chars)")
     if not model:
         if hint:
-            ui.hint("paste it into any capable model, or let Kilo run it:")
-            ui.hint(f"bonsai eval analyze {rdir.name} --model <provider/model>   (e.g. a cloud model you use in Kilo)")
+            ui.hint("paste it into any capable model, or send it to one (through Kilo or Pi):")
+            ui.hint(f"bonsai eval analyze {rdir.name} --model <provider/model>   (a cloud model you use there)")
         return 0
-    k = kilo.require_kilo()
-    argv = [str(k), "run", "--format", "json", "--agent", "ask", "--model", model, "--dir", str(rdir),
-            "--title", f"analyze {rdir.name}",
-            "Follow the instructions in the attached evaluation bundle and reply with the report only.",
-            "-f", str(prompt_path)]
-    result = run_kilo(argv, rdir / "analysis.log.jsonl", root=str(rdir),
-                      label=f"analyzing with {model}", verbose=verbose)
-    if result.interrupted:      # run_kilo handles Ctrl-C to stop the child; end the batch too
+    try:
+        h = analysis_harness(harness)
+    except harnesses.HarnessError as exc:
+        raise EvalError(str(exc)) from None
+    launch = h.analysis_session(model, prompt_path, rdir, f"analyze {rdir.name}")
+    result = run_session(launch, rdir / "analysis.log.jsonl", root=str(rdir),
+                         label=f"analyzing with {model} ({h.title})", verbose=verbose, harness=h.name)
+    if result.interrupted:      # run_session handles Ctrl-C to stop the child; end the batch too
         return 130
     evs, _ = events.read_log(rdir / "analysis.log.jsonl")
     # The answer is the text of the final step.
@@ -268,7 +279,7 @@ def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False,
         elif ev.get("type") == "text" and not events.is_compaction(ev):
             current.append(str((ev.get("part") or {}).get("text") or ""))
         elif ev.get("type") == "step_finish" and current:
-            texts = current
+            texts, current = current, []
     answer = "\n".join(t.strip() for t in texts).strip()
     if result.failed or not answer:
         ui.fail("the analysis did not produce a report; see " + ui.home_path(rdir / "analysis.log.jsonl"))

@@ -12,11 +12,14 @@ class ProfileTests(unittest.TestCase):
         long = cfg.PROFILES["long"]
         self.assertEqual(long.model_id, "bonsai-long")
         self.assertEqual(long.kilo_model, "bonsai/bonsai-long")
-        self.assertEqual(long.conversation_budget, 98304 - 8192 - cfg.KILO_PROMPT_TOKENS)
+        from bonsai import harness
+        self.assertEqual(harness.get("kilo").room(long), 98304 - 8192 - 2048 - cfg.KILO_PROMPT_TOKENS)
 
     def test_every_profile_fits_kilos_prompt(self):
+        from bonsai import harness
         for p in cfg.PROFILES.values():
-            self.assertGreater(p.conversation_budget, 20_000, p.name)
+            self.assertGreater(harness.get("kilo").room(p), 20_000, p.name)
+            self.assertGreater(harness.get("pi").room(p), harness.get("kilo").room(p), p.name)
             self.assertLess(p.wired_gb, 13.8, f"{p.name} would cross the measured wired-memory cliff")
 
     def test_defaults_exist(self):

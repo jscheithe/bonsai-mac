@@ -1,5 +1,8 @@
 """`bonsai watch`: follow the running task from any terminal, in bonsai's view or Kilo's TUI.
 
+The terminal view works for both harnesses (it reads bonsai's own logs); --tui
+attaches Kilo's TUI to its daemon, which only Kilo runs have.
+
 What it follows: a `bonsai task` loop, or a single-session eval run (its log is in the run
 folder, next to repo/). With nothing running, it shows where the last session stopped.
 """
@@ -13,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config as cfg
-from . import events, kilo, preflight, runners, ui
+from . import events, harness as harnesses, kilo, runners, ui
 from .config import Settings
 from .plan import Plan, PlanError
 
@@ -241,8 +244,28 @@ def _attach_has_session(k: Path) -> bool:
     return "--session" in res.stdout + res.stderr
 
 
+def harness_of(project: Path) -> str:
+    """Which harness the run in `project` uses: its run.json, else its newest session record."""
+    for info in (project / "run.json", project.parent / "run.json"):
+        try:
+            return json.loads(info.read_text()).get("harness") or "kilo"
+        except (OSError, ValueError, AttributeError):
+            continue
+    for d in log_dirs(project):
+        try:
+            lines = (d / "iterations.jsonl").read_text().splitlines()
+            return json.loads(lines[-1]).get("harness") or "kilo"
+        except (OSError, ValueError, IndexError, AttributeError):
+            continue
+    return ""
+
+
 def watch_tui(project: Path, settings: Settings) -> int:
-    k = preflight.require_kilo_setup()
+    if harness_of(project) == "pi":
+        ui.fail("--tui attaches Kilo's TUI to its daemon; this run uses Pi, which has none")
+        ui.hint("bonsai watch --verbose shows every thought, command, output and diff of a Pi session")
+        return 1
+    k = harnesses.get("kilo").require()
     daemon = kilo.ensure_daemon(k)
     if not daemon:
         ui.fail("could not start the Kilo daemon (`kilo daemon start`)")

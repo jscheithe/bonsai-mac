@@ -2,6 +2,7 @@
 import json
 import sys
 import unittest
+from pathlib import Path
 
 from helpers import IsolatedTest
 
@@ -9,14 +10,56 @@ from bonsai import events, harness, session
 
 
 class HarnessNameTests(unittest.TestCase):
-    def test_default_and_known_names(self):
-        self.assertEqual(harness.normalize(""), "kilo")
-        self.assertEqual(harness.normalize(None), "kilo")
-        self.assertEqual(harness.normalize("pi"), "pi")
+    def installed(self, *names):
+        from unittest import mock
+        return mock.patch.multiple(harness.Pi, executable=lambda self: Path("/bin/pi") if "pi" in names else None) , \
+            mock.patch.multiple(harness.Kilo, executable=lambda self: Path("/bin/kilo") if "kilo" in names else None)
+
+    def test_auto_prefers_pi_then_kilo(self):
+        for names, want in ((("pi", "kilo"), "pi"), (("kilo",), "kilo"), (("pi",), "pi")):
+            a, b = self.installed(*names)
+            with a, b:
+                self.assertEqual(harness.normalize(""), want, names)
+                self.assertEqual(harness.normalize("auto"), want, names)
+                self.assertEqual(harness.normalize(None), want, names)
+
+    def test_other_models_prefer_kilo(self):
+        a, b = self.installed("pi", "kilo")
+        with a, b:
+            self.assertEqual(harness.choose("auto", local=False).name, "kilo")
+        a, b = self.installed("pi")
+        with a, b:   # only Pi: it is chosen, and says itself why it can't run that model
+            self.assertEqual(harness.choose("auto", local=False).name, "pi")
+
+    def test_a_named_harness_wins_even_if_missing(self):
+        a, b = self.installed("pi")
+        with a, b:
+            self.assertEqual(harness.normalize("kilo"), "kilo")
+
+    def test_none_installed(self):
+        a, b = self.installed()
+        with a, b, self.assertRaises(harness.HarnessError) as err:
+            harness.normalize("")
+        self.assertIn("bonsai setup", str(err.exception))
 
     def test_unknown_name(self):
         with self.assertRaises(harness.HarnessError):
             harness.normalize("nope")
+
+    def test_pi_ends_sessions_later_than_kilo(self):
+        """Kilo compacts at window - output; Pi's compaction is off, so only a step must fit."""
+        from bonsai import config as cfg
+        fast48b = cfg.profile_override({}, "fast48b", {"context": 49152, "kv": "f16", "output": 8192,
+                                                       "reasoning_budget": 2048})
+        self.assertEqual(harness.get("kilo").context_limit(fast48b), 49152 - 8192 - 2048)   # the 39K of harness-16g
+        self.assertEqual(harness.get("pi").context_limit(fast48b), 49152 - 4096 - 2048)
+        lite = cfg.PROFILES["lite"]
+        self.assertEqual(harness.get("pi").context_limit(lite), 49152 - 3072 - 2048)
+
+    def test_overflow_errors_are_recognised(self):
+        self.assertTrue(harness.is_overflow("the request exceeds the available context size, try increasing it"))
+        self.assertTrue(harness.is_overflow("400 context_length_exceeded"))
+        self.assertFalse(harness.is_overflow("fetch failed"))
 
     def test_suite_keys_keep_kilo_stable_and_mark_pi(self):
         from bonsai.evals.suites import Entry
@@ -148,7 +191,7 @@ class PiAdapterTests(IsolatedTest):
 
 
 class PiSessionTests(IsolatedTest):
-    """run_kilo with harness=pi translates the child's JSON into Kilo-shaped logs."""
+    """run_session with harness=pi translates the child's JSON into Kilo-shaped logs."""
 
     def test_events_are_translated_before_they_reach_the_log(self):
         events = [
@@ -169,7 +212,7 @@ class PiSessionTests(IsolatedTest):
                           f"for e in {events!r}:\n"
                           "    print(json.dumps(e), flush=True)\n")
         log = self.tmp / "iter-01.jsonl"
-        result = session.run_kilo([sys.executable, "-B", str(script)], log, harness="pi",
+        result = session.run_session([sys.executable, "-B", str(script)], log, harness="pi",
                                   status_every=0)
         self.assertEqual(result.stats.session_id, "ses_pi")
         self.assertEqual(result.stats.steps, 1)
@@ -191,14 +234,14 @@ class PiSessionTests(IsolatedTest):
             "print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', "
             "'timestamp': 0, 'stopReason': 'stop', 'content': [], 'usage': "
             "{'input': 1, 'output': 10, 'totalTokens': 11}}}), flush=True)\n")
-        result = session.run_kilo([sys.executable, "-B", str(script)], self.tmp / "slow.jsonl",
+        result = session.run_session([sys.executable, "-B", str(script)], self.tmp / "slow.jsonl",
                                   harness="pi", status_every=0)
         self.assertGreater(result.stats.tok_per_s, 0.0)
         self.assertEqual(result.stats.steps, 1)
 
     def test_session_meta_is_logged_for_watch(self):
         log = self.tmp / "meta.jsonl"
-        session.run_kilo([sys.executable, "-B", "-c", ""], log, harness="pi",
+        session.run_session([sys.executable, "-B", "-c", ""], log, harness="pi",
                          context_limit=49_152, label="T2 · Parse the pointer", status_every=0)
         meta = next(l for l in map(json.loads, log.read_text().splitlines())
                     if l.get("type") == "session_meta")
@@ -218,7 +261,7 @@ class LiveStatusTests(IsolatedTest):
             "time.sleep(2.5)\n")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            result = session.run_kilo([sys.executable, "-B", str(script)], self.tmp / "iter.jsonl",
+            result = session.run_session([sys.executable, "-B", str(script)], self.tmp / "iter.jsonl",
                                       context_limit=100_000, status_every=0.5)
         self.assertEqual(result.stats.context, 95_000)
         self.assertIn("⟳", out.getvalue())

@@ -23,7 +23,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
 FAKE_KILO = Path(__file__).parent / "fake_kilo.py"
 
 ENV_KEYS = ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "BONSAI_CONFIG_DIR",
-            "BONSAI_STATE_DIR", "BONSAI_PORT", "BONSAI_MODEL", "BONSAI_LLAMA_SERVER", "BONSAI_LLAMA_SWAP")
+            "BONSAI_STATE_DIR", "BONSAI_PORT", "BONSAI_MODEL", "BONSAI_LLAMA_SERVER", "BONSAI_LLAMA_SWAP",
+            "BONSAI_HARNESS")
 
 
 class IsolatedTest(unittest.TestCase):
@@ -43,6 +44,9 @@ class IsolatedTest(unittest.TestCase):
             os.environ.pop(k, None)
         os.environ["HOME"] = str(self.home)
         os.environ["BONSAI_STATE_DIR"] = str(self.home / ".local/state/bonsai")
+        # Most tests drive a fake `kilo`; a real Pi on the developer's PATH must not take over.
+        # Tests of the automatic choice remove this.
+        os.environ["BONSAI_HARNESS"] = "kilo"
 
     def tearDown(self):
         for k, v in self._env.items():

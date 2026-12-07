@@ -44,7 +44,6 @@ from .. import __version__, bench, kilo, runners, server, ui
 from .. import config as cfg
 from .. import harness as harnesses
 from ..config import Settings
-from ..preflight import require_kilo_setup, require_sandbox
 from ..proc import keep_awake
 from . import run as eval_run
 from .collection import EvalError, effective_info, is_live, load_problem, read_info, short_ref
@@ -73,6 +72,16 @@ def _bench_parser() -> argparse.ArgumentParser:
     return p
 
 
+def line_harness(harness: str, settings: Settings) -> str:
+    """The harness of a line without --harness: the run's choice (--harness, config.json,
+    else the installed one Pi first); Kilo where none is installed, so a suite can still be
+    listed. Runs record theirs, and an entry only counts runs of its own harness."""
+    try:
+        return harnesses.normalize(harness, settings)
+    except harnesses.HarnessError:
+        return "kilo"
+
+
 def _parser(default_harness: str = "") -> argparse.ArgumentParser:
     p = _LineParser(prog="suite line", add_help=False)
     p.add_argument("problem")
@@ -81,7 +90,7 @@ def _parser(default_harness: str = "") -> argparse.ArgumentParser:
     p.add_argument("-m", "--model", default="")
     p.add_argument("--variant", default="high")
     p.add_argument("--max-minutes", type=float, default=0)
-    p.add_argument("--harness", choices=cfg.HARNESSES, default=default_harness or "kilo")
+    p.add_argument("--harness", choices=harnesses.NAMES, default=default_harness or "kilo")
     return p
 
 
@@ -126,7 +135,7 @@ class Entry:
     @property
     def who(self) -> str:
         who = self.model or self.profile or "default"
-        return f"{who} · {self.harness}" if self.kind != "bench" and self.harness != cfg.DEFAULT_HARNESS else who
+        return f"{who} · {self.harness}" if self.kind != "bench" else who
 
     @property
     def size_list(self) -> list[int]:
@@ -372,7 +381,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
     else:
         suite.run = runs[0] if runs else SuiteRun(LEGACY, name)
     suite.settings.profiles = dict(settings.profiles)
-    parser, bench_parser = _parser(harness or ""), _bench_parser()
+    parser, bench_parser = _parser(line_harness(harness, settings)), _bench_parser()
     # Profiles and prices first, so a line may use one defined further down.
     for n, raw in enumerate(lines, 1):
         text = raw.split("#", 1)[0].strip()
@@ -411,8 +420,8 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
             e.variant, e.max_minutes, e.harness = a.variant, a.max_minutes, a.harness
             if e.profile and e.model:
                 e.error = "use either -p or -m"
-            if e.harness == "pi" and e.model:
-                e.error = "the pi harness currently supports local profiles (-p), not -m"
+            if e.harness == "pi" and e.model and not settings.profile_for_model(e.model):
+                e.error = harnesses.LOCAL_ONLY
             load_problem(root, e.problem)
             if e.profile and e.profile not in suite.settings.profiles:
                 e.error = (f"unknown profile `{e.profile}`: define it in the suite with "
@@ -886,7 +895,7 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
 def run(root: Path, name: str, settings: Settings, list_only: bool = False, assume_yes: bool = False,
         unsafe: bool = False, harness: str = "", force: bool = False, fresh: bool = False,
         run_ref: str = "", verbose: bool = False) -> int:
-    harness = harnesses.normalize(harness or settings.harness)
+    harness = line_harness(harness, settings)
     if list_only:   # show the latest pass (or --run), never start one
         # --run takes any unique part of a pass id; entries match the full one
         full = resolve_suite_run(root, name, ref=run_ref)[0].id if run_ref else ""
@@ -935,14 +944,10 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
                 finish("complete")
         return 0
     # Problems every run would hit: report them once instead of failing each run.
-    needs_kilo = any(e.kind == "bench" or e.harness == "kilo" for e in todo)
-    needs_pi = any(e.harness == "pi" for e in todo)
-    k = require_kilo_setup() if needs_kilo else cfg.find_kilo()
-    if needs_kilo and not require_sandbox(k, root, unsafe):
-        return 1
-    if needs_pi:
-        harnesses.require_pi()
-        if not harnesses.require_pi_sandbox(root, settings, unsafe):
+    for used in sorted({e.harness for e in todo if e.kind != "bench"}):
+        h = harnesses.get(used)
+        h.require()
+        if not h.check_sandbox(root, settings, unsafe):
             return 1
     for line in plan_summary(root, suite, est):
         if line.startswith("  "):

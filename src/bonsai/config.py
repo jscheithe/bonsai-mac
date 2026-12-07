@@ -81,7 +81,7 @@ class Profile:
     name: str
     context: int
     kv: str                 # KV cache type for K (and for V unless kv_v is set)
-    output: int             # Kilo output reserve (includes reasoning tokens)
+    output: int             # tokens a step may generate, reasoning included (Kilo's output reserve)
     reasoning_budget: int   # server-side thinking cap
     wired_gb: float         # measured or estimated system wired memory, 16 GB M1 Pro
     decode: str             # measured decode speed, short → long context
@@ -116,11 +116,6 @@ class Profile:
         return f"{KILO_PROVIDER}/{self.model_id}"
 
     @property
-    def conversation_budget(self) -> int:
-        """Tokens left for the conversation after Kilo's prompt and the output reserve."""
-        return self.context - self.output - KILO_PROMPT_TOKENS
-
-    @property
     def label(self) -> str:
         kv = self.kv if not self.kv_v or self.kv_v == self.kv else f"K {self.kv}/V {self.kv_v}"
         return f"{self.context // 1024}K {DOT} {kv} KV"
@@ -148,8 +143,8 @@ SAMPLING_KEYS = ("temp", "top_p", "top_k", "min_p", "presence_penalty", "repeat_
 
 DEFAULT_PROFILE = "lite"
 DEFAULT_TASK_PROFILE = "long"
-HARNESSES = ("kilo", "pi")
-DEFAULT_HARNESS = "kilo"
+HARNESSES = ("auto", "pi", "kilo")   # auto: Pi if installed, else Kilo (see harness.choose)
+DEFAULT_HARNESS = "auto"
 
 # Host-RAM caches of llama-server, which are not wired and so end up in swap. The model is
 # a hybrid: its 48 linear-attention layers keep a fixed state that cannot be rolled back,
@@ -218,7 +213,7 @@ class Settings:
     model: str = ""             # empty = detect
     default_profile: str = DEFAULT_PROFILE
     task_profile: str = DEFAULT_TASK_PROFILE
-    harness: str = DEFAULT_HARNESS  # "kilo" or "pi"
+    harness: str = DEFAULT_HARNESS  # "auto", "pi" or "kilo"
     idle_unload_minutes: int = 60
     status_minutes: int = 10     # a status line during long sessions (speed, context, memory); 0 = off
     profiles: dict[str, Profile] = field(default_factory=lambda: dict(PROFILES))

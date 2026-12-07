@@ -26,6 +26,28 @@ class VersionTests(IsolatedTest):
         self.assertEqual(source_label(Path("/Users/x/.lmstudio/extensions/backends/a/llama-server")), "LM Studio")
 
 
+class PiInstallTests(IsolatedTest):
+    def test_old_node_without_homebrew_only_says_what_to_do(self):
+        with mock.patch.object(install.harnesses, "node_version", return_value=(20, 1)), \
+                mock.patch.object(install.shutil, "which", return_value=None), \
+                mock.patch.object(install, "run_logged") as run:
+            ok, out = self.capture(install.install_pi, True)
+        self.assertFalse(ok)
+        run.assert_not_called()
+        self.assertIn("Node.js 22.19", out)
+
+    def test_pi_is_installed_with_npm_without_install_scripts(self):
+        with mock.patch.object(install.harnesses, "node_version", return_value=(24, 1)), \
+                mock.patch.object(install, "run_logged", return_value=True) as run, \
+                mock.patch.object(install.harnesses.Pi, "installed", return_value=True):
+            ok, out = self.capture(install.install_pi, True)
+        self.assertTrue(ok)
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[:3], ["npm", "install", "-g"])
+        self.assertIn("--ignore-scripts", argv)
+        self.assertEqual(argv[-1], "@earendil-works/pi-coding-agent")
+
+
 if __name__ == "__main__":
     unittest.main()
 

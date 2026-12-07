@@ -73,7 +73,7 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   "Continue the plan in .bonsai/. This session's task: T3 — …"</code></pre>
     The message comes from [[task.session_message]]; it names exactly one task. Before starting, the runner takes a
     [[plan.Plan.fingerprint]] of the plan files and <code>git status</code>, for stall detection later.</li>
-  <li><strong>Watch it.</strong> [[session.run_kilo]] streams the events (next section) until the session ends by
+  <li><strong>Watch it.</strong> [[session.run_session]] streams the events (next section) until the session ends by
     itself or a guard ends it.</li>
   <li><strong>After the session</strong>: check the folder again; check that the session didn't plant git settings
     that run programs ([[gitsafe.new_risky]]); normalise the plan; append a record to
@@ -101,8 +101,8 @@ Last comes the reason the run ended and a summary of the run ([[summary.run_summ
 session: sessions and how they ended, work, tokens, speed and memory, then the time across all runs of this plan.
 Eval reports get the same sessions table.</p>
 
-<h2 id="run-kilo">5. Inside run_kilo: events, guards, ending a session</h2>
-<p>[[session.run_kilo]] is the piece that runs and supervises one <code>kilo run</code>:</p>
+<h2 id="run-kilo">5. Inside run_session: events, guards, ending a session</h2>
+<p>[[session.run_session]] is the piece that runs and supervises one <code>kilo run</code>:</p>
 <ul>
   <li>Kilo starts in its <strong>own process group</strong> (<code>start_new_session=True</code>), with stdin from
     <code>/dev/null</code>. Its stdout (JSON events) is read by a thread that writes every line to
@@ -117,7 +117,7 @@ Eval reports get the same sessions table.</p>
         <code>state.json</code>, the agent gets two more steps for its summary; a checkpoint for a different task
         means it started the next one, and the session ends at once.</li>
       <li>[[task.ContextGuard]]: ends the session when a step's total tokens reach the profile's context minus the
-        output reserve minus [[task.CONTEXT_MARGIN]], a little before Kilo would compact. A compaction that happens
+        output reserve minus [[harness.CONTEXT_MARGIN]], a little before Kilo would compact. A compaction that happens
         anyway ends the session too.</li>
       <li>[[task.DateGuard]] (local profiles only): Kilo's prompt carries today's date, so the first request after
         midnight no longer matches the server's cached prompt and the whole session is processed again (22 minutes

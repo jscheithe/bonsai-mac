@@ -71,8 +71,7 @@ class CliTests(IsolatedTest):
         a = N(dir=".", profile=None, model="", harness="pi", variant="low",
               unsafe_no_sandbox=False, extra_args=[])
         cwd = Path(".").resolve()
-        with mock.patch("bonsai.harness.normalize", return_value="pi"), \
-                mock.patch("bonsai.harness.require_pi"), \
+        with mock.patch("bonsai.harness.Pi.require", return_value=Path("/bin/pi")), \
                 mock.patch("bonsai.config.find_kilo", return_value=None), \
                 mock.patch("bonsai.preflight.resolve_target", return_value=target), \
                 mock.patch("bonsai.harness.require_pi_sandbox", return_value=True) as sandbox, \

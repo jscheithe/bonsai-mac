@@ -180,6 +180,19 @@ class TaskLoopTests(IsolatedTest):
         compaction = {"type": "text", "part": {"synthetic": True, "text": events.COMPACTION_TEXT}}
         self.assertIn("compacted the context", other(compaction))
 
+    def test_pi_context_guard_ends_later_and_takes_an_overflow_as_full(self):
+        from bonsai import harness
+        from bonsai.task import ContextGuard
+        long = self.settings.profile("long")
+        guard = ContextGuard.for_profile(long, harness.get("pi"))
+        self.assertEqual(guard.limit, 98304 - (2048 + 2048) - 2048)
+        refused = {"type": "error", "error": {"data": {"message":
+                   "400 the request exceeds the available context size, try increasing it"}}}
+        self.assertIn("the context is full", guard(refused))
+        self.assertTrue(guard.fired)
+        other = ContextGuard.for_profile(long, harness.get("pi"))
+        self.assertEqual(other({"type": "error", "error": {"data": {"message": "fetch failed"}}}), "")
+
     def test_full_context_ends_the_session_and_resumes_the_task(self):
         add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
         full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]
@@ -758,8 +771,9 @@ class ReadNoteTests(IsolatedTest):
         (self.tmp / "parson.c").write_text("x" * 90_000)        # ≈30K tokens
         tk = Task(id="T2", title="t", status="pending", effort="small", estimate_pct=8,
                   read_files=["parson.c"], raw={"read_ranges": ranges})
-        target = mock.Mock(profile=mock.Mock(conversation_budget=90_000))
-        return task.preflight_notes(tk, Plan(self.tmp), target)
+        target = mock.Mock(profile=mock.Mock())
+        h = mock.Mock(room=mock.Mock(return_value=90_000))
+        return task.preflight_notes(tk, Plan(self.tmp), target, h)
 
     def test_a_big_file_read_in_ranges_is_fine(self):
         self.assertEqual(self.note(["parson.c:150-205", "parson.c:163"]), [])

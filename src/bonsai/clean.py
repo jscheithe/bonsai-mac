@@ -1,7 +1,8 @@
-"""`bonsai clean`: delete the Kilo sessions bonsai's runs left behind.
+"""`bonsai clean`: delete the agent sessions bonsai's runs left behind.
 
-bonsai's own logs keep every event of a session, so its Kilo sessions are only
-needed while they run; afterwards they just clutter Kilo's session list.
+bonsai's own logs keep every event of a session, so the harness's own copy is
+only needed while it runs; afterwards it clutters Kilo's session list, or Pi's
+session folder in .bonsai/harness/pi/.
 """
 from __future__ import annotations
 
@@ -25,8 +26,14 @@ def clean_all(assume_yes: bool = False) -> int:
     bonsai's own logs keep every session's events, so its Kilo sessions are only
     needed while they run. Kilo groups sessions by repository, which can't tell eval
     runs apart (they are all clones of one project), so bonsai's sessions are found
-    by the titles it gives them. Sessions that are not idle are left alone."""
-    k = kilo.require_kilo()
+    by the titles it gives them. Sessions that are not idle are left alone. Pi keeps a
+    task's sessions in its project, where `bonsai clean` finds them."""
+    try:
+        k = kilo.require_kilo()
+    except kilo.KiloError:
+        ui.ok("Kilo is not installed, so it holds no sessions")
+        ui.hint("Pi keeps a task's sessions in its project: bonsai clean -d <project>")
+        return 0
     with ui.Spinner("asking Kilo for its sessions") as sp:
         sessions = kilo.list_sessions(k)
         if sessions is None:
@@ -54,7 +61,7 @@ def clean_all(assume_yes: bool = False) -> int:
 
 
 def clean(directory: Path, keep: int = 1, assume_yes: bool = False) -> int:
-    """Delete the Kilo sessions created by task runs (they clutter Kilo's session list)."""
+    """Delete the agent sessions of this project's task runs but the newest `keep`."""
     plan = Plan(directory)
     path = plan.logs / "iterations.jsonl"
     records = []
@@ -73,9 +80,6 @@ def clean(directory: Path, keep: int = 1, assume_yes: bool = False) -> int:
               + (f" (keeping the newest {keep} of {len(sessions)})" if sessions else ""))
         ui.hint("sessions of other projects and of eval runs: bonsai clean --all")
         return 0
-    pi = [r for r in candidates if r.get("harness") == "pi"]
-    kilo_runs = [r for r in candidates if r.get("harness") != "pi"]
-    k = kilo.require_kilo() if kilo_runs else None
     ui.title(f"{len(candidates)} agent session{'s' if len(candidates) != 1 else ''} from task runs")
     ui.table(["#", "task", "harness", "title", "when"],
              [[f"{r.get('n', 0):02d}", r.get("task", "?"), r.get("harness", "kilo"),
@@ -87,17 +91,11 @@ def clean(directory: Path, keep: int = 1, assume_yes: bool = False) -> int:
         ui.info("nothing deleted")
         return 0
     deleted = set()
-    for r in pi:
-        if harnesses.delete_session(plan.project, r["session_id"]):
-            deleted.add(r["session_id"])
-    if kilo_runs:
-        with ui.Spinner("deleting sessions") as sp:
-            for r in kilo_runs:
-                if kilo.delete_session(k, r["session_id"]):
-                    deleted.add(r["session_id"])
-            sp.update(text=f"deleted {len(deleted)} of {len(candidates)} sessions")
-    else:
-        ui.info(f"deleted {len(deleted)} of {len(candidates)} Pi sessions")
+    with ui.Spinner("deleting sessions") as sp:
+        for r in candidates:
+            if harnesses.get(r.get("harness") or "kilo").delete_session(plan.project, r["session_id"]):
+                deleted.add(r["session_id"])
+        sp.update(text=f"deleted {len(deleted)} of {len(candidates)} sessions")
     for r in records:
         if r.get("session_id") in deleted:
             r["session_deleted"] = True

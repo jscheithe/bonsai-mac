@@ -368,9 +368,11 @@ class EvalTests(_EvalBase):
 class AnalyzeManyTests(_EvalBase):
     def no_model_check(self):
         """Whether Kilo knows the model depends on the machine's Kilo; these tests are about batching."""
-        patcher = mock.patch.object(evals.analyze, "_check_model", return_value="")
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.object(evals.analyze, "_check_model", return_value=""),
+                        mock.patch.object(evals.analyze, "analysis_harness",
+                                          return_value=evals.analyze.harnesses.get("kilo"))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def _run(self, name, status="complete"):
         rdir = self.root / "runs" / name
@@ -452,8 +454,9 @@ class AnalyzeManyTests(_EvalBase):
 
     def test_an_interrupted_analysis_reports_130(self):
         rdir = self._run("2026-01-01-0900-hello-single-long")
-        with mock.patch.object(evals.analyze.kilo, "require_kilo", return_value=Path("/bin/kilo")), \
-                mock.patch.object(evals.analyze, "run_kilo",
+        self.no_model_check()
+        with mock.patch.object(evals.analyze.harnesses.Kilo, "require", return_value=Path("/bin/kilo")), \
+                mock.patch.object(evals.analyze, "run_session",
                                   return_value=mock.Mock(interrupted=True)):
             rc = evals.analyze.analyze(self.root, rdir, model="cloud/model")
         self.assertEqual(rc, 130)
@@ -468,8 +471,9 @@ class AnalyzeManyTests(_EvalBase):
                            + json.dumps({"type": "text", "part": {"text": "report"}}) + "\n"
                            + json.dumps({"type": "step_finish"}) + "\n")
             return result
-        with mock.patch.object(evals.analyze.kilo, "require_kilo", return_value=Path("/bin/kilo")), \
-                mock.patch.object(evals.analyze, "run_kilo", side_effect=fake_run):
+        self.no_model_check()
+        with mock.patch.object(evals.analyze.harnesses.Kilo, "require", return_value=Path("/bin/kilo")), \
+                mock.patch.object(evals.analyze, "run_session", side_effect=fake_run):
             rc, out = self.capture(evals.analyze.analyze, self.root, rdir, model="cloud/model")
         self.assertEqual(rc, 0, out)
         self.assertIn("$0.0123", out)
@@ -888,7 +892,7 @@ class SuiteTests(_EvalBase):
         self.assertIn("two runs in a row failed", out)
 
     def test_setup_problems_stop_before_the_first_run(self):
-        with mock.patch.object(self.suites, "require_kilo_setup", side_effect=SystemExit(1)), \
+        with mock.patch("bonsai.preflight.require_kilo_setup", side_effect=SystemExit(1)), \
                 mock.patch.object(evals.run, "run") as fake:
             with self.assertRaises(SystemExit):
                 self.capture(self.suites.run, self.root, "nightly", Settings.load())

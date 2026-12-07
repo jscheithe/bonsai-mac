@@ -102,7 +102,7 @@ one. Within the commands layer, the [[evals]] package reuses the task loop from 
 <tr><td>[[clihelp.py]]</td><td>every <code>--help</code>, and what an incomplete command shows</td><td>[[clihelp.help_lines]]</td></tr>
 <tr><td>[[task.py]]</td><td><code>bonsai task</code>: the session loop and its guards</td><td>[[task.run_task]], [[task._loop]]</td></tr>
 <tr><td>[[preflight.py]]</td><td>before a run: Kilo set up, sandbox on, target model known, server up and loaded</td><td>[[preflight.resolve_target]], [[preflight.ensure_server]]</td></tr>
-<tr><td>[[session.py]]</td><td>one <code>kilo run</code>: live view, log, statistics, ending it on request</td><td>[[session.run_kilo]]</td></tr>
+<tr><td>[[session.py]]</td><td>one <code>kilo run</code>: live view, log, statistics, ending it on request</td><td>[[session.run_session]]</td></tr>
 <tr><td>[[summary.py]]</td><td>the numbers after a session and at the end of a run</td><td>[[summary.session_details]], [[summary.print_run_report]]</td></tr>
 <tr><td>[[runners.py]]</td><td>which runs are going on now, so nothing cuts them off</td><td>[[runners.running_tasks]], [[runners.local_model_free]]</td></tr>
 <tr><td>[[watch.py]], [[clean.py]]</td><td><code>bonsai watch</code> and <code>bonsai clean</code></td><td>[[watch.watch]], [[clean.clean_all]]</td></tr>

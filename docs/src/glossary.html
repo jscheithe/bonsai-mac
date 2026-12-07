@@ -8,7 +8,7 @@
 <tr><td>compaction</td><td>Kilo summarising a full session to continue. <code>bonsai task</code> ends the session instead ([[task.ContextGuard]]).</td></tr>
 <tr><td>context checkpoint</td><td>llama-server's copy of the model's linear-attention state (150 MiB), so it can step back in a conversation; kept to 6 ([[config.CTX_CHECKPOINTS]]).</td></tr>
 <tr><td>context guard</td><td>Ends a session just before Kilo would compact ([[task.ContextGuard]]).</td></tr>
-<tr><td>conversation budget</td><td>Context minus output reserve minus Kilo's prompt: the room a task really has ([[config.Profile.conversation_budget]]).</td></tr>
+<tr><td>room</td><td>Where a task session ends, minus the harness's own prompt (Kilo ~15K, Pi ~4K): what a task really has for its work ([[harness.Harness.room]]).</td></tr>
 <tr><td>daemon</td><td>Kilo's background server; task sessions attach to it so a TUI can watch ([[kilo.Daemon]]). <em>Stale</em>: started before the Kilo config last changed.</td></tr>
 <tr><td>decode / prefill</td><td>Writing the answer token by token (~6–9 tok/s) / reading the prompt (~60 tok/s).</td></tr>
 <tr><td>effective (resolved) config</td><td>Kilo's settings for a folder after merging user and project config, as <code>kilo debug config</code> prints them ([[kilo.resolved_config]]).</td></tr>

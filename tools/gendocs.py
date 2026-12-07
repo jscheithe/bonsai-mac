@@ -559,7 +559,7 @@ def cli_page(targets) -> Page:
 def config_page(mods, targets) -> Page:
     from dataclasses import fields as dc_fields
 
-    from bonsai import config as cfg
+    from bonsai import config as cfg, harness
     s = cfg.Settings()
     rows = []
     comments = {f[0]: f[3] for c in mods["config"].classes if c.name == "Settings" for f in c.fields}
@@ -573,7 +573,8 @@ def config_page(mods, targets) -> Page:
         profile_rows.append(
             f"<tr><td><code>{p.name}</code></td><td>{p.context:,}</td><td>{p.kv}</td><td>{p.output:,}</td>"
             f"<td>{p.reasoning_budget:,}</td><td>~{p.wired_gb:.1f} GB</td><td>{esc(p.decode)}</td>"
-            f"<td>{p.conversation_budget:,}</td><td>{'<em>experimental</em>; ' if p.experimental else ''}"
+            f"<td>{harness.get('pi').room(p):,}</td><td>{harness.get('kilo').room(p):,}</td>"
+            f"<td>{'<em>experimental</em>; ' if p.experimental else ''}"
             f"{esc(p.use)}</td></tr>")
     pfields = [f for c in mods["config"].classes if c.name == "Profile" for f in c.fields]
     pfield_rows = "".join(f"<tr><td><code>{n}</code></td><td><code>{esc(a)}</code></td>"
@@ -634,10 +635,11 @@ the values that came from the environment, and keeps keys it doesn't know, such 
 ({link(targets, 'preflight.sync_kilo_profiles')}).</p>
 
 <h2 id="profiles">Built-in profiles</h2>
-<p>From {link(targets, 'config.PROFILES')}. <em>room</em> is {link(targets, 'config.Profile.conversation_budget')}:
-the context minus the output reserve minus Kilo's ~{cfg.KILO_PROMPT_TOKENS:,}-token prompt.</p>
+<p>From {link(targets, 'config.PROFILES')}. <em>room</em> is {link(targets, 'harness.Harness.room')}: where a
+task session ends ({link(targets, 'harness.Harness.context_limit')}) minus the harness's own prompt, ~{harness.PI_PROMPT_TOKENS:,}
+tokens for Pi and ~{cfg.KILO_PROMPT_TOKENS:,} for Kilo.</p>
 <table><thead><tr><th>name</th><th>context</th><th>KV</th><th>output</th><th>reasoning cap</th><th>wired</th>
-<th>decode</th><th>room</th><th>use</th></tr></thead><tbody>{''.join(profile_rows)}</tbody></table>
+<th>decode</th><th>room (Pi)</th><th>room (Kilo)</th><th>use</th></tr></thead><tbody>{''.join(profile_rows)}</tbody></table>
 <h3>Profile fields</h3>
 <table><thead><tr><th>field</th><th>type</th><th>default</th><th>note</th></tr></thead><tbody>{pfield_rows}</tbody></table>
 

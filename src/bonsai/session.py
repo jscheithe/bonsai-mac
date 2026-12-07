@@ -1,7 +1,7 @@
-"""One agent session: run Kilo or Pi, show it live, end it when told to.
+"""One agent session: run Pi or Kilo, show it live, end it when told to.
 
 The task loop (task.py), single-session eval runs and `bonsai eval analyze` all
-run sessions through run_kilo(). It tees the events to a log, renders them
+run sessions through run_session(). It tees the events to a log, renders them
 (events.render), keeps the statistics (events.Stats) and samples memory. Callers
 decide when a session should end (`should_end`, `deadline`); ending one that way
 is not a failure (RunResult.ended_early). Pi's JSON events are translated to the
@@ -24,7 +24,7 @@ from . import events, harness as harnesses, server, summary, ui
 from .config import Settings
 from .plan import PlanError, ensure_dir, open_for_write
 
-MEMORY_SAMPLE_SECS = 15   # how often run_kilo reads memory (macOS: vm_stat, sysctl and ps, a few ms)
+MEMORY_SAMPLE_SECS = 15   # how often run_session reads memory (macOS: vm_stat, sysctl and ps, a few ms)
 MEMORY_LOG_EVERY = 4      # every 4th reading (a minute) also goes to the session's memory log
 TIME_LIMIT = "the time limit was reached"
 
@@ -75,7 +75,7 @@ def _terminate(proc: subprocess.Popen) -> None:
 def log_event(log_path: Path, ev: dict, root: Path | None = None) -> None:
     """Append a synthetic event (status line, session summary) to a session log so
     `bonsai watch --verbose` can show what the live terminal showed. `root` defaults
-    to the log's folder, which is the directory `run_kilo` trusts for it."""
+    to the log's folder, which is the directory `run_session` trusts for it."""
     try:
         with open_for_write(log_path, Path(root) if root else log_path.parent, append=True) as fh:
             fh.write(json.dumps(ev, ensure_ascii=False) + "\n")
@@ -83,13 +83,13 @@ def log_event(log_path: Path, ev: dict, root: Path | None = None) -> None:
         pass
 
 
-def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: str = "",
-             context_limit: int = 0, verbose: bool = False, label: str = "working",
-             should_end=None, abort=None, deadline: float | None = None,
-             log_root: Path | None = None, status_every: float | None = None,
-             memory_log: Path | None = None, harness: str = "kilo",
-             cwd: Path | None = None) -> RunResult:
-    """Run kilo with --format json, tee raw events to `log_path`, render a live view.
+def run_session(launch, log_path: Path, *, root: str = "",
+                context_limit: int = 0, verbose: bool = False, label: str = "working",
+                should_end=None, abort=None, deadline: float | None = None,
+                log_root: Path | None = None, status_every: float | None = None,
+                memory_log: Path | None = None, harness: str = "kilo") -> RunResult:
+    """Start `launch` (a harness.Launch, or a plain argv list), tee its JSON events to
+    `log_path`, render a live view.
 
     `should_end(event)` may return a reason to end the session early (the
     process is terminated and the run is not counted as failed). `abort(session_id)`
@@ -103,8 +103,11 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
     `memory_log`: also write a reading a minute there (JSON lines), to see memory grow
     over a session, not just its peak.
     `harness`: "kilo" (raw events already in Kilo's shape) or "pi" (translated on the way in).
-    `cwd`: the child's working directory; Pi needs the project as cwd.
     """
+    if isinstance(launch, list):
+        argv, env, cwd = launch, None, None
+    else:
+        argv, env, cwd = launch.argv, launch.env, launch.cwd
     if status_every is None:
         status_every = status_interval()
     if log_root is None:
@@ -234,11 +237,11 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
                                               "text": ui.strip_ansi(shown)}, ensure_ascii=False) + "\n")
         except KeyboardInterrupt:
             interrupted = True
-            # A second Ctrl-C must not cut the cleanup short: that would leave
-            # kilo (in its own process group) running the agent unattended.
+            # A second Ctrl-C must not cut the cleanup short: that would leave the
+            # harness (in its own process group) running the agent unattended.
             previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
             try:
-                spinner.update(text="stopping kilo (a few seconds)…")
+                spinner.update(text=f"stopping {'Pi' if harness == 'pi' else 'Kilo'} (a few seconds)…")
                 if abort and stats.session_id:
                     abort(stats.session_id)
                 _terminate(proc)
@@ -248,7 +251,7 @@ def run_kilo(argv: list[str], log_path: Path, *, env: dict | None = None, root: 
             spinner.stop()
             if memlog is not None:
                 memlog.close()
-            if proc.poll() is None:  # never leave kilo behind, whatever happened above
+            if proc.poll() is None:  # never leave the agent behind, whatever happened above
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
@@ -298,13 +301,13 @@ def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_
     return ui.clip(line)
 
 
-NEAR_FULL_TENTHS = 9   # 90% of the window: Kilo is likely to compact next
+NEAR_FULL_TENTHS = 9   # 90% of the window: the harness is likely to compact next
 
 
 def compaction_note(stats: events.Stats, window: int, quiet: float, every: float,
                     last_kind: str = "") -> str:
     """The line after a status tick when a nearly full context has been quiet for a whole
-    tick: Kilo is likely writing its compaction summary, which can take many minutes at
+    tick: the harness is likely writing its compaction summary, which can take many minutes at
     local speed; a long-running tool looks the same. Empty when the context is fine, the
     window is unknown, or events arrived."""
     if (not window or not every or last_kind == "tool_use" or quiet < every

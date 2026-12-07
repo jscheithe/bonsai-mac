@@ -1,12 +1,13 @@
 """What every run checks and prepares before its first session.
 
-Shared by `bonsai code`, `bonsai task`, eval runs and suites: Kilo is set up,
-its sandbox holds, the target model is known, and for a local profile the model
+Shared by `bonsai code`, `bonsai task`, eval runs and suites: the harness is set
+up (harness.py), its sandbox holds, the target model is known, and for a local profile the model
 server runs, serves that profile and has it loaded. When the model can't load,
 explain_server_failure() shows why, as far as bonsai can tell.
 """
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +33,11 @@ class Target:
         return cls(model, model, f"{model} (via Kilo; not a local model)")
 
 
+def is_local(settings: Settings, model: str = "") -> bool:
+    """Does --model (if any) name one of bonsai's local profiles?"""
+    return not model or settings.profile_for_model(model) is not None
+
+
 def resolve_target(settings: Settings, k: Path | None, profile: str = "", model: str = "",
                    default_profile: str = "", announce: bool = True) -> Target:
     """--model wins (validated against `kilo models`), else a local profile."""
@@ -43,7 +49,8 @@ def resolve_target(settings: Settings, k: Path | None, profile: str = "", model:
     if settings.profile_for_model(model):
         return Target.local(settings.profile_for_model(model))
     if k is None:
-        ui.fail(f"`{model}` is not a local bonsai profile, and the other harness has no Kilo model list")
+        ui.fail(f"`{model}` is not a local bonsai profile; other models run through Kilo, "
+                "which is not installed")
         raise SystemExit(1)
     known = kilo.list_models(k)
     if known and model not in known:      # the list may be an hour old: ask Kilo again
@@ -179,6 +186,8 @@ def require_kilo_setup() -> Path:
         k = kilo.require_kilo()
     except kilo.KiloError as exc:
         ui.fail(str(exc))
+        if shutil.which("pi"):
+            ui.hint("or use Pi, which is installed: --harness pi")
         raise SystemExit(1)
     if not kilo.provider_installed() or not kilo.agent_installed():
         ui.fail("Kilo is not configured for Bonsai yet")

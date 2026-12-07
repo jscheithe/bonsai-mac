@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from . import config as cfg
+from . import harness as harnesses
 from . import kilo, ui
 from .config import Settings
 
@@ -190,6 +191,10 @@ def download(url: str, dest: Path, expected_sha: str | None = None, expected_siz
     return True
 
 
+class _SkipKilo(Exception):
+    """Kilo isn't installed: nothing of it to configure."""
+
+
 def _verified_file() -> Path:
     return cfg.state_dir() / "model-verified.json"
 
@@ -259,6 +264,44 @@ def ensure_sandbox(kilo_bin: Path, assume_yes: bool) -> bool:
     return True
 
 
+def install_pi(assume_yes: bool) -> bool:
+    """Offer to install Pi with npm (and Node.js with Homebrew when it is missing or too old)."""
+    pi = harnesses.get("pi")
+    want = ".".join(map(str, harnesses.PI_MIN_NODE))
+    node = harnesses.node_version()
+    if node is None or node < harnesses.PI_MIN_NODE:
+        what = "is not installed" if node is None else f"is {'.'.join(map(str, node))}"
+        ui.info(f"Pi needs Node.js {want} or newer, which {what}")
+        if not shutil.which("brew"):
+            ui.hint(f"install Node.js {want}+ (https://nodejs.org), then rerun: bonsai setup")
+            return False
+        verb = "install" if node is None else "upgrade"
+        if not ui.confirm(f"{verb.capitalize()} it with `brew {verb} node`?", default=True, assume_yes=assume_yes):
+            ui.hint(f"do it yourself: brew {verb} node")
+            return False
+        if not run_logged(["brew", verb, "node"], f"brew {verb} node"):
+            return False
+    command = list(pi.install_command)
+    ui.info("bonsai needs an agent harness to drive the model. Pi is small (a ~4K-token prompt,"
+            " twice the room of Kilo's in a 48K window) and runs inside bonsai's sandbox.")
+    if not ui.confirm(f"Install Pi with `{' '.join(command)}`?", default=True, assume_yes=assume_yes):
+        ui.hint(f"install it yourself: {' '.join(command)}   (or Kilo: npm install -g @kilocode/cli)")
+        return False
+    return run_logged(command, " ".join(command)) and pi.installed()
+
+
+def check_pi_sandbox(settings: Settings) -> bool:
+    """Pi has no sandbox of its own; bonsai wraps it in Seatbelt. Does that work here?"""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="bonsai-setup-") as d:
+        sb = harnesses.sandbox_for(Path(d), settings)
+        if sb is None:
+            ui.warn("no sandbox for Pi on this system (bonsai uses Seatbelt on macOS): task runs need "
+                    "--unsafe-no-sandbox, so only use them in a VM or a throwaway account")
+            return False
+        return harnesses.require_pi_sandbox(Path(d), settings)
+
+
 def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = False) -> int:
     settings = Settings.load()
     problems = 0
@@ -266,7 +309,7 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
         ui.style("bonsai setup", "leaf", "bold"),
         "",
         "Ternary Bonsai 2.5 27B on this Mac,",
-        "driven by the Kilo coding agent.",
+        "driven by the Pi or Kilo coding agent.",
         "",
         ui.muted("Safe to rerun; only missing pieces are installed."),
     ])
@@ -311,19 +354,31 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     else:
         problems += 1
 
-    kilo_bin = cfg.find_kilo()
-    if not kilo_bin and shutil.which("npm"):
-        if ui.confirm("The Kilo CLI is missing. Install it with `npm install -g @kilocode/cli`?", default=True,
-                      assume_yes=assume_yes):
-            run_logged(["npm", "install", "-g", "@kilocode/cli"], "npm install -g @kilocode/cli")
-            kilo_bin = cfg.find_kilo()
-    if kilo_bin:
-        v = re.search(r"\d+\.\d+\.\d+", _version([str(kilo_bin), "--version"]))
-        ui.ok(f"kilo {v.group(0) if v else ''}".rstrip())
-    else:
-        ui.fail("kilo not found")
-        ui.hint("install Node.js (brew install node), then: npm install -g @kilocode/cli")
+    # -- agent harness -------------------------------------------------------
+    ui.heading("Agent")
+    if not harnesses.installed():
+        install_pi(assume_yes)
+    found = harnesses.installed()
+    try:
+        chosen = harnesses.choose(None, settings)
+    except harnesses.HarnessError:
+        chosen = None
+    for h in harnesses.all_harnesses():
+        if not h.installed():
+            continue
+        v = h.version()
+        used = ui.muted(" · bonsai uses this one" + ("" if settings.harness == harnesses.AUTO
+                                                     else " (config.json)")) if h is chosen else ""
+        ui.ok(f"{h.title} {v or ''}".rstrip() + used)
+    if not found:
+        ui.fail("no agent harness: bonsai needs Pi or Kilo")
+        ui.hint(f"Pi:   {' '.join(harnesses.get('pi').install_command)}   (needs Node.js 22.19+)")
+        ui.hint(f"Kilo: {' '.join(harnesses.get('kilo').install_command)}")
         problems += 1
+    elif chosen is not None and not chosen.installed():
+        ui.warn(f"config.json asks for {chosen.title}, which is not installed; "
+                f"remove \"harness\" there to use {found[0].title}")
+    kilo_bin = cfg.find_kilo()
 
     # -- model -------------------------------------------------------------
     ui.heading("Model")
@@ -356,7 +411,11 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     ui.heading("Configuration")
     path = settings.save()
     ui.ok(f"settings {ui.muted(ui.home_path(path))}")
+    if harnesses.get("pi").installed():
+        check_pi_sandbox(settings)
     try:
+        if not kilo_bin:
+            raise _SkipKilo
         kpath, changed = kilo.write_provider(settings)
         ui.ok(f"Kilo provider `bonsai` with {len(settings.profiles)} models "
               f"{ui.muted(ui.home_path(kpath) + ('' if changed else ' (unchanged)'))}")
@@ -368,6 +427,8 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
         if kilo_bin and (changed or any(c for _, c in files)):
             from .runners import restart_daemon_when_free
             restart_daemon_when_free(kilo_bin, "so it picks up the new config")
+    except _SkipKilo:
+        pass
     except kilo.KiloError as exc:
         ui.fail(str(exc))
         problems += 1
@@ -393,7 +454,7 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
         return 1
     ui.say(ui.rule(ui.style("ready", "leaf", "bold")))
     ui.say("")
-    for cmd, desc in (("bonsai code", "open Kilo or Pi on the local model in this directory"),
+    for cmd, desc in (("bonsai code", "open the agent on the local model in this directory"),
                       ('bonsai task "…"', "let it work through a bigger job, one small task at a time"),
                       ("bonsai status", "see what is loaded and how much memory is left"),
                       ("bonsai autostart on", "start the model server at login (optional)")):
@@ -520,6 +581,7 @@ def _final_hints() -> None:
     ui.hint("other tools may use them")
     ui.hint("Kilo's sandbox setting in ~/.config/kilo/config.json   (keep it: it protects all Kilo sessions)")
     ui.hint("Homebrew packages:  brew uninstall llama-swap llama.cpp")
+    ui.hint("Pi:                 npm uninstall -g @earendil-works/pi-coding-agent")
     ui.hint("Kilo:               npm uninstall -g @kilocode/cli")
     ui.hint("task plans in your projects:  the .bonsai/ folders")
     ui.say("")
