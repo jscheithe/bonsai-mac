@@ -56,23 +56,36 @@ def _sb_str(path: Path) -> str:
     return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _loopback(host_port: str) -> str:
+    """SBPL's `remote ip` takes "localhost:PORT" or "*:PORT", and "*" is every address
+    on the internet. Only loopback is ever allowed here."""
+    host, _, port = host_port.rpartition(":")
+    if host not in ("localhost", "127.0.0.1") or not port.isdigit():
+        raise SandboxError(f"the sandbox only opens a localhost port, not {host_port!r}")
+    return f"localhost:{port}"
+
+
 def seatbelt_profile(writable: list[Path], readable: list[Path], home: Path,
-                     network: tuple[str, ...] = ()) -> str:
+                     network: tuple[str, ...] = (), protected: list[Path] | None = None) -> str:
     """Seatbelt (SBPL) profile. Later rules win, so the allows after a deny re-open paths.
 
-    `network`: hosts:ports the sandbox may reach, such as "localhost:1235" for a
-    local model server. Empty means no network at all (the default for checks)."""
+    `network`: localhost ports the sandbox may reach, such as "localhost:1235" for a
+    local model server. Empty means no network at all (the default for checks).
+    `protected`: paths inside `writable` that stay read-only (a project's .git/config
+    and hooks: git outside the sandbox would run what they name)."""
     real = lambda p: Path(os.path.realpath(p))  # noqa: E731  /tmp -> /private/tmp etc.
     writes = " ".join(f"(subpath {_sb_str(real(p))})" for p in writable)
     reads = " ".join(f"(subpath {_sb_str(real(p))})" for p in readable + writable)
-    allow_net = "".join(f'(allow network-outbound (remote ip {_sb_str(host)}))' for host in network)
+    allow_net = "".join(f'(allow network-outbound (remote ip {_sb_str(_loopback(host))}))' for host in network)
+    keep = " ".join(f"(subpath {_sb_str(real(p))})" for p in protected or [])
+    deny_keep = f"\n(deny file-write* {keep})" if keep else ""
     return f"""(version 1)
 (allow default)
 (deny network*){allow_net}
 (deny file-write*)
 (allow file-write* {writes}
   (subpath "/private/var/folders")
-  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))
+  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/")){deny_keep}
 (deny file-read-data (subpath {_sb_str(real(home))}))
 (allow file-read-data {reads})
 (deny job-creation)
@@ -83,7 +96,8 @@ def seatbelt_profile(writable: list[Path], readable: list[Path], home: Path,
 """
 
 
-def bwrap_args(writable: list[Path], readable: list[Path], home: Path) -> list[str]:
+def bwrap_args(writable: list[Path], readable: list[Path], home: Path,
+               protected: list[Path] | None = None) -> list[str]:
     args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
             "--unshare-net", "--unshare-pid", "--unshare-ipc", "--new-session", "--die-with-parent",
             "--cap-drop", "ALL"]
@@ -99,6 +113,9 @@ def bwrap_args(writable: list[Path], readable: list[Path], home: Path) -> list[s
         args += ["--ro-bind", str(p), str(p)]  # … except what the check needs
     for p in writable:
         args += ["--bind", str(p), str(p)]
+    for p in protected or []:
+        if os.path.exists(p):
+            args += ["--ro-bind", str(p), str(p)]
     return args
 
 
@@ -107,7 +124,8 @@ class Sandbox:
     writable: list[Path]
     readable: list[Path] = field(default_factory=list)
     tmp: Path | None = None
-    network: tuple[str, ...] = ()      # seatbelt only: "localhost:1235" style host:ports
+    network: tuple[str, ...] = ()      # seatbelt only: "localhost:1235", loopback ports
+    protected: list[Path] = field(default_factory=list)   # read-only inside `writable`
 
     @property
     def kind(self) -> str:
@@ -122,11 +140,12 @@ class Sandbox:
         kind = self.kind
         writable = list(self.writable) + ([self.tmp] if self.tmp else [])
         if kind == "seatbelt":
-            return [SEATBELT, "-p", seatbelt_profile(writable, self.readable, home, self.network), *argv]
+            return [SEATBELT, "-p", seatbelt_profile(writable, self.readable, home, self.network,
+                                                     self.protected), *argv]
         if kind == "bwrap":
             if self.network:
                 raise SandboxError("bubblewrap cannot allow just localhost; use --unsafe-no-sandbox")
-            return [*bwrap_args(writable, self.readable, home), *argv]
+            return [*bwrap_args(writable, self.readable, home, self.protected), *argv]
         raise SandboxError("no sandbox available (needs sandbox-exec on macOS or bwrap on Linux)")
 
     def env(self) -> dict:

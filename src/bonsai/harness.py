@@ -12,9 +12,10 @@ one Kilo uses.
 """
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,8 +29,11 @@ from . import sandbox, server, ui
 PI_TOOLS = "bash,read,grep,find,ls,edit,write"
 PI_THINKING = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 PI_SESSION_PREFIX = "bonsai-"
-PI_STATE = Path(".bonsai") / "harness" / "pi"
-PI_CODE_STATE = Path(".bonsai") / "harness" / "pi-code"
+PI_STATE = Path(".bonsai") / "harness" / "pi"     # task sessions, in the project (`bonsai clean`)
+SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+# What a project's .git holds that git, run by bonsai or by you outside the sandbox,
+# would execute. The agent may commit; it may not change these.
+GIT_PROTECTED = (".git/config", ".git/hooks")
 
 
 class HarnessError(RuntimeError):
@@ -70,37 +74,78 @@ def require_pi() -> str:
     return exe
 
 
-def state_dir(project: Path, kind: str = "task") -> Path:
-    return project / (PI_CODE_STATE if kind == "code" else PI_STATE)
+def config_root(project: Path) -> Path:
+    """bonsai's Pi folders for one project, outside it: ~/.local/state/bonsai/pi/<name>-<hash>.
+
+    Pi loads extensions, MCP servers, skills and a SYSTEM.md from its agent directory.
+    Inside the project, a cloned repository could ship them and the agent could plant
+    them for its next session; out here neither can, and bonsai rebuilds the folder
+    before every start (reset_agent_dir)."""
+    real = Path(os.path.realpath(project))
+    key = hashlib.sha256(str(real).encode()).hexdigest()[:12]
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", real.name)[:40].strip("-.") or "project"
+    return cfg.state_dir() / "pi" / f"{name}-{key}"
 
 
 def agent_dir(project: Path, kind: str = "task") -> Path:
-    return state_dir(project, kind)
+    """Pi's --agent-dir: models.json, settings.json, the worker prompt; Pi writes its
+    auth store and locks here too."""
+    return config_root(project) / kind
 
 
 def session_dir(project: Path, kind: str = "task") -> Path:
-    return state_dir(project, kind) / "sessions"
+    """Task sessions stay with the project (`bonsai clean` removes them); `bonsai code`
+    keeps its sessions with its config, so `--continue` works and the project stays clean."""
+    return project / PI_STATE / "sessions" if kind == "task" else agent_dir(project, kind) / "sessions"
 
 
 def tmp_dir(project: Path, kind: str = "task") -> Path:
-    return state_dir(project, kind) / "tmp"
+    return agent_dir(project, kind) / "tmp"
 
 
 def _write(project: Path, path: Path, text: str) -> None:
-    # The project may be a clone the agent can edit; do not write through links
-    # planted in .bonsai/ (the same rule as plan.write_text_safe).
+    # Pi can write its agent directory: do not write through links planted there
+    # (the same rule as plan.write_text_safe). The config root itself is not writable to it.
     from .plan import ensure_dir, open_for_write
-    ensure_dir(project, path.parent)
-    with open_for_write(path, project) as fh:
+    root = config_root(project)
+    ensure_dir(root, path.parent)
+    with open_for_write(path, root) as fh:
         fh.write(text)
+
+
+def reset_agent_dir(project: Path, kind: str = "task") -> Path:
+    """Empty Pi's agent directory except its sessions: whatever a session left there
+    (an extension, a SYSTEM.md, a link) is gone before the next one starts."""
+    from .plan import ensure_dir
+    root = config_root(project)
+    cfg.state_dir().mkdir(parents=True, exist_ok=True)
+    ensure_dir(cfg.state_dir(), root)
+    directory = agent_dir(project, kind)
+    if directory.is_symlink():
+        directory.unlink()
+    ensure_dir(root, directory)
+    for entry in os.scandir(directory):
+        if entry.name == "sessions" and entry.is_dir(follow_symlinks=False):
+            continue
+        path = Path(entry.path)
+        if entry.is_dir(follow_symlinks=False):
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    return directory
 
 
 def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_prompt: bool = True,
                      kind: str = "task") -> Path:
-    """Write the model, settings and worker prompt for this project's Pi runs."""
+    """Rebuild Pi's agent directory for this project: one local model, lean settings and,
+    for tasks, the worker prompt."""
     profile = target.profile
     if profile is None:
         raise HarnessError("the pi harness currently supports bonsai's local profiles only")
+    reset_agent_dir(project, kind)
     base = f"{settings.base_url}/v1"
     models = {
         "$schema": "https://pi.dev/schemas/models.schema.json",
@@ -141,8 +186,11 @@ def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_promp
         _write(project, agent_dir(project, kind) / "APPEND_SYSTEM.md",
                worker_system_prompt(target) if worker_prompt else "")
     from .plan import ensure_dir
-    ensure_dir(project, tmp_dir(project, kind))
-    ensure_dir(project, session_dir(project, kind))
+    ensure_dir(config_root(project), tmp_dir(project, kind))
+    if kind == "task":
+        ensure_dir(project, session_dir(project, kind))
+    else:
+        ensure_dir(config_root(project), session_dir(project, kind))
     return agent_dir(project, kind)
 
 
@@ -189,10 +237,11 @@ def sandbox_for(project: Path, settings: cfg.Settings, kind: str = "task") -> sa
     Elsewhere there is no safe loopback-only fence, so callers must opt in with
     --unsafe-no-sandbox.
     """
-    sb = sandbox.Sandbox(writable=[project], readable=_pi_paths(),
+    sb = sandbox.Sandbox(writable=[project, agent_dir(project, kind)], readable=_pi_paths(),
                          tmp=tmp_dir(project, kind),
-                         # SBPL matches host:port; * on this one port is the model server.
-                         network=(f"*:{settings.port}",))
+                         # Loopback only: "*:<port>" would be that port on every host.
+                         network=(f"localhost:{settings.port}",),
+                         protected=[project / p for p in GIT_PROTECTED])
     return sb if sb.kind == "seatbelt" else None
 
 
@@ -288,8 +337,9 @@ def code_argv(project: Path, settings: cfg.Settings, target, variant: str = "hig
 
 
 def delete_session(project: Path, sid: str) -> bool:
-    """Remove a session's JSONL files. True if at least one was removed."""
-    if not sid:
+    """Remove a session's JSONL files. True if at least one was removed. The id comes
+    from logs the agent can write, so it must look like one (no globs, no `..`)."""
+    if not sid or not SESSION_ID.fullmatch(sid) or ".." in sid:
         return False
     root = session_dir(project)
     found = False
@@ -303,18 +353,6 @@ def delete_session(project: Path, sid: str) -> bool:
     except OSError:
         pass
     return found
-
-
-def snapshot(project: Path) -> dict:
-    """Content hashes of Pi's per-project config, for the same check Kilo's config gets."""
-    out = {}
-    for name in ("models.json", "settings.json", "APPEND_SYSTEM.md"):
-        p = agent_dir(project) / name
-        try:
-            out[name] = hashlib.sha256(p.read_bytes()).hexdigest()
-        except OSError:
-            out[name] = None
-    return out
 
 
 # --------------------------------------------------------------------------

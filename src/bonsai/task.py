@@ -621,7 +621,6 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                 ui.fail(str(exc))
                 exit_code, reason = 1, "Pi could not start"
                 break
-        pi_before = harnesses.snapshot(plan.project) if harness == "pi" else None
 
         before = plan.fingerprint()
         log_path = plan.logs / f"iter-{n:02d}.jsonl"
@@ -636,11 +635,6 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                           abort=(lambda sid2: kilo.abort_session(daemon, sid2, str(plan.project))) if daemon else None,
                           log_root=plan.project, status_every=session.status_interval(settings),
                           memory_log=plan.logs / f"memory-{n:02d}.jsonl", harness=harness, cwd=cwd)
-        if harness == "pi" and pi_before is not None and harnesses.snapshot(plan.project) != pi_before:
-            ui.fail("Pi's per-project config changed during the session")
-            ui.hint("the agent can write .bonsai/harness/pi; inspect models.json and settings.json, then resume")
-            exit_code, reason = 1, "Pi's config changed during the run"
-            break
         iterations += 1
         if folder_moved(plan.project, identity):
             ui.fail(f"{ui.home_path(plan.project)} was moved, replaced or deleted during this session")
