@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .. import kilo, ui
 from .. import config as cfg
-from .collection import EvalError, _tracked, effective_info, resolve_run
+from .collection import EvalError, _tracked, effective_info, read_info, resolve_run
 from .report import _run_sessions
 
 
@@ -91,8 +91,8 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
     ui.title(f"{len(found)} run{'s' if len(found) != 1 else ''} to delete")
     rows = [[ui.accent(f.name), ui.error_text(status) if status != "complete" else status, ui.size(sizes[f]),
              str(len(sessions[f]) or "")] for f, status in found]
-    ui.table(["run", "status", "size", "Kilo sessions"], rows, align="llrr", indent=4)
-    ui.hint("the run folders, their working copies and their sessions in Kilo go; nothing else")
+    ui.table(["run", "status", "size", "sessions"], rows, align="llrr", indent=4)
+    ui.hint("the run folders, their working copies and their agent sessions go; nothing else")
     if not ui.confirm(f"Delete {'them' if len(found) != 1 else 'it'}?", assume_yes=assume_yes):
         ui.info("nothing deleted" + ("" if sys.stdin.isatty() else " (-y deletes without asking)"))
         return 0
@@ -101,9 +101,13 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
     gone = failed = 0
     with ui.Spinner("deleting runs") as sp:
         for folder, _ in found:
-            if k:
+            try:
+                harness = read_info(folder).get("harness") or "kilo"
+            except (OSError, ValueError):
+                harness = "kilo"
+            if k and harness == "kilo":
                 for sid in sessions[folder]:
-                    kilo.delete_session(k, sid)
+                    kilo.delete_session(k, sid)   # a Pi run's sessions are in its repo/ and go with it
             try:
                 _remove_tree(folder)
                 gone += 1

@@ -922,6 +922,7 @@ def build(out: Path) -> None:
     out.mkdir(parents=True)
     (out / "style.css").write_text(CSS.lstrip())
     (out / "search.js").write_text(SEARCH_JS.lstrip())
+    shutil.copytree(ROOT / "docs" / "images", out / "images")   # the guide shows bonsai's own output
     index = json.dumps(search_index(pages), ensure_ascii=False, separators=(",", ":"))
     (out / "search-index.js").write_text(f"window.SEARCH_INDEX = {index};\n")
     for p in pages:

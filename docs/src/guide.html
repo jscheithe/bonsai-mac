@@ -1,0 +1,131 @@
+<!-- title: User guide | nav: Start | order: 5 -->
+<h1>User guide</h1>
+<p class="lede">Everything the README leaves out: what setup does, how long tasks behave, which profile and harness to
+pick, what the sandboxes protect, and what to do when something goes wrong. The command reference is
+<a href="cli.html">Commands</a>; every setting is in <a href="configuration.html">Configuration</a>.</p>
+
+<h2 id="setup">Setup</h2>
+<pre><code>brew install uv
+uv tool install git+https://github.com/jscheithe/bonsai-mac
+bonsai setup</code></pre>
+<p><code>bonsai setup</code> asks before each change and only fixes what is missing, so it is safe to rerun. In order:</p>
+<ul>
+  <li><strong>Runtime.</strong> llama.cpp's <code>llama-server</code> and <code>llama-swap</code> from Homebrew. It reuses
+    LM Studio's <code>llama-server</code> if you have one.</li>
+  <li><strong>Agent.</strong> If neither Pi nor Kilo is installed, it offers Pi
+    (<code>npm install -g --ignore-scripts @earendil-works/pi-coding-agent</code>), and Node.js 22.19 or newer from
+    Homebrew first if needed. If Kilo is installed, it adds bonsai's provider and agent to Kilo's config and turns on
+    Kilo's sandbox. See <a href="#harnesses">harnesses</a>.</li>
+  <li><strong>Model.</strong> Downloads the 7.1 GB model from a pinned commit and checks its SHA-256 (or uses the one
+    LM Studio or the Hugging Face cache already has).</li>
+  <li><strong>Tab completion</strong> for zsh or bash, with the one line to enable it.</li>
+</ul>
+
+<h2 id="tasks">Long tasks</h2>
+<img src="images/task.svg" alt="bonsai task output: one session finishes T2 and the next starts T3" style="max-width:100%">
+<p><code>bonsai task "goal"</code> writes a plan to <code>.bonsai/</code> in the project. The first session (T0) splits
+the goal into small tasks, each with its own check. Every later session does exactly one task, then bonsai ends it and
+starts the next one fresh, so no session needs the whole history. When a session's context is nearly full, bonsai ends
+it before the agent would compact, and the next session continues the task from its newest checkpoint.</p>
+<p>Each session shows the model's thinking (<code>∴</code>), its tool calls (<code>│</code>) and a summary: time, tool
+calls, peak context, speed and what comes next. At the end a table lists every session.</p>
+<img src="images/task-end.svg" alt="The end of a bonsai task run: sessions table, trends and summary" style="max-width:100%">
+<ul>
+  <li><strong>Stop and resume.</strong> Ctrl-C stops; <code>bonsai task</code> in the same folder resumes. Each project
+    keeps its own plan. Only one task should use the model at a time; bonsai asks before starting a second one.</li>
+  <li><strong>Follow it</strong> from any terminal with <code>bonsai watch</code> (<code>--verbose</code> shows every
+    thought, command, output and diff) or <code>bonsai status</code>. It finds the running task or eval run from any
+    folder. With Kilo, <code>bonsai watch --tui</code> opens the running session in Kilo's own view.</li>
+  <li><strong>Limits.</strong> One call runs for at most 12 hours (<code>--max-minutes</code>). The run stops when the
+    plan is done or blocked, after repeated failures, when nothing changes, or when a task fills the context three
+    sessions in a row; the last lines say why. The Mac stays awake, but closing the lid still sleeps it.</li>
+  <li><strong>Commits.</strong> <code>--commit</code> commits after every session.</li>
+  <li><strong>Cleaning up.</strong> bonsai's logs keep every event, so the agent's own copies of finished sessions are
+    clutter: <code>bonsai clean</code> deletes them.</li>
+</ul>
+
+<h2 id="profiles">Profiles</h2>
+<table><thead><tr><th>profile</th><th>context</th><th>KV cache</th><th>wired memory</th><th>use</th></tr></thead><tbody>
+<tr><td><code>fast</code></td><td>48K</td><td>f16</td><td>~12.9 GB</td><td>fastest; close browsers and other big apps</td></tr>
+<tr><td><code>lite</code></td><td>48K</td><td>q4_0</td><td>~10.6 GB</td><td>default for <code>bonsai code</code>; leaves room for a browser</td></tr>
+<tr><td><code>long</code></td><td>96K</td><td>q4_0</td><td>~12.2 GB</td><td>default for <code>bonsai task</code></td></tr>
+<tr><td><code>max</code></td><td>128K</td><td>q4_0</td><td>~12.7 GB (13.4 in one long session)</td><td>experimental: the largest window</td></tr>
+</tbody></table>
+<p>Wired memory is the peak of an overnight task run on a 16 GB M1 Pro. <code>max</code> is experimental: in task runs
+it gave the same results as <code>long</code>, an hour slower, and one long session reached 13.4 GB, where macOS
+starts to stall. <code>bonsai profiles</code> shows how much of each window a task session really has with your
+harness; <code>bonsai bench</code> measures them on your Mac. The numbers behind the choices are in
+<a href="https://github.com/jscheithe/bonsai-mac/blob/main/docs/measurements.md">docs/measurements.md</a>.</p>
+<p>One profile is loaded at a time; switching takes about 6 seconds. Defaults, sampling and your own profiles go in
+<code>~/.config/bonsai/config.json</code>:</p>
+<pre><code>{
+  "default_profile": "fast",
+  "harness": "pi",
+  "idle_unload_minutes": 30,
+  "profiles": { "fast36": { "context": 36864, "kv": "f16", "wired_gb": 12.5 } }
+}</code></pre>
+
+<h2 id="harnesses">Harnesses: Pi and Kilo</h2>
+<p>bonsai runs the model; an agent harness gives it tools (read, edit, shell) and a loop. bonsai works with either
+<a href="https://pi.dev">Pi</a> or <a href="https://kilo.ai">Kilo</a>, and one of them is enough. Unless you say
+otherwise it uses Pi when Pi is installed, and Kilo otherwise. Choose per command with <code>--harness kilo</code>, or
+for good with <code>"harness": "kilo"</code> in <code>config.json</code> (or <code>BONSAI_HARNESS</code>).
+<code>bonsai status</code> shows which ones are installed and which one runs.</p>
+<table><thead><tr><th></th><th>Pi</th><th>Kilo</th></tr></thead><tbody>
+<tr><td>its own prompt</td><td>~4K tokens: a 48K window leaves ~40K for the work</td><td>~15K tokens: ~28K left</td></tr>
+<tr><td>sandbox</td><td>bonsai wraps it in macOS Seatbelt: writes only in the project, network only to the
+  model server, <code>.git/config</code> and hooks read-only</td><td>Kilo's own: writes only in the project, no network</td></tr>
+<tr><td>first answer</td><td>about a minute</td><td>a few minutes</td></tr>
+<tr><td>models</td><td>bonsai's local profiles</td><td>local profiles and any cloud model Kilo knows (<code>-m</code>)</td></tr>
+<tr><td>watching</td><td><code>bonsai watch</code></td><td><code>bonsai watch</code>, and <code>--tui</code> in Kilo's view</td></tr>
+<tr><td>from your phone</td><td>no</td><td>Kilo's remote mode (read <a href="security.html#remote">what it opens up</a>)</td></tr>
+</tbody></table>
+<p>In the <code>harness-16g</code> eval suite, the same task on the same profile finished in 5h51m with Pi and 8h51m
+with Kilo, and Pi's run passed every hidden test. How each harness is wired in is on
+<a href="harnesses.html">Harnesses</a>.</p>
+
+<h2 id="security">Security in short</h2>
+<p><code>bonsai task</code>, <code>bonsai eval run</code> and Pi in <code>bonsai code</code> let the agent act without
+asking, and the model can be steered by anything it reads (prompt injection). Treat a run like a stranger's script in
+your project. The details, and where each guard lives in the code, are in the <a href="security.html">security
+model</a>.</p>
+<table><thead><tr><th>risk</th><th>protection</th><th>what remains</th></tr></thead><tbody>
+<tr><td>writes outside the project</td><td>Kilo runs only with its sandbox on; Pi runs inside Seatbelt</td><td>anything
+  inside the project can change: use git and review the diff. Outside macOS, Pi needs <code>--unsafe-no-sandbox</code>
+  or a VM.</td></tr>
+<tr><td>network access</td><td>both sandboxes deny it; Pi's opens only the model server's port on localhost</td><td>the
+  model runs locally, so nothing leaves through it</td></tr>
+<tr><td>reading your secrets</td><td>Pi's sandbox hides your home folder except what it needs; Kilo's restricts no
+  reads</td><td>files outside your home folder stay readable. For untrusted code, use a
+  <a href="security.html#isolation">separate user account</a>.</td></tr>
+<tr><td>tricking bonsai into running something</td><td>git runs with hooks off and stops on new program-running
+  settings; writes into <code>.bonsai/</code> never follow links; Pi's config lives outside the project and is rebuilt
+  before every session</td><td>look at <code>.git/</code> before you run git there yourself</td></tr>
+<tr><td>eval checks run the agent's code</td><td>a second sandbox: no network, no home folder, tested before use</td>
+  <td>a problem's checks are shell commands: only run problems you trust</td></tr>
+<tr><td>other users or web pages using the model</td><td>it listens on 127.0.0.1 and requires a key only your
+  account can read</td><td>programs running as you can read it</td></tr>
+</tbody></table>
+<p><code>--unsafe-no-sandbox</code> turns these guards off; use it only in a VM or a throwaway account.</p>
+
+<h2 id="troubleshooting">Troubleshooting</h2>
+<ul>
+  <li><strong>The first answer takes minutes.</strong> The model reads the harness's prompt cold (Kilo's is ~15K
+    tokens, about 4 minutes); later turns reuse the cache.</li>
+  <li><strong><code>loading bonsai-… failed</code>.</strong> Usually memory: close big apps or pick a smaller profile.
+    bonsai shows the end of the server log and what uses memory; the full log is
+    <code>~/Library/Logs/bonsai/server.log</code>.</li>
+  <li><strong>The Mac stalls.</strong> The model's memory can't be swapped out; see
+    <a href="https://github.com/jscheithe/bonsai-mac/blob/main/docs/measurements.md#memory-swap-and-the-crash">memory
+    and swap</a> and switch to <code>lite</code>.</li>
+  <li><strong><code>model not found</code> in Kilo.</strong> The server isn't running: <code>bonsai start</code>.</li>
+  <li><strong>"no agent harness is installed".</strong> Run <code>bonsai setup</code>, which offers Pi.</li>
+  <li><strong>"Pi's sandbox could not start".</strong> bonsai is itself running inside another sandbox (some IDE
+    terminals); run it from Terminal.</li>
+</ul>
+
+<h2 id="uninstall">Uninstall</h2>
+<pre><code>bonsai uninstall               # asks first; the model separately
+uv tool uninstall bonsai-mac</code></pre>
+<p>It leaves what other tools may still use (Kilo's sandbox setting, Homebrew packages, Pi, Kilo, your projects'
+<code>.bonsai/</code> folders) and says how to remove each.</p>

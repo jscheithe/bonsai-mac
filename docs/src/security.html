@@ -6,7 +6,7 @@ these boundaries, read the <a href="#rules">rules for contributors</a> at the en
 
 <h2 id="threat">The threat</h2>
 <p>In <code>bonsai task</code> and <code>bonsai eval run</code>, every file edit and shell command the agent chooses
-runs automatically (<code>kilo run --auto</code>). The model can be steered by anything it reads: a comment in the
+runs automatically (<code>kilo run --auto</code>, or Pi, which never asks). So does Pi in <code>bonsai code</code>. The model can be steered by anything it reads: a comment in the
 code, a README, test output, a web page a test downloads. This is <em>prompt injection</em>, and no prompt wording
 reliably prevents it. So bonsai-mac treats the agent's actions, and anything the agent could have written, as untrusted,
 and puts the protection in the operating system and in the runner, not in the prompt.</p>
@@ -55,6 +55,9 @@ must treat its content as possibly hostile.</p>
 <h2 id="guards">The guards, and where they live</h2>
 <table><thead><tr><th>risk</th><th>guard</th><th>code</th></tr></thead><tbody>
 <tr><td>auto-approved agent with full access</td><td>refuse to run unless Kilo's sandbox is on and denies the network</td><td>[[preflight.require_sandbox]], [[kilo.sandbox_config]]</td></tr>
+<tr><td>Pi has no sandbox of its own</td><td>the whole Pi process runs in Seatbelt: writes only to the project and its agent directory, home folder hidden but for what Pi needs, network only to <code>localhost:&lt;port&gt;</code> of the model server (never <code>*:&lt;port&gt;</code>, which is that port on every host), filtered environment; tried before every run</td><td>[[harness.sandbox_for]], [[harness.require_pi_sandbox]], [[sandbox.seatbelt_profile]]</td></tr>
+<tr><td>Pi loading an extension, MCP server, skill or <code>SYSTEM.md</code> a repository shipped or a session planted</td><td>Pi's agent directory lives outside the project and is emptied and rewritten before every start, without following links; tasks also run with extensions, MCP, skills, templates and context files off</td><td>[[harness.config_root]], [[harness.reset_agent_dir]], [[harness.build_argv]]</td></tr>
+<tr><td>the agent writing <code>.git/config</code> or a hook for git outside the sandbox to run</td><td>both read-only inside Pi's sandbox (the agent can still commit); and for both harnesses the checks in the next row</td><td>[[harness.GIT_PROTECTED]]</td></tr>
 <tr><td>a session switches the sandbox off for the next one (project <code>kilo.json</code>)</td><td>snapshot of sandbox + remote settings, compared before every session</td><td>[[kilo.safety_snapshot]], [[task._loop]]</td></tr>
 <tr><td>a stale Kilo daemon that started with old settings</td><td>run standalone instead</td><td>[[kilo.Daemon.stale]]</td></tr>
 <tr><td id="git">git hooks, <code>core.fsmonitor</code> and other settings that make git run programs, planted in <code>.git/</code>; a <code>.git</code> replaced by a <code>gitdir:</code> file that points at another repository</td><td>every git call with hooks, fsmonitor, pager and remote helpers off; program-running settings and the git directory compared after each session; the accepted set stored outside the project, so a resume asks first; eval collection refuses</td><td>[[gitsafe.run]], [[gitsafe.snapshot]], [[task.check_git_config]], [[evals.collection.require_clean_git]]</td></tr>
@@ -89,9 +92,12 @@ must treat its content as possibly hostile.</p>
 <h2 id="residual">What is not covered</h2>
 <div class="danger">
 <ul>
-  <li><strong>Reading.</strong> Kilo's sandbox restricts writes and network, not reads. The agent can read
-    <code>~/.ssh</code>, tokens and browser data and copy them into project files, logs or commits. Review diffs before
-    you push. For untrusted repositories, use a <a href="#isolation">separate macOS user account</a>.</li>
+  <li><strong>Reading.</strong> Kilo's sandbox restricts writes and network, not reads: the agent can read
+    <code>~/.ssh</code>, tokens and browser data and copy them into project files, logs or commits. Pi's hides the home
+    folder, but not other disks or folders outside it. Review diffs before you push. For untrusted repositories, use a
+    <a href="#isolation">separate macOS user account</a>.</li>
+  <li><strong>Pi outside macOS</strong> has no fence bonsai can build (bubblewrap can't open just one localhost
+    port); it runs only with <code>--unsafe-no-sandbox</code>.</li>
   <li><strong>Everything inside the project</strong> can be changed or deleted. Use git.</li>
   <li><strong>Your own git, later.</strong> bonsai-mac's git calls are guarded; your own <code>git status</code> in that
     folder is not. If a run stopped because of planted git settings, clean <code>.git/config</code> first.</li>
@@ -99,8 +105,8 @@ must treat its content as possibly hostile.</p>
     older than v179 ignores it (<code>bonsai setup</code> warns).</li>
   <li><strong>Remote mode</strong> (Kilo's) relays sessions to Kilo's service and lets anyone signed in to your Kilo
     account message the agent.</li>
-  <li><strong>macOS check sandbox</strong>: checks may write to the shared per-user temp and cache folders in
-    <code>/private/var/folders</code>, which compilers need.</li>
+  <li><strong>macOS sandboxes</strong> (checks and Pi): they may write to the shared per-user temp and cache folders
+    in <code>/private/var/folders</code>, which compilers need.</li>
   <li><strong>Eval problems from other people</strong>: a problem's checks are shell commands, and
     <code>--unsafe-no-sandbox</code> runs them unsandboxed.</li>
   <li>The secret scanner knows common formats only.</li>

@@ -1,7 +1,9 @@
 <!-- title: Life of a task run | nav: Learn | order: 30 -->
 <h1>Life of a task run</h1>
 <p class="lede">What happens, function by function, when you type
-<code>bonsai task "Add JSON Pointer support; make test must pass"</code>. Keep [[task.py]] open alongside; the session itself runs in [[session.py]].</p>
+<code>bonsai task "Add JSON Pointer support; make test must pass"</code>. Keep [[task.py]] open alongside; the session itself runs in [[session.py]].
+The steps are the same on both harnesses; where they differ, this page follows Kilo and <a href="harnesses.html">Harnesses</a>
+has Pi's side.</p>
 
 <h2 id="entry">1. From the shell to run_task</h2>
 <p>The <code>bonsai</code> script calls [[cli.main]]. It rejects unknown commands early, refuses to run from a folder
@@ -19,14 +21,17 @@ command-like single words (<code>bonsai task list</code> is a mistake, not a goa
     <code>bonsai task</code>, or <code>--restart</code>); no goal and no plan is refused too.</li>
   <li><strong>Lock.</strong> [[plan.Plan.lock_owner]] reads the pid in <code>.bonsai/lock</code> and checks the
     process is alive. A live owner means another runner is working here.</li>
-  <li><strong>Kilo.</strong> [[preflight.require_kilo_setup]] needs the <code>kilo</code> binary and bonsai-mac's provider and
+  <li><strong>Harness.</strong> [[harness.choose]] picks Pi or Kilo, and [[harness.Harness.require]] stops if it isn't
+    set up: for Kilo, [[preflight.require_kilo_setup]] needs the <code>kilo</code> binary and bonsai-mac's provider and
     agent in Kilo's config.</li>
   <li><strong>Target.</strong> [[preflight.resolve_target]] turns <code>--profile</code> or <code>--model</code> into a
     [[preflight.Target]]: a local profile, or any other model Kilo knows (validated against <code>kilo models</code>).</li>
   <li><strong>One local run at a time.</strong> Runs on the local server share it, so a second one asks first
     ([[runners.active_project]] reads the registry in the state folder).</li>
-  <li><strong>Sandbox.</strong> [[preflight.require_sandbox]] asks Kilo for its resolved configuration in this folder
-    ([[kilo.sandbox_config]]) and refuses unless <code>sandbox.enabled</code> is true and the network is denied.</li>
+  <li><strong>Sandbox.</strong> [[harness.Harness.check_sandbox]]: for Kilo, [[preflight.require_sandbox]] asks Kilo
+    for its resolved configuration in this folder ([[kilo.sandbox_config]]) and refuses unless
+    <code>sandbox.enabled</code> is true and the network is denied; for Pi, [[harness.require_pi_sandbox]] tries
+    bonsai's Seatbelt fence.</li>
   <li><strong>git settings.</strong> [[task.check_git_config]] lists repository settings that make git run
     programs and compares them with what bonsai-mac accepted last time in this project (see
     <a href="security.html#git">Security</a>).</li>
@@ -116,10 +121,12 @@ Eval reports get the same sessions table.</p>
       <li>[[task.OneTaskGuard]]: once the session's task is <code>done</code> or <code>blocked</code> in
         <code>state.json</code>, the agent gets two more steps for its summary; a checkpoint for a different task
         means it started the next one, and the session ends at once.</li>
-      <li>[[task.ContextGuard]]: ends the session when a step's total tokens reach the profile's context minus the
-        output reserve minus [[harness.CONTEXT_MARGIN]], a little before Kilo would compact. A compaction that happens
-        anyway ends the session too.</li>
-      <li>[[task.DateGuard]] (local profiles only): Kilo's prompt carries today's date, so the first request after
+      <li>[[task.ContextGuard]]: ends the session when a step's total tokens reach the harness's limit
+        ([[harness.Harness.context_limit]]): for Kilo the profile's context minus the output reserve minus
+        [[harness.CONTEXT_MARGIN]], a little before Kilo would compact; for Pi, whose compaction is off, room for one
+        more step. A compaction that happens anyway, or a request the server refuses as too long, ends the session
+        too.</li>
+      <li>[[task.DateGuard]] (local profiles on Kilo): Kilo's prompt carries today's date, so the first request after
         midnight no longer matches the server's cached prompt and the whole session is processed again (22 minutes
         at 62K tokens). A session holding [[task.DATE_CHANGE_MIN_CONTEXT]] tokens or more ends at its first step
         after midnight instead, and the next one resumes the task.</li>

@@ -354,13 +354,20 @@ def finalize(rdir: Path, root: Path, unsafe: bool = False) -> None:
 
 
 def drop_sessions(rdir: Path) -> None:
-    """Delete the run's sessions in Kilo once its logs are collected: logs/ keeps
+    """Delete the run's agent sessions once its logs are collected: logs/ keeps
     everything that happened in them, and no eval session is ever resumed."""
+    from .. import harness as harnesses
     sessions = _run_sessions(rdir)
-    k = cfg.find_kilo() if sessions else None
-    if not k:
+    if not sessions:
         return
-    deleted = {sid for sid in sessions if kilo.delete_session(k, sid)}
+    try:
+        name = read_info(rdir).get("harness") or "kilo"
+    except (OSError, ValueError):
+        name = "kilo"
+    h = harnesses.get(name)
+    if name == "kilo" and not cfg.find_kilo():
+        return
+    deleted = {sid for sid in sessions if h.delete_session(rdir / "repo", sid)}
     path = rdir / "logs" / "iterations.jsonl"
     if deleted and path.exists():
         recs = session_records(rdir)
@@ -369,7 +376,7 @@ def drop_sessions(rdir: Path) -> None:
                 r["session_deleted"] = True
         path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs))
     if deleted:
-        ui.ok(f"deleted the run's {len(deleted)} Kilo session{'s' if len(deleted) != 1 else ''} "
+        ui.ok(f"deleted the run's {len(deleted)} {h.title} session{'s' if len(deleted) != 1 else ''} "
               f"{ui.muted('(logs/ keeps them)')}")
 
 

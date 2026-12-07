@@ -1,0 +1,105 @@
+<!-- title: Harnesses: Pi and Kilo | nav: Learn | order: 55 -->
+<h1>Harnesses: Pi and Kilo</h1>
+<p class="lede">bonsai-mac runs the model; a harness runs the agent loop around it: the prompt, the tools, the
+conversation. This page shows how bonsai-mac picks one, what it needs from it, and how each of the two is wired in.
+Code: [[harness]]. Kilo's side in more depth: <a href="tour-kilo.html">Kilo integration</a>.</p>
+
+<h2 id="interface">What bonsai needs from a harness</h2>
+<p>[[harness.Harness]] is the whole interface. The task loop, eval runs, suites, <code>eval analyze</code>,
+<code>clean</code>, <code>watch</code> and <code>setup</code> only talk to it:</p>
+<ul>
+  <li><strong>Is it there and set up?</strong> [[harness.Harness.installed]], [[harness.Harness.problem]] and
+    [[harness.Harness.require]], which stops with what to do.</li>
+  <li><strong>Its fence.</strong> [[harness.Harness.check_sandbox]]: bonsai approves every action, so a run refuses to
+    start without one unless you pass <code>--unsafe-no-sandbox</code>.</li>
+  <li><strong>Where a task session ends.</strong> [[harness.Harness.context_limit]], used by [[task.ContextGuard]];
+    [[harness.Harness.room]] is that limit less the harness's own prompt.</li>
+  <li><strong>The command for a session.</strong> [[harness.Harness.task_session]],
+    [[harness.Harness.single_session]] (an eval run in single mode), [[harness.Harness.analysis_session]] (sending
+    an analysis bundle to a cloud model) and [[harness.Harness.code]] (<code>bonsai code</code>). Each returns a
+    [[harness.Launch]]: argv, environment, folder. [[session.run_session]] starts it.</li>
+  <li><strong>Events in one shape.</strong> Kilo's <code>--format json</code> events are what [[events]] reads. Pi's
+    JSON mode is translated on the way in by [[harness.PiAdapter]], so logs, statistics, guards, reports and
+    <code>bonsai watch</code> don't know which harness ran.</li>
+</ul>
+
+<h2 id="choosing">Which one runs</h2>
+<p>[[harness.choose]]: <code>--harness</code>, else <code>BONSAI_HARNESS</code> or <code>"harness"</code> in
+<code>config.json</code>, else <code>auto</code>: the first installed one in [[harness.PREFERENCE]], Pi before Kilo.
+A cloud <code>--model</code> prefers Kilo, because Pi here runs bonsai's local profiles only. A name you give wins
+even if that harness is missing; the command then says how to install it, and names the other one if it is there.</p>
+<p>Why Pi first: its prompt and seven tool definitions take ~4K tokens ([[harness.PI_PROMPT_TOKENS]]) against Kilo's
+~15K ([[config.KILO_PROMPT_TOKENS]]). On a 48K window that is the difference between ~40K and ~28K tokens for the work,
+and every session starts by reading that prompt at ~60 tokens a second. In <code>harness-16g</code>, the same task on
+<code>long</code> took 5h51m on Pi (all checks pass) and 8h51m on Kilo (2 hidden tests failed), mostly from less
+prompt reading and faster decoding at a smaller context.</p>
+
+<h2 id="context">Where a session ends</h2>
+<p>bonsai never lets a task session compact: a summary written by a 2-bit model is lossy and slow, and the checkpoint
+in <code>.bonsai/</code> is exact. So [[task.ContextGuard]] ends the session first, and the next one resumes from the
+checkpoint. Where depends on the harness:</p>
+<ul>
+  <li><strong>Kilo</strong> compacts once the context passes the window less the output reserve
+    (<code>limit.output</code>, the profile's <code>output</code>). bonsai ends sessions [[harness.CONTEXT_MARGIN]]
+    tokens before that: 39K of <code>fast48b</code>'s 48K.</li>
+  <li><strong>Pi</strong>'s compaction is off in tasks, so only the next step has to fit: the reasoning the server
+    allows (<code>reasoning_budget</code>) plus [[harness.PI_ANSWER_RESERVE]] for the answer or tool call, plus the
+    margin. That is 42K of <code>fast48b</code>. A step that overflows anyway gets a "request exceeds the available
+    context" error from llama-server; [[harness.is_overflow]] recognises it and the guard ends the session the same
+    way, as a full context rather than a failure.</li>
+</ul>
+<p>Outside tasks, Pi compacts like Kilo would: <code>bonsai code</code> and single-session eval runs set Pi's
+<code>compaction.reserveTokens</code> to the output reserve plus the margin (Pi's default, 16K, would start at 32K of a
+48K window) and keep a quarter of the window, at most 20K, uncompacted.</p>
+
+<h2 id="pi">How Pi is wired in</h2>
+<ul>
+  <li><strong>An agent directory per project, outside it.</strong> Pi reads models, settings, extensions, skills,
+    MCP servers and a <code>SYSTEM.md</code> from its agent directory. bonsai points <code>--agent-dir</code> at
+    <code>~/.local/state/bonsai/pi/&lt;name&gt;-&lt;hash&gt;/task</code> (or <code>…/code</code>) and rebuilds it before
+    every start ([[harness.reset_agent_dir]], [[harness.ensure_pi_config]]): one provider, <code>bonsai</code>, with the
+    one profile and its sampling; quiet start-up; the seven tools; project trust off for tasks; the worker prompt as
+    <code>APPEND_SYSTEM.md</code>. Inside the project, a cloned repository could have shipped an extension there, and a
+    session could plant one for the next.</li>
+  <li><strong>A lean session.</strong> [[harness.build_argv]] adds <code>--offline --no-approve --no-extensions
+    --no-mcp --no-skills --no-prompt-templates --no-context-files</code>, a session id bonsai chooses (so
+    <code>bonsai clean</code> can find the file later) and the task title as the session name. Task sessions are
+    stored in the project's <code>.bonsai/harness/pi/sessions</code>.</li>
+  <li><strong>The fence.</strong> Pi has no sandbox of its own. [[harness.sandbox_for]] wraps the whole process in
+    Seatbelt ([[sandbox.seatbelt_profile]]): writes only to the project and its agent directory, reads of the home
+    folder only for what Pi and <code>bonsai checkpoint</code> need ([[harness._pi_paths]]), network only to
+    <code>localhost:&lt;port&gt;</code> of the model server, and <code>.git/config</code> and <code>.git/hooks</code>
+    read-only. The environment is filtered ([[sandbox.check_env]]); the API key comes in its own variable.
+    [[harness.require_pi_sandbox]] tries the fence before a run. Linux has no loopback-only fence here, so Pi there
+    needs <code>--unsafe-no-sandbox</code>.</li>
+  <li><strong>No daemon.</strong> A Pi session is one process; ending it ends the session. There is nothing to attach
+    a TUI to, so <code>bonsai watch --tui</code> is Kilo's; <code>bonsai watch --verbose</code> shows everything
+    either way.</li>
+  <li><strong>No date in the prompt.</strong> Pi's prompt does not change at midnight, so [[task.DateGuard]] only
+    applies to Kilo.</li>
+</ul>
+
+<h2 id="kilo">How Kilo is wired in</h2>
+<p>bonsai adds a <code>bonsai</code> provider and the <code>bonsai-task</code> agent to Kilo's own config, turns on
+Kilo's sandbox (only if you agree during setup), runs sessions with <code>kilo run --auto --format json</code>, and
+uses Kilo's daemon so <code>bonsai watch --tui</code> can open a running session. Before every session it checks that
+the project's <code>kilo.json</code> has not switched the sandbox off ([[kilo.safety_snapshot]]). Details:
+<a href="tour-kilo.html">Kilo integration</a>.</p>
+
+<h2 id="others">Other harnesses</h2>
+<p>A third harness is a subclass of [[harness.Harness]] and, if its events differ from Kilo's, an adapter like
+[[harness.PiAdapter]]. What makes one a good fit for a 2-bit 27B model in a 48K window: a small prompt, a JSON event
+stream for unattended runs, a way to fence it in, and enough users that people already have it. Notes from December
+2026:</p>
+<ul>
+  <li><strong>OpenCode</strong>: Kilo is a fork of it, so its <code>run --format json</code> events, provider config and
+    agent files already have the shape bonsai reads. Widely used. Its first request is reported at 7-10K tokens,
+    between Pi's and Kilo's. The cheapest one to add.</li>
+  <li><strong>mini-swe-agent</strong>: bash as its only tool and a short prompt; the harness of
+    SWE-bench's bash-only leaderboard. No TUI and no sandbox of its own (bonsai's Seatbelt would do), so a fit for
+    eval runs rather than <code>bonsai code</code>.</li>
+  <li><strong>Codex CLI</strong>: widely used, a Seatbelt sandbox of its own and <code>codex exec --json</code>, but a
+    large prompt and llama.cpp compatibility trouble with its Responses API.</li>
+  <li><strong>Crush</strong>, <strong>Qwen Code</strong>, <strong>Goose</strong>: OpenAI-compatible endpoints work;
+    prompts and headless modes would need measuring first.</li>
+</ul>

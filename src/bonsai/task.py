@@ -319,7 +319,7 @@ def print_banner(plan: Plan, state: dict, target: preflight.Target, daemon: kilo
         "",
         f"{ui.muted('goal    ')}{goal}",
         f"{ui.muted('model   ')}{ui.shorten(target.label, room - 8)}",
-        f"{ui.muted('harness ')}{harnesses.get(opts.harness).title}",
+        f"{ui.muted('harness ')}{harnesses.get(opts.harness).title if opts.harness in harnesses.NAMES else opts.harness}",
         f"{ui.muted('plan    ')}{ui.num(done)}/{ui.num(total)} tasks done {status}",
         f"{ui.muted('limit   ')}{ui.time_limit(opts.max_minutes)}"
         + ui.muted(f"   (--max-minutes; {opts.max_iter} sessions max)"),

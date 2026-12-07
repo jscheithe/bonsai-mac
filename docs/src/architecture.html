@@ -5,7 +5,8 @@ the code.</p>
 
 <h2 id="processes">The running system</h2>
 <p>During <code>bonsai task</code>, four kinds of process are involved. bonsai-mac itself never talks to the model: it
-starts Kilo sessions and watches what they report.</p>
+starts agent sessions and watches what they report. The picture shows Kilo; with Pi, the agent is one
+<code>pi --mode json</code> process inside bonsai's own Seatbelt fence (see <a href="harnesses.html">Harnesses</a>).</p>
 
 <svg class="diagram" viewBox="0 0 900 330" role="img" aria-label="Processes during a bonsai task run">
   <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
@@ -50,11 +51,11 @@ starts Kilo sessions and watches what they report.</p>
 
 <ul>
   <li><strong>bonsai-mac</strong> (Python, this repository) is a supervisor. It starts and stops the other processes,
-    generates their configuration, and in <code>bonsai task</code> runs the loop that starts one Kilo session per
+    generates their configuration, and in <code>bonsai task</code> runs the loop that starts one agent session per
     task.</li>
-  <li><strong>kilo run</strong> is the agent. It runs inside Kilo's sandbox and is started with <code>--auto</code>,
-    so it edits files and runs commands without asking. Its JSON events on stdout are bonsai-mac's only view of what it
-    does.</li>
+  <li><strong>kilo run</strong> (or <strong>pi</strong>) is the agent. It runs inside a sandbox (Kilo's own, or
+    Seatbelt around Pi) and acts without asking. Its JSON events on stdout are bonsai-mac's only view of what it does;
+    Pi's are translated to Kilo's shape on the way in ([[harness.PiAdapter]]).</li>
   <li><strong>llama-swap</strong> and <strong>llama-server</strong> serve the model on localhost. They don't know about
     bonsai-mac or Kilo; they answer HTTP requests.</li>
   <li>The <strong>project folder</strong> is shared: the agent writes it, bonsai-mac reads it between sessions. Treating
@@ -101,7 +102,8 @@ one. Within the commands layer, the [[evals]] package reuses the task loop from 
 <tr><td>[[cli.py]]</td><td>argument parsing and dispatch; each command is a small <code>cmd_*</code> function</td><td>[[cli.main]], [[cli.build_parser]]</td></tr>
 <tr><td>[[clihelp.py]]</td><td>every <code>--help</code>, and what an incomplete command shows</td><td>[[clihelp.help_lines]]</td></tr>
 <tr><td>[[task.py]]</td><td><code>bonsai task</code>: the session loop and its guards</td><td>[[task.run_task]], [[task._loop]]</td></tr>
-<tr><td>[[preflight.py]]</td><td>before a run: Kilo set up, sandbox on, target model known, server up and loaded</td><td>[[preflight.resolve_target]], [[preflight.ensure_server]]</td></tr>
+<tr><td>[[harness.py]]</td><td>Pi and Kilo behind one interface: which one runs, its sandbox, where a session ends, the command for a session; Pi's event adapter</td><td>[[harness.choose]], [[harness.Harness]], [[harness.PiAdapter]]</td></tr>
+<tr><td>[[preflight.py]]</td><td>before a run: target model known, server up and loaded; Kilo's setup and sandbox checks</td><td>[[preflight.resolve_target]], [[preflight.ensure_server]]</td></tr>
 <tr><td>[[session.py]]</td><td>one <code>kilo run</code>: live view, log, statistics, ending it on request</td><td>[[session.run_session]]</td></tr>
 <tr><td>[[summary.py]]</td><td>the numbers after a session and at the end of a run</td><td>[[summary.session_details]], [[summary.print_run_report]]</td></tr>
 <tr><td>[[runners.py]]</td><td>which runs are going on now, so nothing cuts them off</td><td>[[runners.running_tasks]], [[runners.local_model_free]]</td></tr>

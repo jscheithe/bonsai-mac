@@ -1,6 +1,74 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-07)
+
+bonsai works with Pi or Kilo, and either one alone is enough. It picks Pi when
+both are installed: its ~4K-token prompt leaves a 48K window ~40K tokens for the
+work (Kilo: ~28K), and in `harness-16g` the same task took 5h51m on Pi and
+8h51m on Kilo. Overnight runs no longer fill swap, and the eval commands are
+simpler.
+
+### Upgrading
+
+- `bonsai eval suite` is gone: `bonsai eval run <suite>` starts or continues a
+  pass (`--new`, `--pass`, `--dry-run`), `bonsai eval list <suite>` shows its
+  lines and passes, `bonsai eval report <suite>` writes a pass's report. A pass
+  through a suite is called a pass everywhere, and `evals/suite-runs/` is now
+  `evals/passes/` (run.json keeps naming it `suite_run`).
+- `"harness"` in config.json defaults to `auto`: Pi if installed, else Kilo.
+  Set `"harness": "kilo"` to keep Kilo when both are installed.
+- Pi's per-project config moved out of `.bonsai/harness/pi*/` to
+  `~/.local/state/bonsai/pi/`. The old folders can be deleted; task sessions
+  stay in `.bonsai/harness/pi/sessions`.
+
+### Harnesses
+
+- One interface for both (`harness.py`): the task loop, eval runs, suites,
+  `eval analyze`, `clean`, `watch` and `setup` no longer branch on the name.
+  `--harness`, else `BONSAI_HARNESS` or config.json, else the installed one,
+  Pi first; a cloud `--model` prefers Kilo, since Pi runs local profiles only.
+- `bonsai setup` offers to install Pi (npm, `--ignore-scripts`; Node.js 22.19+
+  from Homebrew first if needed) when neither harness is there, configures
+  Kilo only when Kilo is installed, and checks Pi's sandbox. Kilo is no longer
+  required for anything: suite benchmarks, `eval analyze --model` (through
+  your own Pi and its sign-ins) and `clean` work without it.
+- `bonsai status` lists the installed harnesses and which one runs;
+  `bonsai profiles` shows the room a task has with it.
+- A Pi task session ended at Kilo's compaction point (window less the output
+  reserve less 2K: 39K of fast48b's 48K). Pi's compaction is off in tasks, so
+  it now ends when only one more step fits (42K there), and a request the
+  server refuses as too long ends the session as a full context, not a failure.
+- `bonsai code` and single eval sessions on Pi compact where Kilo would, not at
+  Pi's default 16K before the end (32K of a 48K window).
+- `bonsai watch --tui` says it is Kilo's for a Pi run; eval cleanup deletes a
+  run's sessions through its own harness.
+
+### Security (Pi)
+
+- Pi's sandbox allowed the network rule `*:<port>`, which is that port on any
+  host, not only the model server: a session could send files to any machine
+  listening on it. It is now `localhost:<port>`, and the sandbox refuses
+  anything else.
+- Pi loads extensions, MCP servers, skills and `SYSTEM.md` from its agent
+  directory, which was inside the project: a cloned repository could ship them
+  for `bonsai code --harness pi`, and a session could plant them for the next
+  one. The directory now lives outside the project and is emptied and rewritten
+  before every start, without following links.
+- `.git/config` and `.git/hooks` are read-only inside Pi's sandbox; the agent
+  can still commit.
+- `bonsai code --harness pi` passes the filtered environment, as task runs do,
+  instead of your whole shell environment (tokens included).
+- Session ids read from the agent-writable logs must look like ids before
+  `bonsai clean` uses them in a file pattern.
+
+### Docs
+
+- The README is down to what it takes to start; a new user guide has profiles,
+  harnesses, configuration, security in short, troubleshooting and
+  uninstalling, and a new page explains how each harness is wired in and which
+  others would fit.
+
+### Earlier in 0.4.0
 
 Overnight runs no longer fill swap. Measured on a 16 GB M1 Pro: llama-server
 held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
@@ -9,11 +77,11 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 ### From the debug-16g suite
 
 - Findings and the reasons behind the defaults:
-  `evals/suite-runs/debug-16g/legacy/analysis.md` and
+  `evals/passes/debug-16g/legacy/analysis.md` and
   [docs/measurements.md](docs/measurements.md#what-the-eval-suites-showed-december-2026).
   Next suite: `harness-16g` (Kilo vs Pi, f16 at 48K and 64K, mixed K/V cache
   types, compaction).
-- `bonsai eval suite NAME --report` writes `suite-runs/<suite>/<pass>/report.md`:
+- `bonsai eval report <suite>` writes `passes/<suite>/<pass>/report.md`:
   one page per pass, with `analysis.md` beside it for the interpretation.
 - Profiles can set `kv_v`, a V cache type different from K.
 - The worker prompt asks for tests to run in the task that writes them, and
@@ -57,11 +125,11 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 
 ### Evals
 
-- A suite can be run many times: each `bonsai eval suite <name>` works through
-  one suite run (`evals/suite-runs/<name>/<id>.json`), a collection of eval runs
-  with its own id, so passes can be compared. A complete pass starts a new one;
-  `--new` starts one early, `--run` selects one, `--runs` lists them. Runs and
-  benchmarks record which pass they belong to (`suite_run` in their JSON).
+- A suite can be run many times: each `bonsai eval run <suite>` works through
+  one pass (`evals/passes/<name>/<id>.json`), a collection of eval runs with its
+  own id, so passes can be compared. A complete pass starts a new one; `--new`
+  starts one early, `--pass` selects one, `eval list <suite>` lists them. Runs
+  and benchmarks record which pass they belong to (`suite_run` in their JSON).
 - A failed eval run ends its entry for the pass and is shown as `failed`; the
   next pass tries it again. A run left `running` by a killed process has its
   working copy in no runner entry, so it is treated as failed (shown as such by
@@ -101,9 +169,9 @@ held 7.5 GB of compressed memory and swap reached 6.6 GB; stopping it freed
 ### Command line
 
 - `bonsai code` takes the harness and model options `bonsai task` has: `--harness`
-  (`kilo` or `pi`), `-m/--model`, `--variant` (Pi's thinking level), and
-  `--unsafe-no-sandbox` (Pi). Pi gets its own project config under
-  `.bonsai/harness/pi-code`, so its TUI does not touch the task worker's config.
+  (`pi` or `kilo`), `-m/--model`, `--variant` (Pi's thinking level), and
+  `--unsafe-no-sandbox` (Pi). Pi's TUI gets its own config, apart from the task
+  worker's.
 - `bonsai eval analyze` takes several runs: each name part stands for every run
   whose id contains it, and `--all` takes every finished run. Runs that are
   still going are skipped. With `--model`, bonsai asks once before it sends

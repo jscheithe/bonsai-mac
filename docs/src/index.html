@@ -4,6 +4,9 @@
 These pages are for reading the codebase: what each part is for, how a request travels through it, and why it is
 built the way it is.</p>
 
+<p>Looking for how to <em>use</em> bonsai rather than how it is built? Start with the <a href="guide.html">user
+guide</a>.</p>
+
 <div class="note"><p><strong>Names.</strong> <em>bonsai-mac</em> is this project, and <code>bonsai</code> is the
 command it installs. <em>Ternary Bonsai 2.5 27B</em> is the model, made by
 <a href="https://huggingface.co/prism-ml">Prism ML</a>; bonsai-mac is an independent project that downloads and runs
@@ -15,7 +18,8 @@ three outside programs together:</p>
   <li><strong>llama-server</strong> from llama.cpp runs the model, Ternary Bonsai 2.5 27B, on the Mac's GPU;</li>
   <li><strong>llama-swap</strong>, a small proxy in front of it, starts whichever <em>profile</em> (context size and
     cache format) a request asks for;</li>
-  <li><strong>Kilo</strong>, a coding agent CLI, talks to the model, reads and edits files and runs commands.</li>
+  <li>an <strong>agent harness</strong>, <a href="harnesses.html">Pi or Kilo</a>, talks to the model, reads and
+    edits files and runs commands.</li>
 </ul>
 <p>bonsai-mac's own job is everything around them: choosing settings that fit in memory, installing and wiring the
 pieces, and, its main feature, <code>bonsai task</code>, which splits a big job into many small Kilo sessions so a
