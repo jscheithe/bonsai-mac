@@ -119,11 +119,20 @@ def run_session(launch, log_path: Path, *, root: str = "",
     lines: "queue.Queue[str | None]" = queue.Queue()
     start = time.monotonic()
     trusted = log_root
+    mem = server.memory()
     with open_for_write(log_path, trusted) as log, open_for_write(err_path, trusted) as err:
-        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err,
-                                stdin=subprocess.PIPE if prompt is not None else subprocess.DEVNULL,
-                                text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
-                                cwd=str(cwd) if cwd else None, start_new_session=True)
+        # Opened before the agent starts, like the logs: the agent can move or delete the
+        # folder at once, and an open file keeps working (the loop then reports the folder gone).
+        memlog = open_for_write(memory_log, trusted) if mem is not None and memory_log is not None else None
+        try:
+            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err,
+                                    stdin=subprocess.PIPE if prompt is not None else subprocess.DEVNULL,
+                                    text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+                                    cwd=str(cwd) if cwd else None, start_new_session=True)
+        except BaseException:
+            if memlog is not None:
+                memlog.close()
+            raise
         adapter = harnesses.PiAdapter(session_id=sid) if harness == "pi" else None
         log_lock = threading.Lock()
         stdin_lock = threading.Lock()
@@ -183,11 +192,9 @@ def run_session(launch, log_path: Path, *, root: str = "",
         last_beat = last_mem = last_event = time.monotonic()
         last_kind = ""
         noted = -1      # the compaction count the quiet-context note was last shown for
-        mem = server.memory()
         baseline_swap = mem.swap_used if mem else 0
         if mem is not None:   # who else holds memory: the headroom the model has depends on it
             stats.memory_users = {name: round(gb, 2) for name, gb in server.memory_hogs(6)}
-        memlog = open_for_write(memory_log, trusted) if mem is not None and memory_log is not None else None
         readings = 0
 
         def sample(m) -> None:
