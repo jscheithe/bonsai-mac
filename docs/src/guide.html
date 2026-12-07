@@ -12,10 +12,12 @@ bonsai setup</code></pre>
 <ul>
   <li><strong>Runtime.</strong> llama.cpp's <code>llama-server</code> and <code>llama-swap</code> from Homebrew. It reuses
     LM Studio's <code>llama-server</code> if you have one.</li>
-  <li><strong>Agent.</strong> If neither Pi nor Kilo is installed, it offers Pi
-    (<code>npm install -g --ignore-scripts @earendil-works/pi-coding-agent</code>), and Node.js 22.19 or newer from
-    Homebrew first if needed. If Kilo is installed, it adds bonsai's provider and agent to Kilo's config and turns on
-    Kilo's sandbox. See <a href="#harnesses">harnesses</a>.</li>
+  <li><strong>Agent.</strong> It explains what Pi and Kilo each do well, shows which are installed, and asks which
+    one bonsai should use, recommending Pi. The one you pick is installed if missing (Pi:
+    <code>npm install -g --ignore-scripts @earendil-works/pi-coding-agent</code>, with Node.js 22.19 or newer from
+    Homebrew first if needed) and saved in <code>config.json</code>. <code>bonsai setup --harness kilo</code> changes
+    it later. If Kilo is installed, setup adds bonsai's provider and agent to Kilo's config and turns on Kilo's
+    sandbox. See <a href="#harnesses">harnesses</a>.</li>
   <li><strong>Model.</strong> Downloads the 7.1 GB model from a pinned commit and checks its SHA-256 (or uses the one
     LM Studio or the Hugging Face cache already has).</li>
   <li><strong>Tab completion</strong> for zsh or bash, with the one line to enable it.</li>
@@ -33,6 +35,11 @@ calls, peak context, speed and what comes next. At the end a table lists every s
 <ul>
   <li><strong>Stop and resume.</strong> Ctrl-C stops; <code>bonsai task</code> in the same folder resumes. Each project
     keeps its own plan. Only one task should use the model at a time; bonsai asks before starting a second one.</li>
+  <li><strong>Steer it</strong> without stopping it: <code>bonsai steer "the tests are in tests/"</code> from any
+    terminal. With Pi, the message reaches the agent after its current tool calls, before the model's next request,
+    and shows in the output as <code>↪ you:</code>; if the session is just ending, the next one gets it. With Kilo,
+    type into <code>bonsai watch --tui</code> instead. Steering nudges a session; to change the plan itself, stop the
+    run and edit <code>.bonsai/PLAN.md</code>.</li>
   <li><strong>Follow it</strong> from any terminal with <code>bonsai watch</code> (<code>--verbose</code> shows every
     thought, command, output and diff) or <code>bonsai status</code>. It finds the running task or eval run from any
     folder. With Kilo, <code>bonsai watch --tui</code> opens the running session in Kilo's own view.</li>
@@ -68,8 +75,9 @@ harness; <code>bonsai bench</code> measures them on your Mac. The numbers behind
 <h2 id="harnesses">Harnesses: Pi and Kilo</h2>
 <p>bonsai runs the model; an agent harness gives it tools (read, edit, shell) and a loop. bonsai works with either
 <a href="https://pi.dev">Pi</a> or <a href="https://kilo.ai">Kilo</a>, and one of them is enough. Unless you say
-otherwise it uses Pi when Pi is installed, and Kilo otherwise. Choose per command with <code>--harness kilo</code>, or
-for good with <code>"harness": "kilo"</code> in <code>config.json</code> (or <code>BONSAI_HARNESS</code>).
+otherwise it uses the one you picked in setup, or else Pi when Pi is installed and Kilo otherwise. Choose per command
+with <code>--harness kilo</code>, or for good with <code>bonsai setup --harness kilo</code> (it writes
+<code>"harness"</code> in <code>config.json</code>; <code>BONSAI_HARNESS</code> overrides it).
 <code>bonsai status</code> shows which ones are installed and which one runs.</p>
 <table><thead><tr><th></th><th>Pi</th><th>Kilo</th></tr></thead><tbody>
 <tr><td>its own prompt</td><td>~4K tokens: a 48K window leaves ~40K for the work</td><td>~15K tokens: ~28K left</td></tr>
@@ -78,6 +86,7 @@ for good with <code>"harness": "kilo"</code> in <code>config.json</code> (or <co
 <tr><td>first answer</td><td>about a minute</td><td>a few minutes</td></tr>
 <tr><td>models</td><td>bonsai's local profiles</td><td>local profiles and any cloud model Kilo knows (<code>-m</code>)</td></tr>
 <tr><td>watching</td><td><code>bonsai watch</code></td><td><code>bonsai watch</code>, and <code>--tui</code> in Kilo's view</td></tr>
+<tr><td>steering a running task</td><td><code>bonsai steer "…"</code> from any terminal</td><td>type into <code>bonsai watch --tui</code></td></tr>
 <tr><td>from your phone</td><td>no</td><td>Kilo's remote mode (read <a href="security.html#remote">what it opens up</a>)</td></tr>
 </tbody></table>
 <p>In the <code>harness-16g</code> eval suite, the same task on the same profile finished in 5h51m with Pi and 8h51m

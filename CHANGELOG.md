@@ -21,15 +21,28 @@ simpler.
   `~/.local/state/bonsai/pi/`. The old folders can be deleted; task sessions
   stay in `.bonsai/harness/pi/sessions`.
 
+### Steering
+
+- `bonsai steer "…"` tells the agent of the running task or eval run
+  something without stopping it, from any terminal. Pi sessions now run in
+  Pi's RPC mode, so the message reaches the agent after its current tool
+  calls and shows as `↪ you:`; one that comes as a session ends goes to the
+  next. The inbox is in bonsai's state folder, where the agent can't write.
+  With Kilo, type into `bonsai watch --tui`.
+
 ### Harnesses
 
+- `bonsai setup` explains what Pi and Kilo each do well and asks which one
+  to use, recommending Pi whatever is installed; it installs the choice and
+  saves it in config.json. `bonsai setup --harness pi|kilo` skips the
+  question.
 - One interface for both (`harness.py`): the task loop, eval runs, suites,
   `eval analyze`, `clean`, `watch` and `setup` no longer branch on the name.
   `--harness`, else `BONSAI_HARNESS` or config.json, else the installed one,
   Pi first; a cloud `--model` prefers Kilo, since Pi runs local profiles only.
-- `bonsai setup` offers to install Pi (npm, `--ignore-scripts`; Node.js 22.19+
-  from Homebrew first if needed) when neither harness is there, configures
-  Kilo only when Kilo is installed, and checks Pi's sandbox. Kilo is no longer
+- Pi installs with npm (`--ignore-scripts`; Node.js 22.19+ from Homebrew first
+  if needed); setup configures Kilo only when Kilo is installed, and checks
+  Pi's sandbox. Kilo is no longer
   required for anything: suite benchmarks, `eval analyze --model` (through
   your own Pi and its sign-ins) and `clean` work without it.
 - `bonsai status` lists the installed harnesses and which one runs;
@@ -42,6 +55,10 @@ simpler.
   Pi's default 16K before the end (32K of a 48K window).
 - `bonsai watch --tui` says it is Kilo's for a Pi run; eval cleanup deletes a
   run's sessions through its own harness.
+- Pi's settings folders of projects that no longer exist (finished eval runs'
+  clones, deleted folders) go with `bonsai clean --all` and `bonsai eval clean`.
+- `bonsai code` takes the project as `-d/--dir` too, like the other commands.
+- `Profile.kilo_model` and `Target.kilo_model` are `model_ref`.
 
 ### Security (Pi)
 
@@ -63,10 +80,12 @@ simpler.
 
 ### Docs
 
-- The README is down to what it takes to start; a new user guide has profiles,
-  harnesses, configuration, security in short, troubleshooting and
-  uninstalling, and a new page explains how each harness is wired in and which
-  others would fit.
+- The README keeps the main features, why bonsai works the way it does and
+  how to start, and points to the docs for detail. A new user guide has
+  profiles, harnesses, configuration, security in short, troubleshooting and
+  uninstalling, and a new page explains how each harness is wired in, how
+  steering works, and what other agents (OpenCode 1 and 2, mini-swe-agent,
+  Codex CLI) send at a session's start.
 
 ### Earlier in 0.4.0
 

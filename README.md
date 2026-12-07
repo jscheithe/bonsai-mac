@@ -14,16 +14,27 @@ driven by Pi or Kilo, with memory-safe profiles and a runner for long tasks.</p>
 > long runs, and use it at your own risk.
 
 **bonsai-mac** runs [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF),
-a 2-bit 27B model, on an Apple Silicon Mac with 16 GB of memory. Nothing leaves your machine.
+a 2-bit 27B model, on an Apple Silicon Mac with 16 GB of memory, and drives it with a coding agent.
+Nothing leaves your machine. The command is `bonsai`.
 
-- **Fits in 16 GB.** Profiles pick a context size and cache format that fit next to macOS.
-- **Uses the agent you have.** [Pi](https://pi.dev) or [Kilo](https://kilo.ai); bonsai picks Pi
-  when both are installed, and installs Pi when neither is.
-- **Long tasks that don't overflow.** `bonsai task` splits a big job into small tasks and gives
-  each one a fresh session; the plan carries over in files.
+## What it does
 
-The command is `bonsai`. The model is made by [Prism ML](https://huggingface.co/prism-ml); this
-independent project only downloads and runs it, and is not affiliated with Prism ML, Pi, Kilo or Apple.
+- **A 27B model in 16 GB.** The model file is 7.1 GB. Four profiles pick a context size (48K to
+  128K) and cache format that fit next to macOS, measured in overnight runs on a 16 GB M1 Pro.
+- **Long tasks that don't overflow.** `bonsai task` turns a goal into a plan of small tasks and
+  gives each one a fresh session; the plan carries over in files. Stop it any time, resume later.
+- **Steer it while it works.** `bonsai steer "the tests are in tests/"` from any terminal reaches the
+  agent after its current tool call, without stopping the run. With Kilo, type into
+  `bonsai watch --tui`.
+- **Watch from anywhere.** `bonsai watch` follows the running task or eval run from any terminal,
+  with every thought, command and diff if you want them.
+- **Uses the agent you choose.** [Pi](https://pi.dev) (recommended) or [Kilo](https://kilo.ai);
+  `bonsai setup` explains the difference and installs the one you pick.
+- **Fenced in.** An agent that acts without asking only runs inside a sandbox: writes stay in the
+  project, the network is closed except for the local model.
+- **Measures itself.** `bonsai bench` measures each profile on your Mac; `bonsai eval` runs
+  real coding problems unattended and checks them with hidden tests, to compare models,
+  profiles and harnesses.
 
 ## Get started
 
@@ -37,26 +48,43 @@ bonsai setup
 ```
 
 `bonsai setup` asks before it changes anything and is safe to rerun. It installs llama.cpp and
-llama-swap, downloads the 7.1 GB model and checks its SHA-256, and installs Pi (with Node.js) if
-you have neither Pi nor Kilo. Then, in a project:
+llama-swap, downloads the model from a pinned commit and checks its SHA-256 (or reuses LM Studio's),
+and asks which agent to use, installing it if needed. Then, in a project:
 
 ```sh
 bonsai code                    # the agent on the local model, for quick changes
 bonsai task "Add JSON Pointer (RFC 6901) get/set to parson.c with tests; make test must pass"
 ```
 
-The first answer takes a minute or two while the model reads the agent's instructions; after
-that, replies start within seconds and stream at 6–9 tokens per second.
-
-## Long tasks
+## A long task
 
 <img src="docs/images/task.svg" alt="Example bonsai task output: one session finishes T2 and the next starts T3" width="820">
 
-The first session turns the goal into a plan of small tasks in `.bonsai/`. Each later session does
-one task and ends; when a session's context is nearly full, the next one continues from the
-task's newest checkpoint. Stop with Ctrl-C and resume with `bonsai task`; follow a run from any
-terminal with `bonsai watch`. The [user guide](https://jscheithe.github.io/bonsai-mac/guide.html)
-explains profiles, limits and what the output means.
+The first session (T0) splits the goal into small tasks, each with its own check. Every later
+session does exactly one task, then ends; the next one starts fresh and reads the plan from
+`.bonsai/`. When a session's context is nearly full, bonsai ends it and the next one continues
+from the task's newest checkpoint. Each session shows the model's thinking (`∴`), its tool calls
+(`│`) and a summary; at the end a table lists every session. What the output means, limits and
+stopping rules: the [user guide](https://jscheithe.github.io/bonsai-mac/guide.html#tasks).
+
+## Why it works this way
+
+- **Fresh sessions, never compaction.** A summary written by a 2-bit model is lossy and slow; a plan
+  in files is exact. So bonsai ends a session before the agent would compact it, and the next
+  session resumes from a checkpoint the agent wrote with `bonsai checkpoint`.
+- **Small tasks.** The model reads its prompt at about 60 tokens per second and writes 6–9 per
+  second. A task that needs one file and one check fits a window comfortably and fails cheaply.
+- **Pi by default.** Pi's prompt is ~4K tokens, Kilo's ~15K. In a 48K window that is ~40K against
+  ~28K left for the work, and a minute against several to read it at each session start. In the
+  `harness-16g` eval the same task took 5h51m with Pi and 8h51m with Kilo.
+- **One model in memory at a time.** [llama-swap](https://github.com/mostlygeek/llama-swap) loads
+  the profile a request asks for (about 6 seconds to switch) and unloads it when idle, because the
+  model's memory is wired: macOS can't swap it out, and two profiles would not fit.
+- **Measured, not guessed.** `max` (128K) stays experimental: in task runs it was no better than
+  `long` (96K), an hour slower, and one long session reached 13.4 GB, where macOS starts to stall.
+
+Each choice is explained with its numbers in the [docs](https://jscheithe.github.io/bonsai-mac/)
+and [measurements](docs/measurements.md).
 
 ## Commands
 
@@ -65,6 +93,7 @@ explains profiles, limits and what the output means.
 | `bonsai setup` | install the runtime, the model and an agent |
 | `bonsai code [dir]` | open the agent on the local model (`-p fast`, `--harness kilo`) |
 | `bonsai task ["goal"]` | plan a big job and work through it; alone: resume |
+| `bonsai steer "…"` | tell the working agent something, without stopping it |
 | `bonsai status` · `watch` | server, memory and the task · follow the running task |
 | `bonsai profiles` · `bench` | profiles with memory and speed · measure them on your Mac |
 | `bonsai start` · `stop` | start the model server · free its memory |
@@ -74,10 +103,12 @@ Every command has `--help`; `bonsai --help` lists the rest.
 
 ## Learn more
 
-- [User guide](https://jscheithe.github.io/bonsai-mac/guide.html): profiles, harnesses,
-  configuration, security in short, troubleshooting, uninstalling.
-- [Security model](https://jscheithe.github.io/bonsai-mac/security.html): what the agent can
-  reach, and which code stops it.
+- [User guide](https://jscheithe.github.io/bonsai-mac/guide.html): long tasks, profiles, choosing
+  a harness, configuration, security in short, troubleshooting, uninstalling.
+- [Security model](https://jscheithe.github.io/bonsai-mac/security.html): what the agent can reach,
+  and which code stops it.
+- [Harnesses](https://jscheithe.github.io/bonsai-mac/harnesses.html): how Pi and Kilo are wired in,
+  and which other agents would fit.
 - [How it works](https://jscheithe.github.io/bonsai-mac/): architecture, a guided task run, the
   reference. Build locally with `python3 tools/gendocs.py`.
 - [Measurements](docs/measurements.md) behind the profiles, and the [changelog](CHANGELOG.md).
@@ -86,5 +117,7 @@ Tests need only the standard library: `python3 -m unittest discover -s tests`.
 
 ## License
 
-MIT. The bundled `chat_template.jinja` comes from the model repository, with one change: it maps
-`high` reasoning effort to `xhigh`.
+MIT. The model is made by [Prism ML](https://huggingface.co/prism-ml); this independent project only
+downloads and runs it, and is not affiliated with Prism ML, Pi, Kilo or Apple. The bundled
+`chat_template.jinja` comes from the model repository, with one change: it maps `high` reasoning
+effort to `xhigh`.

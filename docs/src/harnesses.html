@@ -25,7 +25,8 @@ Code: [[harness]]. Kilo's side in more depth: <a href="tour-kilo.html">Kilo inte
 
 <h2 id="choosing">Which one runs</h2>
 <p>[[harness.choose]]: <code>--harness</code>, else <code>BONSAI_HARNESS</code> or <code>"harness"</code> in
-<code>config.json</code>, else <code>auto</code>: the first installed one in [[harness.PREFERENCE]], Pi before Kilo.
+<code>config.json</code> (which <code>bonsai setup</code> writes after asking, [[install.choose_harness]]), else
+<code>auto</code>: the first installed one in [[harness.PREFERENCE]], Pi before Kilo.
 A cloud <code>--model</code> prefers Kilo, because Pi here runs bonsai's local profiles only. A name you give wins
 even if that harness is missing; the command then says how to install it, and names the other one if it is there.</p>
 <p>Why Pi first: its prompt and seven tool definitions take ~4K tokens ([[harness.PI_PROMPT_TOKENS]]) against Kilo's
@@ -61,7 +62,8 @@ checkpoint. Where depends on the harness:</p>
     one profile and its sampling; quiet start-up; the seven tools; project trust off for tasks; the worker prompt as
     <code>APPEND_SYSTEM.md</code>. Inside the project, a cloned repository could have shipped an extension there, and a
     session could plant one for the next.</li>
-  <li><strong>A lean session.</strong> [[harness.build_argv]] adds <code>--offline --no-approve --no-extensions
+  <li><strong>A lean session.</strong> [[harness.build_argv]] runs Pi in RPC mode (see <a href="#steering">steering</a>)
+    and adds <code>--offline --no-approve --no-extensions
     --no-mcp --no-skills --no-prompt-templates --no-context-files</code>, a session id bonsai chooses (so
     <code>bonsai clean</code> can find the file later) and the task title as the session name. Task sessions are
     stored in the project's <code>.bonsai/harness/pi/sessions</code>.</li>
@@ -86,20 +88,44 @@ uses Kilo's daemon so <code>bonsai watch --tui</code> can open a running session
 the project's <code>kilo.json</code> has not switched the sandbox off ([[kilo.safety_snapshot]]). Details:
 <a href="tour-kilo.html">Kilo integration</a>.</p>
 
+<h2 id="steering">Steering a running session</h2>
+<p>Pi runs task and eval sessions in its RPC mode ([[harness.build_argv]] with <code>rpc=True</code>): bonsai sends the
+first message as a <code>prompt</code> record on stdin ([[harness.Launch]]) and keeps stdin open. <code>bonsai
+steer</code> appends a message to an inbox in bonsai's state folder ([[steer.inbox]]), outside the project, so the agent
+can't steer itself. [[session.run_session]] looks there five times a second and passes each message on as a
+<code>steer</code> record; Pi delivers it after the current step's tool calls, before the next request. When Pi reports
+<code>agent_settled</code>, bonsai closes stdin and Pi exits. A message that comes too late for a session is put back
+for the next one. The events are the same as in JSON mode, except that there is no session header (the id is bonsai's,
+so the adapter supplies it) and a user message after the first is the steering message, shown as <code>↪ you:</code>.</p>
+<p>Kilo sessions run in Kilo's daemon, so its TUI can open a running session (<code>bonsai watch --tui</code>) and you
+type into it there.</p>
+
 <h2 id="others">Other harnesses</h2>
 <p>A third harness is a subclass of [[harness.Harness]] and, if its events differ from Kilo's, an adapter like
 [[harness.PiAdapter]]. What makes one a good fit for a 2-bit 27B model in a 48K window: a small prompt, a JSON event
-stream for unattended runs, a way to fence it in, and enough users that people already have it. Notes from December
-2026:</p>
+stream for unattended runs, a way to fence it in, and enough users that people already have it.</p>
+<p>What each one sends at the start of a session, with bonsai's worker prompt, measured in December 2026 against a
+local server that logged the request (characters of system prompt plus tool definitions; Linux, clean home):</p>
+<table><thead><tr><th>harness</th><th>system prompt</th><th>tool definitions</th><th>together</th></tr></thead><tbody>
+<tr><td>Pi 1.8.0</td><td>9.0K</td><td>5.3K (7 tools)</td><td>14.3K</td></tr>
+<tr><td>OpenCode 2.4.5</td><td>7.1K</td><td>7.2K (7 tools)</td><td>14.3K</td></tr>
+<tr><td>OpenCode 1.19.6</td><td>7.0K</td><td>12.5K (6 tools)</td><td>19.5K</td></tr>
+<tr><td>Kilo 7.8.40</td><td>8.7K</td><td>14.1K (6 tools)</td><td>22.8K</td></tr>
+</tbody></table>
+<p>On the M1 Pro, bonsai's logs show the first request of a session at 4.0K tokens for Pi and 15.8K for Kilo, a larger
+gap than these characters suggest; Kilo also adds a global <code>~/.config/kilo/AGENTS.md</code> to every prompt, so
+look there if your Kilo sessions start big.</p>
 <ul>
-  <li><strong>OpenCode</strong>: Kilo is a fork of it, so its <code>run --format json</code> events, provider config and
-    agent files already have the shape bonsai reads. Widely used. Its first request is reported at 7-10K tokens,
-    between Pi's and Kilo's. The cheapest one to add.</li>
-  <li><strong>mini-swe-agent</strong>: bash as its only tool and a short prompt; the harness of
-    SWE-bench's bash-only leaderboard. No TUI and no sandbox of its own (bonsai's Seatbelt would do), so a fit for
-    eval runs rather than <code>bonsai code</code>.</li>
+  <li><strong>OpenCode</strong> comes in two versions that both install as <code>opencode</code>. Version 1 (npm
+    <code>opencode-ai</code>, what most people have) is what Kilo forked: Kilo's prompt size without Kilo's sandbox, so
+    it adds little. Version 2 (<code>@opencode/cli</code>, a rewrite) is as lean as Pi and its <code>run --format
+    json</code> output is nearly Kilo's (no <code>total</code> in the token counts, <code>shell</code> instead of
+    <code>bash</code>). But it has no sandbox, so bonsai would fence it in like Pi; by default it hands tool execution
+    to a shared background server outside any fence (<code>--standalone</code> avoids that); it calls
+    models.opencode.ai at start-up unless told not to; and it is young, with its CLI being rewritten. Worth another look
+    once it settles.</li>
+  <li><strong>mini-swe-agent</strong>: bash as its only tool and a short prompt; the harness of SWE-bench's bash-only
+    leaderboard. No TUI and no sandbox of its own, so a fit for eval runs rather than <code>bonsai code</code>.</li>
   <li><strong>Codex CLI</strong>: widely used, a Seatbelt sandbox of its own and <code>codex exec --json</code>, but a
-    large prompt and llama.cpp compatibility trouble with its Responses API.</li>
-  <li><strong>Crush</strong>, <strong>Qwen Code</strong>, <strong>Goose</strong>: OpenAI-compatible endpoints work;
-    prompts and headless modes would need measuring first.</li>
+    large prompt and trouble with llama.cpp through its Responses API.</li>
 </ul>
