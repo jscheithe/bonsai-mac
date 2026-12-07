@@ -54,7 +54,7 @@ SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 GIT_PROTECTED = (".git/config", ".git/hooks")
 # How a model server says a request no longer fits (llama-server and the usual providers)
 OVERFLOW = re.compile(r"exceeds? the available context size|context[_ ]length[_ ]exceeded"
-                      r"|maximum context length|prompt is too long|context window", re.I)
+                      r"|maximum context length|prompt is too long", re.I)
 
 LOCAL_ONLY = "Pi runs bonsai's local profiles only; use --harness kilo for other models"
 TUI_ENV = ("COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERMINFO", "EDITOR", "VISUAL",

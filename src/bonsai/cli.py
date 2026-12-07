@@ -310,7 +310,7 @@ def cmd_code(a, s: Settings) -> int:
         ui.fail(str(exc))
         return 1
     ui.info(f"opening {h.title} with {target.kilo_model} in {ui.home_path(directory)}")
-    if h.name == "pi":
+    if h.name == "pi" and not a.unsafe_no_sandbox:
         ui.hint("Pi acts without asking; its sandbox keeps writes in this folder and the network local")
     sys.stdout.flush()
     if launch.cwd:

@@ -786,6 +786,70 @@ class ReadNoteTests(IsolatedTest):
         self.assertEqual(self.note(["tests.c:1-40"]), notes)   # ranges of another file
 
 
+class PiTaskLoopTests(IsolatedTest):
+    """The same loop on Pi, driven by tests/fake_pi.py (no sandbox: Linux has none for Pi)."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ["BONSAI_HARNESS"] = "pi"
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        fake = Path(__file__).parent / "fake_pi.py"
+        fake.chmod(0o755)
+        (self.bin / "pi").symlink_to(fake)
+        (self.bin / "bonsai").write_text(
+            f"#!/bin/sh\nPYTHONPATH={SRC} exec {sys.executable} -m bonsai \"$@\"\n")
+        (self.bin / "bonsai").chmod(0o755)
+        (self.tmp / "add_tasks.py").write_text(ADD_TASKS)
+        self._path = os.environ["PATH"]
+        os.environ["PATH"] = f"{self.bin}:{self._path}"
+        self.fake = self.home / ".fake-pi"
+        self.fake.mkdir()
+        self.project = self.tmp / "proj"
+        self.project.mkdir()
+        self.settings = Settings.load()
+        for p in (mock.patch.object(preflight, "ensure_server"),
+                  mock.patch.object(task.server, "is_up", return_value=True),
+                  mock.patch.object(task.server, "api_key", return_value="sk-test"),
+                  mock.patch.object(proc, "keep_awake", return_value=None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tearDown(self):
+        os.environ["PATH"] = self._path
+        super().tearDown()
+
+    def runs(self):
+        return [json.loads(l) for l in (self.fake / "pi.log").read_text().splitlines()]
+
+    def test_tasks_run_on_pi_and_an_overflow_resumes_the_task(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        (self.fake / "script.json").write_text(json.dumps([
+            {"shell": [f"{add} T1", "bonsai checkpoint --task T0 --status done"]},
+            {"shell": ["bonsai checkpoint --task T1 --next 'part 2'"],
+             "error": "400 the request exceeds the available context size, try increasing it", "exit": 1},
+            {"shell": ["bonsai checkpoint --task T1 --status done"]},
+        ]))
+        rc, out = self.capture(task.run_task, task.TaskOptions(directory=self.project, goal="Build it",
+                                                               unsafe_no_sandbox=True), self.settings)
+        self.assertEqual(rc, 0, out)
+        runs = self.runs()
+        self.assertEqual(len(runs), 3)
+        first = runs[0]
+        self.assertEqual(first[:2], ["--mode", "json"])
+        for flag in ("--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--offline"):
+            self.assertIn(flag, first)
+        agent = Path(first[first.index("--agent-dir") + 1])
+        self.assertNotIn(self.project.resolve(), agent.parents)          # Pi's config is outside the project
+        self.assertIn("context is full", out)                             # the overflow ended the session ...
+        self.assertNotIn("T1 failed", out)                                # ... and it was not a failure
+        self.assertIn("previous session on T1 filled its context", runs[2][-1])
+        records = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
+        self.assertEqual([r["harness"] for r in records], ["pi"] * 3)
+        self.assertTrue(records[1]["context_full"])
+        self.assertIn("harness Pi", out.replace("  ", " ").replace("  ", " "))
+
+
 class ActiveRunTests(IsolatedTest):
     def test_watch_finds_the_running_task_from_anywhere(self):
         project = self.tmp / "proj"
