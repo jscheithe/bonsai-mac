@@ -398,6 +398,10 @@ def _tool_output(part: dict) -> list[str]:
     if not diff and isinstance(meta.get("filediff"), dict):
         diff = meta["filediff"].get("patch")
     diff = str(diff) if diff and str(diff).strip() and str(diff).strip() not in output else ""
+    if not diff and (part.get("tool") or "") == "write":
+        content = (state.get("input") or {}).get("content")
+        if isinstance(content, str) and content.strip():
+            diff = "@@ content\n" + "\n".join("+" + line for line in content.splitlines())
     if not output and not diff:
         return []
     bar = ui.faint("│")

@@ -1,0 +1,173 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nAdd one function to the public API. Declare it in parson.h next to the other\njson_array_* functions and implement it in parson.c:\n\n  int json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index);\n\nRequired semantics:\n- Returns 1 if the array contains an element equal to value according to\n  json_value_equals, otherwise 0.\n- On success, if index is not NULL, writes the position of the first matching\n  element to *index. If nothing matches, *index is left unchanged.\n- Returns 0 if array or value is NULL. index may be NULL.\n- Does not modify the array or the value. The caller keeps ownership of value.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Implement the function.\n2. Add tests to tests.c covering: a match at the first position, a match in the\n   middle, the first of several matches, no match, an empty array, NULL array,\n   NULL value, a NULL index, and equal nested objects and arrays.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the changed files and the test output.\n",
+  "status": "in_progress",
+  "next_task_id": "T3",
+  "created": "2026-12-07T12:48:12Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "8 tasks",
+        "time": "2026-12-07T13:06:41Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "Declare json_array_find in parson.h",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "add declaration + doc comment after json_array_append_null (parson.h:237)",
+      "files": [
+        "parson.h"
+      ],
+      "read_files": [
+        "parson.h"
+      ],
+      "read_ranges": [
+        "parson.h:230-240"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "build clean, 362 tests passed",
+        "time": "2026-12-07T13:10:34Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "Implement json_array_find in parson.c",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one ~15-line function after json_array_append_null (parson.c:2090), loop with json_array_get_count/json_array_get_value/json_value_equals, C89 var declarations",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1527-1560",
+        "parson.c:2075-2095",
+        "parson.c:2378-2390"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "build clean, 362 tests passed",
+        "time": "2026-12-07T13:15:29Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "Tests: match at first, middle, and first of several matches",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "new test_array_find() with 3 cases; prototype at tests.c:54-79, register in tests_main (tests.c:125-140)",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:54-79",
+        "tests.c:107-145",
+        "tests.c:779-792"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T4",
+      "title": "Tests: no match and empty array",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "extend test_array_find() with 2 cases, incl. *index left unchanged on no match",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-795"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T5",
+      "title": "Tests: NULL array, NULL value, NULL index",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "extend test_array_find() with 3 NULL-argument cases",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-795"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T6",
+      "title": "Tests: equal nested objects and arrays",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "extend test_array_find() with nested object/array equality cases",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-795"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T7",
+      "title": "Full verification and report",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "run make (C, C++, hash collision targets), check test counts, report changed files and output",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "make",
+      "progress": null
+    }
+  ],
+  "last_result": "build clean, 362 tests passed"
+}

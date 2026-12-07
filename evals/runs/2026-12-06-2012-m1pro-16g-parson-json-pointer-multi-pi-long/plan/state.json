@@ -1,0 +1,389 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nImplement RFC 6901 JSON Pointer support and add it to the public API:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);\n\nRequired semantics:\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\";\n  \"-\" is invalid for get and set.\n- get returns a borrowed pointer into root, or NULL if the path is missing,\n  malformed, or traversal reaches a scalar.\n- set replaces the existing value at the path and frees the old value. It must not\n  create missing containers. It returns 0 for root \"\", malformed pointers, missing\n  paths, or a non-container parent. On success new_value becomes owned by the tree;\n  on failure the caller still owns it.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan of at most 10 lines naming the functions/files you\n   will change.\n2. Implement, then add tests to tests.c covering: root, nested object, empty key,\n   ~0, ~1, invalid ~ escape, array index, leading zero, \"-\", out of range, scalar\n   traversal, set success, set missing parent, set root, and ownership on failure.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about. ",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-06T19:12:22Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "13 tasks",
+        "time": "2026-12-06T19:39:23Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "Add json_value_get_pointer / json_value_set_pointer prototypes to parson.h",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "read parson.h:240-265, insert 2 prototypes with doc comments after json_value_get_parent (line 259)",
+      "files": [
+        "parson.h"
+      ],
+      "read_files": [
+        "parson.h"
+      ],
+      "read_ranges": [
+        "parson.h:240-265"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 362 passed, 0 failed, no warnings",
+        "time": "2026-12-06T19:44:31Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "Implement static helper json_pointer_decode_token in parson.c (~1 -> /, ~0 -> ~, invalid escape -> NULL)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read parson.c:1600-1625, add ~30-line static helper before json_value_init_object (line 1624), uses parson_malloc",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1600-1625"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 362 passed, 0 failed (only transient -Wunused-function for static helper, used in T4)",
+        "time": "2026-12-06T19:57:08Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "Implement static helper json_pointer_parse_index in parson.c (decimal, no leading zeros except \"0\", reject \"-\" and overflow)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read parson.c:1600-1625, add ~30-line static helper returning 0/1 with size_t *out",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1600-1625"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 362 passed, 0 failed (transient -Wunused-function for the two static helpers, consumed in T4/T5)",
+        "time": "2026-12-06T20:14:13Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "Implement json_value_get_pointer in parson.c (empty pointer -> root, walk objects/arrays, NULL on missing/malformed/scalar)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "read parson.c:1569-1625 for get_object/get_array/get_value_at, add ~50-line function after json_value_get_parent (line 1610)",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1569-1625"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 362 passed, 0 failed, no warnings",
+        "time": "2026-12-06T20:26:29Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "Implement json_value_set_pointer in parson.c (root \"\" = replace root, free old value, no container creation, ownership rules)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "read parson.c:2092-2100 (json_object_set_value) and parson.c:1943-1950 (json_array_replace_value), add ~60-line function after json_value_get_pointer",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1943-1950",
+        "parson.c:2092-2100"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 362 passed, 0 failed, no warnings; sanity: root ''->0, missing path->0, array OOR->0 no append, non-container parent->0, malformed->0 (caller keeps value); success frees old + tree owns; escaped-key/empty-key set FAIL due to T2/T4 helper bugs -> split into T5c",
+        "time": "2026-12-07T00:15:04Z"
+      }
+    },
+    {
+      "id": "T5b",
+      "title": "Fix NULL deref in json_value_get_pointer: p set to NULL after last token, loop condition derefs p (crash on any pointer not ending with '/')",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read parson.c:1682-1738, change loop to track last token (p = NULL -> break or check p before deref)",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1682-1738"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 362 passed, 0 failed, no warnings; sanity check: ALL OK",
+        "time": "2026-12-06T22:13:23Z"
+      }
+    },
+    {
+      "id": "T5c",
+      "title": "Fix json_pointer_decode_token off-by-one (escape consumes 2 input chars, output index advances 1) and get_pointer \"/\" (single empty token should address empty key, not root)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read parson.c:1628-1654, use separate in/out indices in json_pointer_decode_token; also fix get_pointer so \"/\" (single empty token) addresses the empty key instead of returning root; re-run make test + sanity check",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1628-1654",
+        "parson.c:1682-1740"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 362 passed, 0 failed, no warnings; sanity: decode_token mid-token escapes OK (/a~1b->a/b, /a~0b->a~b, /a~1->a/, /~0->~), invalid escape NULL; get '/' -> empty key not root; get /a/ -> empty key in a; set '/' and set /a~1b succeed; set '' still 0",
+        "time": "2026-12-07T00:58:39Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "Tests: get root (\"\"), nested object, empty key",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read tests.c:70-72 and 130-145 (declarations + main), add test_pointer_get_1() (~25 lines) after test_object_clear (line 779+), register in main",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:60-145",
+        "tests.c:779-810"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 368 passed, 0 failed, no warnings (6 new assertions in test_pointer_get_1: root '', /a, /a/b nested, / empty key)",
+        "time": "2026-12-07T01:08:06Z"
+      }
+    },
+    {
+      "id": "T7",
+      "title": "Tests: get ~0, ~1, invalid ~ escape, key containing '~' or '/'",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "add test_pointer_get_2() (~25 lines) in tests.c",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-810"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 377 passed, 0 failed, no warnings (9 new assertions in test_pointer_get_2: ~0 -> ~, ~1 -> /, ~0 mid-token, invalid escapes /~2 /a~2 /a~ return NULL)",
+        "time": "2026-12-07T01:19:19Z"
+      }
+    },
+    {
+      "id": "T8",
+      "title": "Tests: get array index, leading zero, \"-\", out of range",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "add test_pointer_get_3() (~25 lines) in tests.c",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-810"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 387 passed, 0 failed, no warnings (10 new assertions in test_pointer_get_3: /items/0-2 -> a/b/c, /items/01 and /items/00 leading-zero -> NULL, /items/- -> NULL, /items/3 out of range -> NULL)",
+        "time": "2026-12-07T01:38:33Z"
+      }
+    },
+    {
+      "id": "T9",
+      "title": "Tests: get scalar traversal, pointer not starting with '/', NULL root",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "add test_pointer_get_4() (~20 lines) in tests.c",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-810"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 393 passed, 0 failed, no warnings (6 new assertions in test_pointer_get_4: /a/b and /items/0/b scalar traversal -> NULL, 'a'/'a/b' non-slash-start -> NULL, NULL root -> NULL)",
+        "time": "2026-12-07T01:49:00Z"
+      }
+    },
+    {
+      "id": "T10",
+      "title": "Tests: set success (object key, array index), set root \"\"",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "add test_pointer_set_1() (~30 lines) in tests.c",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-810"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 402 passed, 0 failed, no warnings (9 new assertions in test_pointer_set_1: set success object key + array index, set root '' -> 0, tree unchanged, caller keeps ownership)",
+        "time": "2026-12-07T02:05:23Z"
+      }
+    },
+    {
+      "id": "T11",
+      "title": "Tests: set missing parent, set non-container parent, set malformed pointer",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "add test_pointer_set_2() (~25 lines) in tests.c",
+      "files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-810"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 418 passed, 0 failed, no warnings (16 new assertions in test_pointer_set_2: missing parent /b/c and /items/5, non-container parent /a/b and /items/0/b, malformed pointers 'a', /a~2, /a~, /items/-, /items/01, /)",
+        "time": "2026-12-07T02:20:06Z"
+      }
+    },
+    {
+      "id": "T12",
+      "title": "Tests: ownership on failure (caller keeps new_value) and on success (tree owns it)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "add test_pointer_set_3() (~30 lines) in tests.c",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-810"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "pass: 429 passed, 0 failed, no warnings (11 new assertions in test_pointer_set_3: failure -> caller keeps new_value, verified via g_malloc_count; success -> tree owns it, root free returns count to pre-tree baseline)",
+        "time": "2026-12-07T03:26:31Z"
+      }
+    },
+    {
+      "id": "T13",
+      "title": "Final full check: make test, make testcpp, make test_hash_collisions; no new warnings",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "run all three build/test targets, capture output, confirm passing counts and zero warnings",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "make test && make testcpp && make test_hash_collisions",
+      "progress": null,
+      "evidence": {
+        "command": "make test && make testcpp && make test_hash_collisions",
+        "result": "all 3 targets pass: 429 passed, 0 failed each; C89/pedantic build clean, no new warnings (only pre-existing clang++ 'c-as-c++' deprecation in testcpp)",
+        "time": "2026-12-07T03:39:47Z"
+      }
+    }
+  ],
+  "last_result": "all 3 targets pass: 429 passed, 0 failed each; C89/pedantic build clean, no new warnings (only pre-existing clang++ 'c-as-c++' deprecation in testcpp)"
+}

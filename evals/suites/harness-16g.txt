@@ -59,13 +59,15 @@ parson-json-pointer -p long
 # 5. The cheap problem on both harnesses: how much of a small job is overhead
 #    (planning, per-session start-up, prompt reading)?
 parson-array-find -p long
+parson-array-find -p long --mode single
 parson-array-find -p long --harness pi
+parson-array-find -p long --harness pi --mode single
 
-# 6. Compaction: one Kilo session on `long` compacts near 88K instead of 123K
+# 6. (Dropped) Compaction: one Kilo session on `long` compacts near 88K instead of 123K
 #    (debug-16g's single `max` run: one compaction, 44/44, 6.9 h, 3.2 t/s on
 #    average because it decoded deep in its window). Does an earlier compaction
 #    buy speed, and what does the lossy summary cost?
-parson-json-pointer --mode single -p long
+#parson-json-pointer --mode single -p long
 
 # 7. (Dropped: the mixed-KV benchmarks fell off the GPU attention path, see the
 #    pass's analysis.md.)

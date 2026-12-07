@@ -1,0 +1,52 @@
+3b7f583 20:44 bonsai: #02 T1 Add json_value_get_pointer / json_value_set_pointer proto
+
+ parson.h | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+8ee0c7f 20:57 bonsai: #03 T2 Implement static helper json_pointer_decode_token in pars
+
+ parson.c | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+a75a11a 21:14 bonsai: #04 T3 Implement static helper json_pointer_parse_index in parso
+
+ parson.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+0bf25fe 21:27 bonsai: #05 T4 Implement json_value_get_pointer in parson.c (empty point
+
+ parson.c | 64 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 64 insertions(+)
+ffa97dd 23:18 bonsai: #06 T5 Implement json_value_set_pointer in parson.c (root "" = r
+
+ parson.c | 73 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 72 insertions(+), 1 deletion(-)
+bee42a1 01:59 bonsai: #08 T5c Fix json_pointer_decode_token off-by-one (escape consume
+
+ parson.c | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
+06e703e 02:08 bonsai: #09 T6 Tests: get root (""), nested object, empty key
+
+ tests.c | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+6521166 02:19 bonsai: #10 T7 Tests: get ~0, ~1, invalid ~ escape, key containing '~' o
+
+ tests.c | 37 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+7aee9d4 02:39 bonsai: #11 T8 Tests: get array index, leading zero, "-", out of range
+
+ tests.c | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+1272c62 02:49 bonsai: #12 T9 Tests: get scalar traversal, pointer not starting with '/
+
+ tests.c | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+833be59 03:06 bonsai: #13 T10 Tests: set success (object key, array index), set root "
+
+ tests.c | 44 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 44 insertions(+)
+c7ee8b5 03:20 bonsai: #14 T11 Tests: set missing parent, set non-container parent, set
+
+ tests.c | 80 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 80 insertions(+)
+a739803 04:28 bonsai: #15 T12 Tests: ownership on failure (caller keeps new_value) and
+
+ tests.c | 46 ++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 46 insertions(+)

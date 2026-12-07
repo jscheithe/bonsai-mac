@@ -155,6 +155,16 @@ class EventTests(unittest.TestCase):
         self.assertIn("-old", verbose)
         self.assertIn("+new", verbose)
 
+    def test_verbose_write_shows_its_content(self):
+        ev = {"type": "tool_use", "part": {"tool": "write", "state": {
+            "status": "completed", "input": {"filePath": "/p/a.c", "content": "int x;\nint y;"},
+            "output": "Successfully wrote to /p/a.c", "metadata": {}}}}
+        normal = "\n".join(events.render(ev))
+        verbose = "\n".join(events.render(ev, verbose=True))
+        self.assertNotIn("int x;", normal)
+        self.assertIn("+int x;", verbose)
+        self.assertIn("+int y;", verbose)
+
     def test_verbose_log_keeps_raw_diagnostics(self):
         import json
         import tempfile

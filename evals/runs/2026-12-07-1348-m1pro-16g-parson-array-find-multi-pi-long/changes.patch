@@ -1,0 +1,48 @@
+diff --git a/parson.c b/parson.c
+index d0bbee0..1e391b5 100644
+--- a/parson.c
++++ b/parson.c
+@@ -2089,6 +2089,24 @@ JSON_Status json_array_append_null(JSON_Array *array) {
+     return JSONSuccess;
+ }
+ 
++int json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index) {
++    size_t i;
++    size_t count;
++    if (array == NULL || value == NULL) {
++        return 0;
++    }
++    count = json_array_get_count(array);
++    for (i = 0; i < count; i++) {
++        if (json_value_equals(json_array_get_value(array, i), value)) {
++            if (index != NULL) {
++                *index = i;
++            }
++            return 1;
++        }
++    }
++    return 0;
++}
++
+ JSON_Status json_object_set_value(JSON_Object *object, const char *name, JSON_Value *value) {
+     unsigned long hash = 0;
+     parson_bool_t found = PARSON_FALSE;
+diff --git a/parson.h b/parson.h
+index ee92be0..33e0107 100644
+--- a/parson.h
++++ b/parson.h
+@@ -236,6 +236,14 @@ JSON_Status json_array_append_number(JSON_Array *array, double number);
+ JSON_Status json_array_append_boolean(JSON_Array *array, int boolean);
+ JSON_Status json_array_append_null(JSON_Array *array);
+ 
++/* Returns 1 if the array contains an element equal to value according to
++ * json_value_equals, otherwise 0. On success, if index is not NULL, writes
++ * the position of the first matching element to *index. If nothing matches,
++ * *index is left unchanged. Returns 0 if array or value is NULL. index may be
++ * NULL. Does not modify the array or the value; the caller keeps ownership
++ * of value. */
++int json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index);
++
+ /*
+  *JSON Value
+  */
