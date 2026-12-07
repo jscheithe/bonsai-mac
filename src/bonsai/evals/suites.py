@@ -77,14 +77,24 @@ def _bench_parser() -> argparse.ArgumentParser:
 
 
 def line_harness(harness: str, settings: Settings, local: bool = True) -> str:
-    """The harness of a line without --harness: the run's choice (--harness, config.json,
-    else the installed one, Pi first, but Kilo for a cloud model); Kilo where none is
-    installed, so a suite can still be listed. Runs record theirs, and an entry only
-    counts runs of its own harness."""
+    """The harness a new pass gives lines without --harness: --harness, config.json, else
+    the installed one, Pi first (Kilo for a cloud model); Kilo where none is installed, so
+    a suite can still be listed. A pass records it (Pass.harness), and lines of an existing
+    pass keep it: see pass_harness."""
     try:
         return harnesses.choose(harness, settings, local=local).name
     except harnesses.HarnessError:
         return "kilo"
+
+
+def pass_harness(p: "Pass | None", harness: str, settings: Settings) -> str:
+    """The harness of lines without --harness in pass `p`: the one it recorded when it
+    started; Kilo for passes from before Pi (their runs were Kilo's); for a pass not yet
+    started, line_harness. An entry only counts runs of its own harness, so this keeps old
+    passes matching their runs whatever the default is today."""
+    if p is None or p.new:
+        return line_harness(harness, settings)
+    return p.harness if p.id != LEGACY and p.harness else "kilo"
 
 
 def _parser(default_harness: str = "") -> argparse.ArgumentParser:
@@ -167,6 +177,7 @@ class Pass:
     harness: str = ""
     entries: int = 0
     path: Path | None = None       # its .json, once written
+    new: bool = False              # made by new_pass, not started yet
 
 
 def passes_dir(root: Path, name: str) -> Path:
@@ -276,7 +287,7 @@ def new_pass(root: Path, name: str) -> Pass:
     run_id, n = stem, 2
     while pass_path(root, name, run_id).exists():
         run_id, n = f"{stem}-{n}", n + 1
-    return Pass(run_id, name, started=datetime.now().isoformat(timespec="seconds"))
+    return Pass(run_id, name, started=datetime.now().isoformat(timespec="seconds"), new=True)
 
 
 def live_pass(root: Path, name: str) -> str:
@@ -314,6 +325,7 @@ class Suite:
     prices: dict = field(default_factory=dict)     # model -> Price, from `price` lines
     root: Path | None = None                         # the eval collection it belongs to
     run: Pass | None = None                       # the pass these entries are matched in
+    line_harness: str = "kilo"                    # for lines without --harness (pass_harness)
 
     @property
     def todo(self) -> list:
@@ -391,6 +403,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
     else:
         suite.run = runs[0] if runs else Pass(LEGACY, name)
     suite.settings.profiles = dict(settings.profiles)
+    suite.line_harness = pass_harness(suite.run, harness, settings)
     parser, bench_parser = _parser(), _bench_parser()
     # Profiles and prices first, so a line may use one defined further down.
     for n, raw in enumerate(lines, 1):
@@ -428,8 +441,8 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
             a = parser.parse_args(shlex.split(text))
             e.problem, e.mode, e.profile, e.model = a.problem, a.mode, a.profile, a.model
             e.variant, e.max_minutes = a.variant, a.max_minutes
-            e.harness = a.harness or line_harness(harness, settings,
-                                                  local=not e.model or bool(suite.settings.profile_for_model(e.model)))
+            local = not e.model or bool(suite.settings.profile_for_model(e.model))
+            e.harness = a.harness or (suite.line_harness if local else "kilo")
             if e.profile and e.model:
                 e.error = "use either -p or -m"
             if e.harness == "pi" and e.model and not settings.profile_for_model(e.model):
@@ -902,6 +915,7 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
         run_ref: str = "", verbose: bool = False) -> int:
     """`bonsai eval run <suite>`: work through the latest unfinished pass, else a new one
     (`fresh`: a new one anyway; `run_ref`: that pass). `list_only`: show it, start nothing."""
+    wanted = harness
     harness = line_harness(harness, settings)
     if list_only:   # show the latest pass (or --pass), never start one
         # --pass takes any unique part of a pass id; entries match the full one
@@ -914,10 +928,13 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
         if suite.todo:
             again = f" --pass {suite.run.id}" if run_ref and suite.run else ""
             ui.hint(f"start or continue:  bonsai eval run {name}{again}"
-                    + (f"   (lines without --harness run on {harness})" if harness else ""))
+                    + f"   (lines without --harness run on {suite.line_harness})")
         return 0
     target, is_new = resolve_pass(root, name, ref=run_ref, fresh=fresh)
     suite = parse(root, name, settings, harness=harness, suite_run=target.id)
+    if wanted and not is_new and suite.line_harness != harness:
+        ui.warn(f"pass {target.id} runs lines without --harness on {suite.line_harness}, as it started; "
+                f"--new starts a pass on {harness}")
     entries = suite.entries
     est = estimates(root, suite)
     show(suite, about=True, est=est)
@@ -983,7 +1000,8 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
                ("? Its cloud runs cost money." if cloud else "?")
     if sys.stdin.isatty() and not ui.confirm(question, default=not cloud, assume_yes=assume_yes):
         return 0
-    target.status, target.finished, target.harness = "running", "", harness
+    target.status, target.finished = "running", ""
+    target.harness = suite.line_harness
     target.entries = len(entries)
     target.started = target.started or datetime.now().isoformat(timespec="seconds")
     write_pass(root, target)

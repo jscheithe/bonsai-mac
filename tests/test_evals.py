@@ -619,6 +619,22 @@ class SuiteTests(_EvalBase):
         (rdir / "run.json").write_text(json.dumps(info))
         return rdir
 
+    def test_lines_without_harness_keep_the_harness_their_pass_started_with(self):
+        from bonsai.config import Settings
+        (self.root / "suites" / "h.txt").write_text("hello --mode single -p long\n"
+                                                     "hello --mode single -p long --harness kilo\n")
+        old = self.suites.Pass("p-old", "h", started="2026-12-05T15:32:36", status="stopped", harness="kilo")
+        self.suites.write_pass(self.root, old)
+        with mock.patch.object(self.suites, "line_harness", return_value="pi"):   # today: Pi first
+            suite = self.suites.parse(self.root, "h", Settings.load(), suite_run="p-old")
+            self.assertEqual([e.harness for e in suite.entries], ["kilo", "kilo"])
+            new = self.suites.new_pass(self.root, "h")
+            suite = self.suites.parse(self.root, "h", Settings.load(), suite_run=new.id)
+            suite.run = new
+            self.assertEqual(self.suites.pass_harness(new, "", Settings.load()), "pi")
+        legacy = self.suites.Pass(self.suites.LEGACY, "h")
+        self.assertEqual(self.suites.pass_harness(legacy, "pi", Settings.load()), "kilo")
+
     def test_report_of_a_pass(self):
         from bonsai.evals import suitereport
         (self.root / "suites" / "small.txt").write_text("# two lines\nhello --mode single -p long\n"

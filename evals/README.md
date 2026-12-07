@@ -84,7 +84,9 @@ Ctrl-C stops it; the same command continues that pass. When the last pass is
 complete, the same command starts a new pass (`--new` starts one early, `--pass`
 selects a specific pass). Two runs in a row that fail within two minutes stop the
 suite, since that points at the setup. A line without `--harness` runs on the
-harness bonsai picks (Pi if installed), a line with a cloud `-m` model on Kilo.
+harness its pass started with: a new pass takes the one bonsai picks (Pi if
+installed) and records it, passes from before Pi count as Kilo's. A line with a
+cloud `-m` model runs on Kilo.
 
 A failed eval run ends its entry for that pass: the table shows it as `failed`
 and the pass can finish without retrying it. The next pass, which the same

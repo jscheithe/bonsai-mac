@@ -17,6 +17,9 @@ simpler.
   `evals/passes/` (run.json keeps naming it `suite_run`).
 - `"harness"` in config.json defaults to `auto`: Pi if installed, else Kilo.
   Set `"harness": "kilo"` to keep Kilo when both are installed.
+- A suite line without `--harness` runs on the harness its pass recorded when
+  it started; existing passes (and older ones without a record) stay Kilo's,
+  so their runs keep counting. New passes take the current default.
 - Pi's per-project config moved out of `.bonsai/harness/pi*/` to
   `~/.local/state/bonsai/pi/`. The old folders can be deleted; task sessions
   stay in `.bonsai/harness/pi/sessions`.
