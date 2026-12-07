@@ -15,6 +15,9 @@ simpler.
   lines and passes, `bonsai eval report <suite>` writes a pass's report. A pass
   through a suite is called a pass everywhere, and `evals/suite-runs/` is now
   `evals/passes/` (run.json keeps naming it `suite_run`).
+- `bonsai eval list` shows each suite's latest pass as its progress and, unless it
+  is complete, its status; the pass id moved to `eval list <suite>`, so the
+  description gets the rest of the line.
 - `"harness"` in config.json defaults to `auto`: Pi if installed, else Kilo.
   Set `"harness": "kilo"` to keep Kilo when both are installed.
 - A suite line without `--harness` runs on the harness its pass recorded when

@@ -17,10 +17,9 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 
-from . import events, harness as harnesses, server, steer, summary, ui
+from . import events, harness as harnesses, server, steer, ui
 from .config import Settings
 from .plan import PlanError, ensure_dir, open_for_write
 

@@ -19,6 +19,10 @@ from bonsai import ui  # noqa: E402
 ui.COLOR = False
 ui.TTY = False
 
+# No test waits for an answer. Run from a terminal, stdin is one, and a prompt (ui.confirm,
+# ui.choose) would wait for a key; on CI it is not. Every test sees what CI sees.
+sys.stdin = open(os.devnull)
+
 FIXTURES = Path(__file__).parent / "fixtures"
 FAKE_KILO = Path(__file__).parent / "fake_kilo.py"
 

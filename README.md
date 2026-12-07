@@ -67,6 +67,11 @@ from the task's newest checkpoint. Each session shows the model's thinking (`∴
 (`│`) and a summary; at the end a table lists every session. What the output means, limits and
 stopping rules: the [user guide](https://jscheithe.github.io/bonsai-mac/guide.html#tasks).
 
+<img src="docs/images/task-end.svg" alt="The end of a bonsai task run: a table of its sessions, trends per session, and the plan-complete summary" width="820">
+
+<sub>An illustrative run: the numbers resemble overnight runs of the
+parson-json-pointer eval, and every line is bonsai's own output.</sub>
+
 ## Why it works this way
 
 - **Fresh sessions, never compaction.** A summary written by a 2-bit model is lossy and slow; a plan
@@ -89,6 +94,8 @@ Each choice is explained with its numbers in the [docs](https://jscheithe.github
 and [measurements](docs/measurements.md).
 
 ## Commands
+
+<img src="docs/images/help.svg" alt="bonsai's overview of its commands" width="720">
 
 | command | what it does |
 |---|---|

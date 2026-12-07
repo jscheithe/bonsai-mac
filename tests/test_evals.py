@@ -197,8 +197,8 @@ class EvalTests(_EvalBase):
         self.assertTrue(failed.exists())
 
         deleted = []
-        with mock.patch.object(evals.report.cfg, "find_kilo", return_value=Path("/bin/kilo")), \
-                mock.patch.object(evals.report.kilo, "delete_session", side_effect=lambda k, sid: deleted.append(sid)):
+        with mock.patch.object(evals.clean.cfg, "find_kilo", return_value=Path("/bin/kilo")), \
+                mock.patch.object(evals.clean.kilo, "delete_session", side_effect=lambda k, sid: deleted.append(sid)):
             rc, out = self.capture(evals.clean.clean, self.root, [], assume_yes=True)
         self.assertEqual(rc, 0, out)
         self.assertEqual([p.name for p in sorted(runs.iterdir())], [done.name, live.name])
@@ -755,6 +755,9 @@ class SuiteTests(_EvalBase):
         self.assertIn("2/5 done", out)
         self.assertIn("A test suite", out)
         self.assertIn("latest pass", out)
+        latest = self.suites.read_passes(self.root, "nightly")[-1].id
+        self.assertNotIn(latest, out)                        # the id is in `eval list nightly`; the
+        self.assertNotIn("complete", out)                    # description gets the room
 
         rc, out = self.capture(self.suites.list_suite, self.root, "nightly", Settings.load())
         self.assertIn("Passes", out)

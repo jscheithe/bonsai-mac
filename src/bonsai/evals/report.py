@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .. import config as cfg
-from .. import kilo, ui
+from .. import ui
 from ..plan import Plan
 from ..secretscan import scan_tree
 from ..summary import session_result, session_table

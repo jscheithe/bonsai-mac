@@ -441,7 +441,7 @@ def cmd_autostart(a, s: Settings) -> int:
 
 
 def cmd_eval(a, s: Settings) -> int:
-    from .evals import analyze, authoring, clean, collection, report, run, share, suites
+    from .evals import analyze, authoring, clean, collection, report, share, suites
     from .evals.collection import EvalError
     unsafe = bool(getattr(a, "unsafe_no_sandbox", False))
     try:

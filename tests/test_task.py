@@ -164,7 +164,6 @@ class TaskLoopTests(IsolatedTest):
         self.assertIn("fresh session", guard(finish))
 
     def test_context_guard(self):
-        from bonsai import events
         from bonsai.task import ContextGuard
         long = self.settings.profile("long")                      # 96K, 8K output reserve
         guard = ContextGuard.for_profile(long)
@@ -712,7 +711,6 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(summary.run_summary([], 98304), [])
 
     def test_our_own_abort_is_not_an_error(self):
-        from bonsai import events
         st = events.Stats()
         aborted = {"type": "error", "error": {"name": "MessageAbortedError", "data": {"message": "Aborted"}}}
         cut = {"type": "tool_use", "part": {"tool": "bash", "state": {"status": "error", "input": {}}}}
@@ -723,7 +721,6 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(st.errors, ["Aborted"])
 
     def test_cached_input_is_counted_and_labelled(self):
-        from bonsai import events
         st = events.Stats()
         st.add({"type": "step_finish", "part": {"tokens": {"total": 28000, "input": 1200, "output": 300,
                                                           "cache": {"read": 26500, "write": 0}}}})
@@ -732,7 +729,6 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(st.as_dict()["cache_read_tokens"], 26500)
 
     def test_no_memory_lines_off_macos(self):
-        from bonsai import events
         st = events.Stats()
         self.assertEqual(summary.memory_bits(st), [])
         self.assertNotIn("memory", [k for k, _ in summary.session_details(st, 98304)])

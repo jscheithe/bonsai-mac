@@ -247,7 +247,7 @@ class CliTests(IsolatedTest):
 
     def test_status_fits_the_terminal(self):
         from types import SimpleNamespace as N
-        from bonsai import kilo, runners, server
+        from bonsai import runners, server
         proj = self.home / "s/bonsai/evals/runs/2026-12-04-1102-m1pro-16g-parson-json-pointer-multi-long/repo"
         Plan(proj).create("goal")
         mem = N(wired=int(11.6 * 2**30), free=2**30, swap_used=3 * 2**30, pressure="warn")

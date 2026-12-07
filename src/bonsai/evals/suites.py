@@ -665,13 +665,14 @@ def _bench_detail(info: dict, sizes: bool = True) -> str:
 
 
 def suites_table(root: Path, settings: Settings) -> None:
-    """The suites of a collection with the progress of their latest pass (`bonsai eval list`)."""
+    """The suites of a collection with the progress of their latest pass (`bonsai eval list`).
+    The pass's id and dates are in `bonsai eval list <suite>`; here the description gets the room."""
     rows = []
     for name in names(root):
         try:
             suite = parse(root, name, settings)
         except EvalError as exc:
-            rows.append([ui.accent(name), ui.error_text(str(exc)), "", ""])
+            rows.append([ui.accent(name), ui.error_text(str(exc)), ""])
             continue
         bad = sum(1 for e in suite.entries if e.error) + len(suite.errors)
         progress = f"{suite.done}/{len(suite.entries)} done"
@@ -679,13 +680,16 @@ def suites_table(root: Path, settings: Settings) -> None:
             progress += f" · {suite.failed} failed"
         if bad:
             progress += f" · {bad} invalid"
-        last = ""
         if suite.run is not None and suite.run.id != LEGACY:
-            last = f"{suite.run.id} {pass_status(root, suite.run)}"
-        rows.append([ui.accent(name), progress, ui.muted(last),
-                     ui.muted(ui.shorten(suite.about[0], 60) if suite.about else "")])
+            status = pass_status(root, suite.run)
+            if status != "complete":                     # a complete pass: its count says so
+                progress += f" · {status}"
+        rows.append([ui.accent(name), progress, suite.about[0] if suite.about else ""])
     if rows:
-        ui.table(["suite", "latest pass", "", ""], rows, align="llll", indent=4)
+        used = 4 + sum(max(ui.visible_len(r[i]) for r in rows + [["suite", "latest pass"]]) + 2 for i in (0, 1))
+        room = max(24, ui.width() - used)
+        rows = [r[:2] + [ui.muted(ui.shorten(r[2], room))] for r in rows]
+        ui.table(["suite", "latest pass", ""], rows, align="lll", indent=4)
         ui.hint("its lines and passes:  bonsai eval list <suite>      start or continue:  bonsai eval run <suite>")
     else:
         ui.hint(f"none yet: put run lines in {ui.home_path(suites_dir(root))}/<name>.txt")
