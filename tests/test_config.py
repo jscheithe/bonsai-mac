@@ -26,10 +26,22 @@ class ProfileTests(unittest.TestCase):
         self.assertIn(cfg.DEFAULT_PROFILE, cfg.PROFILES)
         self.assertIn(cfg.DEFAULT_TASK_PROFILE, cfg.PROFILES)
 
+    def test_task_default_depends_on_the_harness(self):
+        s = cfg.Settings()
+        self.assertEqual(s.task_profile_for("pi"), cfg.DEFAULT_TASK_PROFILE)
+        self.assertEqual(s.task_profile_for(), cfg.DEFAULT_TASK_PROFILE)
+        self.assertEqual(s.task_profile_for("kilo"), cfg.KILO_TASK_PROFILE)
+        from bonsai import harness
+        for name in ("pi", "kilo"):    # the default leaves the work at least 30K tokens
+            self.assertGreater(harness.get(name).room(cfg.PROFILES[s.task_profile_for(name)]), 30_000)
+        s.task_profile = "max"          # config.json's "task_profile" wins on both
+        self.assertEqual((s.task_profile_for("pi"), s.task_profile_for("kilo")), ("max", "max"))
+
     def test_defaults_are_never_experimental(self):
         self.assertTrue(cfg.PROFILES["max"].experimental)
         self.assertFalse(cfg.PROFILES[cfg.DEFAULT_PROFILE].experimental)
         self.assertFalse(cfg.PROFILES[cfg.DEFAULT_TASK_PROFILE].experimental)
+        self.assertFalse(cfg.PROFILES[cfg.KILO_TASK_PROFILE].experimental)
         # a config.json can still change the flag, like any other profile key
         changed = cfg.profile_override(cfg.PROFILES, "max", {"experimental": False})
         self.assertFalse(changed.experimental)

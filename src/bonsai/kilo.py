@@ -139,7 +139,7 @@ def install_agent_files(settings: Settings) -> list[tuple[Path, bool]]:
     """Write the agent and command files. Returns [(path, changed), …]."""
     from .plan import TARGET_PCT
 
-    task_model = settings.profile(settings.task_profile).model_ref
+    task_model = settings.profile(settings.task_profile_for("kilo")).model_ref
     results = []
     for rel, source in MANAGED_FILES.items():
         target = cfg.kilo_config_dir() / rel

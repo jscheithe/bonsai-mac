@@ -261,7 +261,7 @@ def cmd_profiles(a, s: Settings) -> int:
         tags = []
         if p.name == s.default_profile:
             tags.append("code")
-        if p.name == s.task_profile:
+        if p.name == s.task_profile_for(h.name):
             tags.append("task")
         tag = ui.leaf(" ← " + ", ".join(tags)) if tags else ""
         use = (ui.warn_text("experimental") + "; " + p.use) if p.experimental else p.use
@@ -628,7 +628,8 @@ def build_parser() -> argparse.ArgumentParser:
              formatter_class=argparse.RawDescriptionHelpFormatter)
     sp.add_argument("goal", nargs="*", help="what to build and how to verify it (omit to resume)")
     sp.add_argument("--restart", action="store_true", help="archive the existing plan and start a new one")
-    sp.add_argument("-p", "--profile", help=PROFILE_HELP.format(key="task_profile", default="long"))
+    sp.add_argument("-p", "--profile", help="local profile (default: task_profile in config.json, normally "
+                                                "`fast` with Pi and `long` with Kilo)")
     sp.add_argument("-m", "--model", help=MODEL_HELP)
     sp.add_argument("-d", "--dir", default=".", help="project directory (default: current)")
     sp.add_argument("--max-iter", type=int, default=30, help="stop after N sessions (default 30)")
@@ -733,7 +734,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("name", metavar="problem|suite", help="what to run (see `bonsai eval list`)")
     e.add_argument("--mode", choices=("multi", "single"), default=None,
                    help="problem: multi is the bonsai task loop (default), single one agent session")
-    e.add_argument("-p", "--profile", help="problem: local profile (default: problem.json's, else task_profile)")
+    e.add_argument("-p", "--profile", help="problem: local profile (default: problem.json's, else the task default)")
     e.add_argument("-m", "--model", help="problem: " + MODEL_HELP)
     e.add_argument("--variant", default=None, help="problem: " + VARIANT_HELP)
     e.add_argument("--max-minutes", type=float,

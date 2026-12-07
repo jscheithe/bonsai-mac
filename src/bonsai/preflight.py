@@ -45,7 +45,7 @@ def resolve_target(settings: Settings, k: Path | None, profile: str = "", model:
         ui.fail("use either --profile (local model) or --model (any Kilo model), not both")
         raise SystemExit(2)
     if not model:
-        return Target.local(settings.profile(profile or default_profile or settings.task_profile))
+        return Target.local(settings.profile(profile or default_profile or settings.task_profile_for()))
     if settings.profile_for_model(model):
         return Target.local(settings.profile_for_model(model))
     if k is None:

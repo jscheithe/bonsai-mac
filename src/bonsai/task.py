@@ -461,7 +461,9 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     opts.harness = h.name
     h.require()
     k = cfg.find_kilo()
-    target = preflight.resolve_target(settings, k, opts.profile, opts.model, announce=not opts.quiet_preflight)
+    target = preflight.resolve_target(settings, k, opts.profile, opts.model,
+                                     default_profile=settings.task_profile_for(h.name),
+                                     announce=not opts.quiet_preflight)
     profile = target.profile
     if h.supports(target):
         ui.fail(h.supports(target))
@@ -486,6 +488,10 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     if profile is not None and profile.context < 90_000:
         ui.info(f"{profile.name} has a {profile.context // 1024}K window: a session ends near "
                 f"{ui.tokens(h.context_limit(profile))} tokens and the next resumes from the checkpoint")
+    if profile is not None and profile.wired_gb >= 13 and not profile.experimental \
+            and not opts.quiet_preflight:
+        ui.hint(f"{profile.name} wires ~{profile.wired_gb:.1f} GB: close browsers and other big apps, "
+                "or use `-p long` while you work on this Mac")
 
     # 2. Server and model.
     if not runners.local_model_free(target, exclusive=False):

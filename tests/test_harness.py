@@ -53,8 +53,8 @@ class HarnessNameTests(unittest.TestCase):
                                                        "reasoning_budget": 2048})
         self.assertEqual(harness.get("kilo").context_limit(fast48b), 49152 - 8192 - 2048)   # the 39K of harness-16g
         self.assertEqual(harness.get("pi").context_limit(fast48b), 49152 - 4096 - 2048)
-        lite = cfg.PROFILES["lite"]
-        self.assertEqual(harness.get("pi").context_limit(lite), 49152 - 3072 - 2048)
+        lite = cfg.PROFILES["lite"]       # same output limit and budget as fast48b, now `fast`
+        self.assertEqual(harness.get("pi").context_limit(lite), 49152 - 4096 - 2048)
 
     def test_overflow_errors_are_recognised(self):
         self.assertTrue(harness.is_overflow("the request exceeds the available context size, try increasing it"))

@@ -124,18 +124,23 @@ class Profile:
 
 DOT = "·"
 
-# Numbers from the measurements in docs/measurements.md (16 GB M1 Pro). `long` and
-# `max`: wired peaks seen in overnight task runs, which run higher than a short benchmark.
+# Numbers from the measurements in docs/measurements.md (16 GB M1 Pro). Wired: peaks seen in
+# overnight task runs, which run higher than a short benchmark (`fast64`: benchmark only).
+# Every profile has an 8K output limit and a 2K reasoning budget: with 4K/1K, 13-25% of
+# steps at 25-40K context were cut off (debug-16g), with 2K 2-8%.
 PROFILES: dict[str, Profile] = {
     p.name: p
     for p in (
-        Profile("fast", 49152, "f16", 4096, 1024, 13.3, "8.7 → 7.9 tok/s",
-                "fastest; close browsers and other big apps"),
-        Profile("lite", 49152, "q4_0", 4096, 1024, 10.6, "8.3 → 5.8 tok/s",
-                "everyday default; leaves ~4 GB for a browser"),
-        Profile("long", 98304, "q4_0", 8192, 2048, 12.8, "6.5 → 3.1 tok/s",
-                "long tasks (default for `bonsai task`)"),
-        Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "5.8 tok/s at 24K",
+        Profile("lite", 49152, "q4_0", 8192, 2048, 10.6, "8.4 → 4.5 tok/s",
+                "leaves ~4 GB for a browser"),
+        Profile("fast", 49152, "f16", 8192, 2048, 13.3, "8.5 → 7.4 tok/s",
+                "fastest; close browsers and big apps"),
+        Profile("long", 98304, "q4_0", 8192, 2048, 12.2, "7.0 → 3.3 tok/s",
+                "tasks while you use the Mac; Kilo's task default"),
+        Profile("fast64", 65536, "f16", 8192, 2048, 13.3, "8.5 → 6.2 tok/s",
+                "f16, larger window; untested in tasks",
+                experimental=True, ubatch=256),
+        Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "8.3 → 2.5 tok/s",
                 "largest window; can stall a 16 GB Mac", experimental=True),
     )
 }
@@ -143,7 +148,12 @@ PROFILES: dict[str, Profile] = {
 SAMPLING_KEYS = ("temp", "top_p", "top_k", "min_p", "presence_penalty", "repeat_penalty")
 
 DEFAULT_PROFILE = "lite"
-DEFAULT_TASK_PROFILE = "long"
+# `bonsai task`: f16 at 48K decodes 20-50% faster than q4_0 at the depths task sessions reach
+# and passed in 3.9 h where `long` took 5.9-8.5 h (harness-16g, Pi). Kilo's ~15K prompt leaves
+# too little of a 48K window (debug-16g: `fast` and `lite` restarted tasks at full context),
+# so with Kilo the default is `long`. config.json's "task_profile" overrides both.
+DEFAULT_TASK_PROFILE = "fast"
+KILO_TASK_PROFILE = "long"
 HARNESSES = ("auto", "pi", "kilo")   # auto: Pi if installed, else Kilo (see harness.choose)
 DEFAULT_HARNESS = "auto"
 
@@ -213,7 +223,7 @@ class Settings:
     llama_swap: str = ""        # empty = detect
     model: str = ""             # empty = detect
     default_profile: str = DEFAULT_PROFILE
-    task_profile: str = DEFAULT_TASK_PROFILE
+    task_profile: str = ""      # empty: DEFAULT_TASK_PROFILE, or KILO_TASK_PROFILE on Kilo
     harness: str = DEFAULT_HARNESS  # "auto", "pi" or "kilo"
     idle_unload_minutes: int = 60
     status_minutes: int = 10     # a status line during long sessions (speed, context, memory); 0 = off
@@ -299,6 +309,12 @@ class Settings:
         if name not in self.profiles:
             raise ConfigError(f"unknown profile '{name}' (choose from: {', '.join(self.profiles)})")
         return self.profiles[name]
+
+    def task_profile_for(self, harness: str = "") -> str:
+        """The profile `bonsai task` uses on `harness` ("pi", "kilo") unless -p names one."""
+        if self.task_profile:
+            return self.task_profile
+        return KILO_TASK_PROFILE if harness == "kilo" else DEFAULT_TASK_PROFILE
 
     def profile_for_model(self, model: str) -> Profile | None:
         model_id = model.split("/", 1)[-1]

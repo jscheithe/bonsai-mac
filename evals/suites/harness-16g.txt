@@ -19,6 +19,7 @@
 #   than fast's 3 GiB of f16 KV. Which half's dequantization costs the speed?
 #   (A 128K K q8_0/V q4_0 test long ago halved prefill: watch prefill too.)
 # fast64: f16 at 64K, 1 GiB more KV than fast; only safe if -ub 256 saves that.
+#   (Defined here first; now a built-in experimental profile with the same settings.)
 # max: -ub 256 (then its default; reverted after this showed no saving):
 #   confirm the flat wired memory at more sizes.
 # fast48b: fast's 48K f16 window with long's output reserve and reasoning budget,
@@ -26,7 +27,6 @@
 profile fast-ub256 {"context": 49152, "kv": "f16", "output": 4096, "reasoning_budget": 1024, "wired_gb": 12.5, "ubatch": 256}
 profile kf16-vq4 {"context": 65536, "kv": "f16", "kv_v": "q4_0", "output": 8192, "reasoning_budget": 2048, "wired_gb": 12.5, "ubatch": 256}
 profile kq4-vf16 {"context": 65536, "kv": "q4_0", "kv_v": "f16", "output": 8192, "reasoning_budget": 2048, "wired_gb": 12.5, "ubatch": 256}
-profile fast64 {"context": 65536, "kv": "f16", "output": 8192, "reasoning_budget": 2048, "wired_gb": 13.3, "ubatch": 256, "experimental": true}
 profile fast48b {"context": 49152, "kv": "f16", "output": 8192, "reasoning_budget": 2048, "wired_gb": 13.0}
 
 # 1. Benchmarks (~3 h): one cold prompt per size.

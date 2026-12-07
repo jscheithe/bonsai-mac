@@ -46,7 +46,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     h.require()
     k = cfg.find_kilo()
     target = resolve_target(settings, k, profile_name, model,
-                            default_profile=spec.get("profile") or settings.task_profile)
+                            default_profile=spec.get("profile") or settings.task_profile_for(harness))
     if h.supports(target):
         raise EvalError(h.supports(target))
     prompt = (pdir / spec.get("prompt", "PROMPT.md")).read_text()
