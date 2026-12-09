@@ -160,6 +160,15 @@ problem, most likely together with a moving wallpaper's video buffers).
   above them, profiles and prices it defines, benchmark time and the sum of its
   time limits, its passes and where they are written up. Without a name, every
   problem and suite in one line each.
+- `bonsai eval summary` writes `evals/runs/README.md`, every run and benchmark
+  in one page without a model: a section per machine, the M1 Pro 16 GB first,
+  with the agent runs grouped by problem, mode and setup (runs, how many passed
+  every check, median hidden tests, time, sessions, speed, peak wired memory,
+  unfinished runs) and the benchmarks by profile and prompt size; then every
+  run in one table, newest first, linked to its report. A README, so GitHub
+  shows it under the runs' file list; no date in it, so it changes only with
+  the results; `--check` says whether it is up to date. `bonsai eval share`
+  leaves it out (every pull request would change it).
 - `evals/capabilities-draft.md`: the outline of "What Bonsai 2.5 can and
   can't do with bonsai-mac", to be completed after runs of the new problems.
 

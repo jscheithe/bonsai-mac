@@ -11,10 +11,11 @@ evals/
     problem.json         repo + commit, checks, allowed files, limits
     PROMPT.md            the prompt (the goal, for multi-session runs)
     check/               hidden tests the agent never sees, and reference.patch
-  suites/<name>.txt      a queue of runs (`bonsai eval run <suite>`)
+  suites/<name>.txt      a queue of runs (`bonsai eval run <suite>`); legacy/: retired ones
   passes/<name>/         one file per pass through a suite, with its status;
                          <pass>/report.md and analysis.md (`bonsai eval report <suite>`)
   benches/<suite>/       results of a suite's `bench` lines, one JSON file each
+  runs/README.md         every run and benchmark in one page, by machine (`bonsai eval summary`)
   runs/<run-id>/         one run: <date>-<machine>-<problem>-<mode>-<profile>,
                          e.g. 2026-12-03-2019-m1pro-16g-parson-json-pointer-multi-long
     run.json, report.md  settings, versions, status, metrics, check results
@@ -215,6 +216,23 @@ The hidden checks aren't tamper-proof: the agent's sandbox doesn't restrict read
 outside your home folder (Kilo's restricts none).
 So the report scans every tool call for the problem's folder, `reference.patch`
 and other runs, and lists hits under "Possible access to hidden checks".
+
+## All runs in one page
+
+[`runs/README.md`](runs/README.md) sums up every run and benchmark in the
+collection: one section per machine (the M1 Pro 16 GB first), with the agent
+runs aggregated by problem, mode and setup (how many passed every check, hidden
+tests, time, sessions, speed, peak wired memory) and the benchmarks by profile
+and prompt size, then every run in one table, newest first, linked to its
+report. `bonsai eval summary` writes it from `run.json` and the benchmark files,
+without a model; `--check` says whether it is up to date.
+
+It is a Markdown file in `runs/` because GitHub shows a folder's README under
+its file list, so whoever opens the runs sees it first, and because the
+repository is where the runs are: the HTML docs are built from the code and
+published separately. It carries no date, so it only changes when the results
+do. `bonsai eval share` doesn't send it, since every pull request would change
+it; after merging results, run `bonsai eval summary` and commit the page.
 
 ## Sharing your results
 

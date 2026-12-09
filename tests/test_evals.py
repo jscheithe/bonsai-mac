@@ -1302,3 +1302,60 @@ class InfoTests(unittest.TestCase):
         path.write_text("# The suite.\n# More.\n\nprofile x {}\n# 1. First group. Details.\na\nb\n\n"
                         "# 2) Second\n# group\nc\n")
         self.assertEqual(_sections(path), {6: "First group.", 7: "First group.", 11: "Second group"})
+
+
+class SummaryTests(IsolatedTest):
+    def _run(self, rid, machine, tag, problem="hello", status="complete", hidden=(3, 3), seconds=3600, **extra):
+        rdir = self.root / "runs" / rid
+        rdir.mkdir(parents=True)
+        checks = [{"name": "make test", "passed": True, "summary": "Tests passed: 10"}]
+        if hidden:
+            checks.append({"name": "hidden tests", "passed": hidden[0] == hidden[1],
+                           "summary": f"tests: {hidden[0]} passed, {hidden[1] - hidden[0]} failed"})
+        info = {"id": rid, "problem": problem, "mode": "multi", "profile": "fast", "harness": "pi",
+                "status": status, "machine": machine, "seconds": seconds, "checks": checks,
+                "metrics": {"seconds": seconds, "sessions": 4, "avg_tok_per_s": 8.0, "peak_wired_gb": 12.5},
+                **({"machine_tag": tag} if tag else {}), **extra}
+        (rdir / "run.json").write_text(json.dumps(info))
+        (rdir / "report.md").write_text("# report\n")
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "evals"
+        self._run("2026-12-01-0900-m4-24g-hello-multi-pi-fast", "Apple M4 · 24 GB", "m4-24g")
+        self._run("2026-12-02-0900-m1pro-16g-hello-multi-pi-fast", "Apple M1 Pro · 16 GB", "m1pro-16g",
+                  hidden=(2, 3), seconds=7200)
+        self._run("2026-12-03-0900-m1pro-16g-hello-multi-pi-fast", "Apple M1 Pro · 16 GB", None)
+        self._run("2026-12-04-0900-m1pro-16g-hello-multi-pi-fast", "Apple M1 Pro · 16 GB", "m1pro-16g",
+                  status="interrupted", hidden=None)
+        bench = self.root / "benches" / "16g-profiles"
+        bench.mkdir(parents=True)
+        (bench / "2026-12-05-0900-m1pro-16g-fast.json").write_text(json.dumps({
+            "kind": "bench", "profile": "fast", "context": 49152, "kv": "f16", "machine": "Apple M1 Pro · 16 GB",
+            "machine_tag": "m1pro-16g", "results": [
+                {"target_tokens": 4000, "decode_tps": 8.9, "prefill_tps": 64.8, "peak_wired_gb": 12.3},
+                {"target_tokens": 32000, "decode_tps": 7.6, "prefill_tps": 56.0, "peak_wired_gb": 12.7}]}))
+
+    def test_grouped_by_machine_m1_pro_first_then_every_run(self):
+        from bonsai.evals import summary
+        text = summary.render(self.root)
+        self.assertLess(text.index("### Apple M1 Pro · 16 GB (`m1pro-16g`)"), text.index("### Apple M4 · 24 GB"))
+        # two finished runs on the M1 Pro (one without a machine tag), one interrupted
+        self.assertIn("| hello | multi | fast · pi | 2 | 1/2 | 2.5/3 | 1.5 h | 4 | 8.0 | 12.5 | 1 |", text)
+        self.assertIn("| fast | 48K | f16 | 1 | 8.9 | 7.6 | 65 | 12.7 |", text)
+        self.assertIn("[2026-12-01-0900](2026-12-01-0900-m4-24g-hello-multi-pi-fast/report.md)", text)
+        self.assertIn("| interrupted | 1/1 | – |", text)
+        all_runs = text[text.index("## All runs"):]
+        self.assertLess(all_runs.index("2026-12-04"), all_runs.index("2026-12-01"))     # newest first
+
+    def test_written_unchanged_and_checked(self):
+        from bonsai.evals import summary
+        rc, out = self.capture(summary.write, self.root, check=True)
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.capture(summary.write, self.root)[0], 0)
+        first = summary.path(self.root).read_text()
+        self.assertEqual(summary.render(self.root), first)       # no date in it: the same files, the same page
+        rc, out = self.capture(summary.write, self.root, check=True)
+        self.assertEqual(rc, 0, out)
+        # the page sits among the runs without being taken for one
+        self.assertEqual(len(evals.collection.run_dirs(self.root)), 4)

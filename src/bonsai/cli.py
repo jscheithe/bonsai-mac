@@ -485,6 +485,9 @@ def cmd_eval(a, s: Settings) -> int:
         if a.eval_cmd == "info":
             from .evals import info
             return info.info(root, a.name or "", s)
+        if a.eval_cmd == "summary":
+            from .evals import summary
+            return summary.write(root, check=a.check)
         if a.eval_cmd == "new":
             return authoring.new_problem(root, a.name, a.repo, a.commit, a.description)
         if a.eval_cmd == "check":
@@ -750,6 +753,11 @@ def build_parser() -> argparse.ArgumentParser:
                                "  bonsai eval info parson-json-pointer # a problem: source, checks, prompt, results",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("name", nargs="?", metavar="problem|suite", help="a problem or suite (see `bonsai eval list`)")
+    e = esub.add_parser("summary", help="every run and benchmark in one page, by machine: evals/runs/README.md",
+                        epilog="examples:\n  bonsai eval summary           # rewrite evals/runs/README.md\n"
+                               "  bonsai eval summary --check   # is it up to date? (exit 1 if not)",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    e.add_argument("--check", action="store_true", help="only say whether the page is up to date (exit 1 if not)")
     e = esub.add_parser("new", help="scaffold a new problem in evals/problems/",
                         epilog="examples:\n  bonsai eval new my-feature --repo https://github.com/owner/project.git"
                                "   # pins its current HEAD",

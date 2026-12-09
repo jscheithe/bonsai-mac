@@ -129,6 +129,14 @@ is a common mistake, and would otherwise fail once per run), and one Ctrl-C stop
 runs are selected, it estimates their cost from earlier analyses with the same model and suggests trying one first,
 so the actual cost is known before sending the rest.</p>
 
+<h2 id="summary">All runs in one page</h2>
+<p><code>bonsai eval summary</code> ([[evals.summary.write]]) writes <code>runs/README.md</code>: a section per machine
+(the M1 Pro 16 GB first, [[evals.summary.FIRST_MACHINE]]) with the agent runs grouped by problem, mode and setup and the
+benchmarks by profile and prompt size, then every run in one table. It is counted from <code>run.json</code> and the
+benchmark files, with no date in it, so it changes only when the results do ([[evals.summary.render]]). It is a README
+so that GitHub shows it under the runs' file list. <code>bonsai eval share</code> leaves it out, because every pull
+request would change it; it is rewritten after results are merged.</p>
+
 <h2 id="suites">Suites</h2>
 <p>A suite file has one <code>bonsai eval run</code> argument line per run. [[evals.suites.parse]] reads it into a
 [[evals.suites.Suite]]:</p>
