@@ -1,0 +1,320 @@
+{
+  "id": "2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite",
+  "problem": "parson-array-find",
+  "mode": "single",
+  "harness": "pi",
+  "profile": "lite",
+  "model": "bonsai/bonsai-lite",
+  "local": true,
+  "context": 49152,
+  "kv": "q4_0",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 60.0,
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-08T13:21:37",
+  "status": "timeout",
+  "bonsai": "0.5.0",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "suite": "local-16g",
+  "suite_entry": "parson-array-find --mode single -p lite --max-minutes 60 --harness pi",
+  "suite_run": "2026-12-08-1300-m1pro-16g",
+  "finished": "2026-12-08T14:21:37",
+  "seconds": 3600,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "test_asan_debug",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 1,
+    "seconds": 3598,
+    "tools": 28,
+    "tool_errors": 3,
+    "input_tokens": 24777,
+    "cache_read_tokens": 568316,
+    "output_tokens": 15140,
+    "cost": 0,
+    "peak_context": 38992,
+    "compactions": 1,
+    "first_compaction": {
+      "session": 1,
+      "step": 24,
+      "tools": 28,
+      "context": 38992,
+      "minutes": 59.2
+    },
+    "context_full": 0,
+    "startup_seconds": 52,
+    "tasks_done": null,
+    "avg_tok_per_s": 5.92,
+    "peak_wired_gb": 10.8,
+    "min_available_gb": 2.02,
+    "swap_growth_gb": 0,
+    "memory_pressure": "normal",
+    "peak_swap_gb": 0.26,
+    "peak_server_footprint_gb": 2.16,
+    "steps": 24,
+    "budget_hits": 1,
+    "length_stops": 0,
+    "reasoning_share": 0.959,
+    "reasoning_chars": 29119,
+    "tool_seconds": 0,
+    "requests": 25,
+    "prefill_seconds": 538,
+    "prefill_tokens": 29792,
+    "decode_seconds": 3009,
+    "decode_tokens": 17184,
+    "decode_by_context": [
+      [
+        0,
+        2920,
+        369.1,
+        6
+      ],
+      [
+        16000,
+        3824,
+        638.9,
+        4
+      ],
+      [
+        24000,
+        4337,
+        778.6,
+        7
+      ],
+      [
+        32000,
+        6103,
+        1222.0,
+        8
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 382",
+      "seconds": 0.6,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden find tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "find tests: 15 passed, 0 failed",
+      "seconds": 0.4,
+      "output": "checks/hidden-find-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [
+    "test_asan_debug"
+  ],
+  "secret_findings": [],
+  "hidden_access": [
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "ls /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/Makefile"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.h"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "wc -l /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c /Users/jakob/s/bonsai/evals/…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "grep -n \"json_value_equals\\|json_array_get_count\\|json_array_get_value\" /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-a…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.c:2370-2449"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.c:1520-1579"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.h"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.c"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && make test 2>&1"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && make test 2>&1"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && ./test; echo \"exit code: $?\""
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && git status --short && git stash && m…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && gcc -O0 -g -Wall -Wextra -std=c89 -p…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && gcc -O0 -g -Wall -Wextra -std=c89 -p…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c:795-869"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && gcc -O0 -g -std=c89 -pedantic-errors…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && make test 2>&1; echo \"exit: $?\""
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c:870-889"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && make test 2>&1; echo \"exit: $?\""
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && gcc -O0 -g -std=c89 -pedantic-errors…"
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nAdd one function to the public API. Declare it in parson.h next to the other\njson_array_* functions and implement it in parson.c:\n\n  int json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index);\n\nRequired semantics:\n- Returns 1 if the array contains an element equal to value according to\n  json_value_equals, otherwise 0.\n- On success, if index is not NULL, writes the position of the first matching\n  element to *index. If nothing matches, *index is left unchanged.\n- Returns 0 if array or value is NULL. index may be NULL.\n- Does not modify the array or the value. The caller keeps ownership of value.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Implement the function.\n2. Add tests to tests.c covering: a match at the first position, a match in the\n   middle, the first of several matches, no match, an empty array, NULL array,\n   NULL value, a NULL index, and equal nested objects and arrays.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the changed files and the test output.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-08T13:22:02Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "3 tasks (T1 declare+implement, T2 tests, T3 full check)",
+        "time": "2026-12-08T13:36:04Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "Declare json_array_find in parson.h and implement in parson.c",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "read ~80 lines, 2 file edits, ~10 lines of implementation",
+      "files": [
+        "parson.h",
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.h",
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.h:195-240",
+        "parson.c:1520-1570"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 362 passed, 0 failed; builds clean with -std=c89 -pedantic-errors",
+        "time": "2026-12-08T13:44:20Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "Add test_array_find to tests.c and register it in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "read ~100 lines of tests.c, write one test function (~80 lines)",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:50-150",
+        "tests.c:775-840"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 378 passed, 0 failed; 16 new assertions from test_array_find; clean -std=c89 -pedantic-errors build",
+        "time": "2026-12-08T13:57:09Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "Full check: all make targets pass and report results",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "run make (test, testcpp, test_hash_collisions); no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "all targets pass: test/testcpp/test_hash_collisions each 378 passed, 0 failed; clean -std=c89 -pedantic-errors build",
+        "time": "2026-12-08T14:00:56Z"
+      }
+    }
+  ],
+  "last_result": "all targets pass: test/testcpp/test_hash_collisions each 378 passed, 0 failed; clean -std=c89 -pedantic-errors build"
+}

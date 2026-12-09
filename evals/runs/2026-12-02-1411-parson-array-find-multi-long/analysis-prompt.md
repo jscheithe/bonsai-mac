@@ -1,7 +1,17 @@
 You are reviewing one run of a small local coding model (Ternary Bonsai 2.5 27B,
-a 2-bit 27B model on a 16 GB Mac) driven by the Kilo agent through `bonsai`.
-In multi-session mode the work is split into one task per fresh session with a
-durable plan in .bonsai/ (state.json, PLAN.md, JOURNAL.jsonl).
+a 2-bit 27B model on a 16 GB Mac) driven by a coding agent (Kilo or Pi; see
+run.json `harness`) through `bonsai`. In multi-session mode the work is split
+into one task per fresh session with a durable plan in .bonsai/ (state.json,
+PLAN.md, JOURNAL.jsonl).
+
+How to read the data:
+- The runner ends sessions on purpose: when the task is done, when the context
+  is nearly full, or at a time limit. Such a session exits non-zero (often -15)
+  with `ended_early` set; that is not a failure. Only metrics.failed_sessions
+  counts failures.
+- "Where the time went" below is measured from the model server's log. Use it
+  for any claim about time; do not derive time from the session table.
+- Generation slows as the context fills; a slow session is often a deep one.
 
 Write a concise markdown report with these sections:
 
@@ -20,7 +30,9 @@ Write a concise markdown report with these sections:
 5. **What to change in bonsai**: concrete, small changes to the agent prompt,
    task sizing, profiles or runner that would most likely have improved this run.
 
-Be specific and skeptical; do not restate the bundle.
+Be specific and skeptical; do not restate the bundle. Before you name the root
+cause of a failed check, quote the lines of the patch that produce it and trace
+the failing case through them. Say so when you could not.
 
 ---
 ## Prompt
@@ -125,6 +137,8 @@ Process:
   "hidden_access": []
 }
 ```
+## Where the time went (model server log and session logs)
+- thinking: 89% of the generated text was reasoning; 3 of 86 steps hit the reasoning budget, 0 stopped at the output limit
 ## Check outputs
 ```
 $ make test >/dev/null && ./test

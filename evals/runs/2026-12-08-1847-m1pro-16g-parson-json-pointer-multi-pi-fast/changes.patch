@@ -1,0 +1,342 @@
+diff --git a/parson.c b/parson.c
+index d0bbee0..e5c10df 100644
+--- a/parson.c
++++ b/parson.c
+@@ -1604,6 +1604,186 @@ JSON_Value * json_value_get_parent (const JSON_Value *value) {
+     return value ? value->parent : NULL;
+ }
+ 
++/* JSON Pointer API (RFC 6901) */
++
++/* Decodes a pointer token into out (out must have room for token_len + 1 bytes).
++ * ~1 decodes to '/', ~0 decodes to '~'. Any other '~' escape is invalid.
++ * Returns 1 on success, 0 for an invalid escape. */
++static int json_pointer_decode_token(const char *token, size_t token_len, char *out) {
++    size_t i = 0;
++    size_t out_i = 0;
++
++    while (i < token_len) {
++        if (token[i] == '~') {
++            if (i + 1 >= token_len) {
++                return 0; /* trailing '~' without escape character */
++            }
++            if (token[i + 1] == '1') {
++                out[out_i++] = '/';
++                i += 2;
++            } else if (token[i + 1] == '0') {
++                out[out_i++] = '~';
++                i += 2;
++            } else {
++                return 0; /* invalid escape */
++            }
++        } else {
++            out[out_i++] = token[i];
++            i++;
++        }
++    }
++    out[out_i] = '\0';
++    return 1;
++}
++
++/* Parses a decimal array index: digits only, no leading zeros except "0".
++ * Returns 1 on success and stores the index in *index, 0 otherwise
++ * (empty token, non-digit, leading zero, or overflow). */
++static int json_pointer_parse_index(const char *token, size_t token_len, size_t *index) {
++    size_t i;
++
++    if (token_len == 0) {
++        return 0;
++    }
++    for (i = 0; i < token_len; i++) {
++        if (token[i] < '0' || token[i] > '9') {
++            return 0;
++        }
++    }
++    if (token_len > 1 && token[0] == '0') {
++        return 0;
++    }
++    *index = 0;
++    for (i = 0; i < token_len; i++) {
++        size_t digit = (size_t)(token[i] - '0');
++        if (*index > ((size_t)-1 - digit) / 10) {
++            return 0; /* index would overflow */
++        }
++        *index = *index * 10 + digit;
++    }
++    return 1;
++}
++
++JSON_Value * json_value_get_pointer(const JSON_Value *root, const char *pointer) {
++    const char *p;
++
++    if (root == NULL || pointer == NULL) {
++        return NULL;
++    }
++    if (pointer[0] == '\0') {
++        return (JSON_Value *)root; /* borrowed pointer */
++    }
++    if (pointer[0] != '/') {
++        return NULL;
++    }
++    p = pointer + 1;
++    while (1) {
++        const char *slash = strchr(p, '/');
++        size_t token_len = slash ? (size_t)(slash - p) : strlen(p);
++        char *token = (char *)parson_malloc(token_len + 1);
++        JSON_Value *next;
++
++        if (token == NULL) {
++            return NULL;
++        }
++        if (!json_pointer_decode_token(p, token_len, token)) {
++            parson_free(token);
++            return NULL;
++        }
++        if (json_value_get_type(root) == JSONObject) {
++            next = json_object_get_value(json_value_get_object(root), token);
++        } else if (json_value_get_type(root) == JSONArray) {
++            size_t index;
++            if (json_pointer_parse_index(p, token_len, &index)) {
++                next = json_array_get_value(json_value_get_array(root), index);
++            } else {
++                next = NULL;
++            }
++        } else {
++            next = NULL; /* traversal reaches a scalar */
++        }
++        parson_free(token);
++        if (next == NULL) {
++            return NULL;
++        }
++        if (slash == NULL) {
++            return next;
++        }
++        root = next;
++        p = slash + 1;
++    }
++}
++
++int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value) {
++    const char *p;
++
++    if (root == NULL || pointer == NULL || new_value == NULL || new_value->parent != NULL) {
++        return 0;
++    }
++    if (pointer[0] == '\0') {
++        return 0; /* "" addresses root, which cannot be replaced */
++    }
++    if (pointer[0] != '/') {
++        return 0; /* malformed pointer */
++    }
++    p = pointer + 1;
++    while (1) {
++        const char *slash = strchr(p, '/');
++        size_t token_len = slash ? (size_t)(slash - p) : strlen(p);
++        char *token = (char *)parson_malloc(token_len + 1);
++        JSON_Value *next;
++
++        if (token == NULL) {
++            return 0;
++        }
++        if (!json_pointer_decode_token(p, token_len, token)) {
++            parson_free(token);
++            return 0; /* invalid escape */
++        }
++        if (json_value_get_type(root) == JSONObject) {
++            next = json_object_get_value(json_value_get_object(root), token);
++        } else if (json_value_get_type(root) == JSONArray) {
++            size_t index;
++            if (json_pointer_parse_index(p, token_len, &index)) {
++                next = json_array_get_value(json_value_get_array(root), index);
++            } else {
++                next = NULL;
++            }
++        } else {
++            next = NULL; /* traversal reaches a scalar */
++        }
++        if (slash == NULL) {
++            /* Last token: replace the value at this path, freeing the old value. */
++            if (json_value_get_type(root) == JSONObject) {
++                if (next == NULL || json_object_set_value(json_value_get_object(root), token, new_value) != JSONSuccess) {
++                    parson_free(token);
++                    return 0; /* missing path or non-container parent */
++                }
++                parson_free(token);
++                return 1;
++            }
++            if (json_value_get_type(root) == JSONArray) {
++                size_t index;
++                if (next == NULL || !json_pointer_parse_index(p, token_len, &index) ||
++                    json_array_replace_value(json_value_get_array(root), index, new_value) != JSONSuccess) {
++                    parson_free(token);
++                    return 0; /* malformed index, out of range, or missing path */
++                }
++                parson_free(token);
++                return 1;
++            }
++            parson_free(token);
++            return 0; /* parent is a scalar */
++        }
++        parson_free(token);
++        if (next == NULL) {
++            return 0;
++        }
++        root = next;
++        p = slash + 1;
++    }
++}
++
+ void json_value_free(JSON_Value *value) {
+     switch (json_value_get_type(value)) {
+         case JSONObject:
+diff --git a/parson.h b/parson.h
+index ee92be0..8cef9c8 100644
+--- a/parson.h
++++ b/parson.h
+@@ -257,6 +257,8 @@ size_t          json_value_get_string_len(const JSON_Value *value); /* doesn't a
+ double          json_value_get_number (const JSON_Value *value);
+ int             json_value_get_boolean(const JSON_Value *value);
+ JSON_Value  *   json_value_get_parent (const JSON_Value *value);
++JSON_Value *   json_value_get_pointer (const JSON_Value *root, const char *pointer);
++int            json_value_set_pointer (JSON_Value *root, const char *pointer, JSON_Value *new_value);
+ 
+ /* Same as above, but shorter */
+ JSON_Value_Type json_type   (const JSON_Value *value);
+diff --git a/tests.c b/tests.c
+index 2dcfc4c..dad74cd 100644
+--- a/tests.c
++++ b/tests.c
+@@ -70,6 +70,8 @@ void test_failing_allocations(void);
+ void test_custom_number_format(void);
+ void test_custom_number_serialization_function(void);
+ void test_object_clear(void);
++void test_json_pointer_get(void);
++void test_json_pointer_set(void);
+ 
+ void print_commits_info(const char *username, const char *repo);
+ void persistence_example(void);
+@@ -142,6 +144,8 @@ int tests_main(int argc, char *argv[]) {
+     test_custom_number_format();
+     test_custom_number_serialization_function();
+     test_object_clear();
++    test_json_pointer_get();
++    test_json_pointer_set();
+ 
+     printf("Tests failed: %d\n", g_tests_failed);
+     printf("Tests passed: %d\n", g_tests_passed);
+@@ -789,6 +793,115 @@ void test_object_clear(void) {
+     TEST(g_malloc_count == 0);
+ }
+ 
++void test_json_pointer_get(void) {
++    JSON_Value *val;
++    JSON_Array *arr;
++
++    val = json_parse_string("{\"a\":{\"b\":1,\"~\":2,\"\":\"empty\",\"/\":\"slash\",\"n/a\":\"n/a\"},\"arr\":[10,20,30],\"scalar\":\"text\"}");
++    TEST(val != NULL);
++    arr = json_value_get_array(json_value_get_pointer(val, "/arr"));
++    TEST(arr != NULL);
++
++    /* empty pointer addresses the root */
++    TEST(json_value_get_pointer(val, "") == val);
++
++    /* nested object */
++    TEST(json_value_get_pointer(val, "/a/b") != NULL);
++    TEST(json_value_get_number(json_value_get_pointer(val, "/a/b")) == 1);
++
++    /* empty key */
++    TEST(STREQ(json_value_get_string(json_value_get_pointer(val, "/a/")), "empty"));
++
++    /* ~0 decodes to ~ */
++    TEST(json_value_get_number(json_value_get_pointer(val, "/a/~0")) == 2);
++
++    /* ~1 decodes to / */
++    TEST(STREQ(json_value_get_string(json_value_get_pointer(val, "/a/~1")), "slash"));
++    TEST(STREQ(json_value_get_string(json_value_get_pointer(val, "/a/n~1a")), "n/a"));
++
++    /* invalid ~ escapes */
++    TEST(json_value_get_pointer(val, "/a/~2") == NULL);
++    TEST(json_value_get_pointer(val, "/a/~") == NULL);
++
++    /* array index */
++    TEST(json_value_get_number(json_value_get_pointer(val, "/arr/0")) == 10);
++    TEST(json_value_get_number(json_value_get_pointer(val, "/arr/2")) == 30);
++
++    /* leading zero is not a valid index */
++    TEST(json_value_get_pointer(val, "/arr/01") == NULL);
++
++    /* "-" is not a valid index */
++    TEST(json_value_get_pointer(val, "/arr/-") == NULL);
++
++    /* out of range */
++    TEST(json_value_get_pointer(val, "/arr/3") == NULL);
++
++    /* traversal reaching a scalar */
++    TEST(json_value_get_pointer(val, "/a/b/c") == NULL);
++    TEST(json_value_get_pointer(val, "/scalar/x") == NULL);
++
++    json_value_free(val);
++}
++
++void test_json_pointer_set(void) {
++    JSON_Value *val;
++    JSON_Value *new_value;
++    JSON_Array *arr;
++
++    val = json_parse_string("{\"a\":{\"b\":1,\"\":\"empty\"},\"arr\":[10,20,30],\"scalar\":\"text\"}");
++    TEST(val != NULL);
++
++    /* success: replace value in object; new value becomes owned by the tree */
++    new_value = json_value_init_number(42);
++    TEST(json_value_set_pointer(val, "/a/b", new_value) == 1);
++    TEST(json_value_get_parent(new_value) != NULL);
++    TEST(json_value_get_number(json_value_get_pointer(val, "/a/b")) == 42);
++
++    /* success: replace value in array; old value is freed, count unchanged */
++    new_value = json_value_init_string("twenty");
++    TEST(json_value_set_pointer(val, "/arr/1", new_value) == 1);
++    TEST(STREQ(json_value_get_string(json_value_get_pointer(val, "/arr/1")), "twenty"));
++
++    /* missing parent: path does not exist; old values untouched */
++    new_value = json_value_init_number(7);
++    TEST(json_value_set_pointer(val, "/a/c", new_value) == 0);
++    TEST(json_value_get_pointer(val, "/a/c") == NULL);
++    TEST(json_value_get_number(json_value_get_pointer(val, "/a/b")) == 42);
++
++    /* root: "" cannot be replaced */
++    new_value = json_value_init_object();
++    TEST(json_value_set_pointer(val, "", new_value) == 0);
++    TEST(json_value_get_pointer(val, "") == val);
++
++    /* non-container parent: traversal reaches a scalar */
++    new_value = json_value_init_number(3);
++    TEST(json_value_set_pointer(val, "/a/b/c", new_value) == 0);
++    TEST(json_value_get_number(json_value_get_pointer(val, "/a/b")) == 42);
++
++    /* missing parent: intermediate object missing */
++    new_value = json_value_init_number(3);
++    TEST(json_value_set_pointer(val, "/nope/0", new_value) == 0);
++    TEST(json_value_get_pointer(val, "/nope") == NULL);
++
++    /* out of range array index */
++    new_value = json_value_init_number(3);
++    TEST(json_value_set_pointer(val, "/arr/3", new_value) == 0);
++    arr = json_value_get_array(json_value_get_pointer(val, "/arr"));
++    TEST(arr != NULL);
++    TEST(json_array_get_count(arr) == 3);
++
++    /* ownership on failure: caller still owns new_value and can use/free it */
++    new_value = json_value_init_string("orphan");
++    TEST(json_value_set_pointer(val, "/a/~2", new_value) == 0); /* invalid escape */
++    TEST(json_value_get_parent(new_value) == NULL);
++    TEST(STREQ(json_value_get_string(new_value), "orphan"));
++    TEST(json_value_set_pointer(val, "/a/c", new_value) == 0);
++    TEST(json_value_get_parent(new_value) == NULL);
++    json_value_free(new_value);
++
++    json_value_free(val);
++}
++
+ void print_commits_info(const char *username, const char *repo) {
+     JSON_Value *root_value;
+     JSON_Array *commits;

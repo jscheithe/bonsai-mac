@@ -1,0 +1,38 @@
+2fa3252 05:35 bonsai: #02 T1 add two prototypes to parson.h; implement static token de
+
+ parson.c | 29 +++++++++++++++++++++++++++++
+ parson.h |  2 ++
+ 2 files changed, 31 insertions(+)
+2093320 06:03 bonsai: #03 T2 implement json_value_get_pointer: validate pointer, walk
+
+ parson.c | 101 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 101 insertions(+)
+f48176c 06:31 bonsai: #04 T3 implement json_value_set_pointer: replace + free old, own
+
+ parson.c | 101 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 101 insertions(+)
+0bd1ee4 06:44 bonsai: #05 T4 tests: get_pointer root, nested object, empty key, ~0, ~1
+
+ tests.c | 62 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 62 insertions(+)
+9c1f542 07:03 bonsai: #06 T5 tests: get_pointer array index, leading zero, "-", out of
+
+ tests.c | 79 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 79 insertions(+)
+f3d5a48 07:55 bonsai: #07 T6 tests: set_pointer success, missing parent, set root, own
+
+ dbg_count   | Bin 0 -> 102680 bytes
+ dbg_count.c |  36 +++++++++++++++
+ tests.c     | 151 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 187 insertions(+)
+db40133 08:47 bonsai: #08 T6 tests: set_pointer success, missing parent, set root, own
+
+ debug_mb   | Bin 0 -> 102696 bytes
+ debug_mb.c |  94 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests.c    |  14 +++++++--
+ 3 files changed, 105 insertions(+), 3 deletions(-)
+a65dd72 09:45 bonsai: #09 T6 tests: set_pointer success, missing parent, set root, own
+
+ dbg_count   | Bin 102680 -> 0 bytes
+ dbg_count.c |  36 ------------------------------------
+ 2 files changed, 36 deletions(-)

@@ -1,0 +1,201 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nImplement RFC 6901 JSON Pointer support and add it to the public API:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);\n\nRequired semantics:\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\";\n  \"-\" is invalid for get and set.\n- get returns a borrowed pointer into root, or NULL if the path is missing,\n  malformed, or traversal reaches a scalar.\n- set replaces the existing value at the path and frees the old value. It must not\n  create missing containers. It returns 0 for root \"\", malformed pointers, missing\n  paths, or a non-container parent. On success new_value becomes owned by the tree;\n  on failure the caller still owns it.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan of at most 10 lines naming the functions/files you\n   will change.\n2. Implement, then add tests to tests.c covering: root, nested object, empty key,\n   ~0, ~1, invalid ~ escape, array index, leading zero, \"-\", out of range, scalar\n   traversal, set success, set missing parent, set root, and ownership on failure.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about. ",
+  "status": "in_progress",
+  "next_task_id": "T6",
+  "created": "2026-12-08T04:04:25Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "6 tasks",
+        "time": "2026-12-08T04:22:24Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "add two prototypes to parson.h; implement static token decoder in parson.c (~1->/, ~0->~, invalid ~ -> fail)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "header 2 prototypes + one ~40-line static helper",
+      "files": [
+        "parson.h",
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.h",
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.h:240-274",
+        "parson.c:170-200",
+        "parson.c:2440-2494"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "OK: 3 builds pass, 362 tests pass, 1 expected warning (unused static decoder, consumed by T2/T3)",
+        "time": "2026-12-08T04:34:57Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "implement json_value_get_pointer: validate pointer, walk objects by exact key and arrays by decimal index",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one ~80-line function; NULL on missing/malformed/scalar",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1418-1530",
+        "parson.c:1569-1630",
+        "parson.c:2440-2494"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "OK: 3 builds pass (C, C++, C89 pedantic + hash collisions), 362 tests pass, 0 failures, no new warnings; standalone smoke test verified: root, nested object, empty key, ~0/~1, invalid escapes, decimal indices, leading zeros, '-', out of range, scalar traversal",
+        "time": "2026-12-08T05:02:15Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "implement json_value_set_pointer: replace + free old, ownership rules, return 0 on root/malformed/missing/non-container",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one ~80-line function",
+      "files": [
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:1418-1493",
+        "parson.c:1943-2000",
+        "parson.c:2092-2140"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "OK: 3 builds pass (C, C++, C89 pedantic + hash collisions), 362 tests pass, 0 failures, no new warnings; standalone C89 smoke test verified: set success object/array/nested, missing key (no creation), out of range, root '', malformed pointers, scalar traversal, ownership on failure",
+        "time": "2026-12-08T05:30:25Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "tests: get_pointer root, nested object, empty key, ~0, ~1, invalid ~ escape; register test function in tests_main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one ~80-line test function",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:103-152",
+        "tests.c:388-518"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 379 tests pass, 0 failures; new test covers root, nested object, empty key (root + nested), ~0, ~1, invalid ~ escape, malformed pointer, missing path, scalar traversal, NULL args",
+        "time": "2026-12-08T05:44:16Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "tests: get_pointer array index, leading zero, \"-\", out of range, scalar traversal; register in tests_main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one ~80-line test function",
+      "files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:103-152",
+        "tests.c:388-518"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 408 tests pass, 0 failures; new test covers array indices, nested arrays/objects by index, leading zeros (01/00/010/000 invalid, 0 and 10 valid), '-' invalid, out of range incl. unsigned long overflow, root array, scalar traversal",
+        "time": "2026-12-08T06:02:57Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "tests: set_pointer success, missing parent, set root, ownership on failure; register in tests_main; full check",
+      "status": "in_progress",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one ~80-line test function, then full make (all targets)",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:103-152",
+        "tests.c:388-518"
+      ],
+      "verify": "make",
+      "progress": {
+        "time": "2026-12-08T07:12:41Z",
+        "done": [
+          "wrote+registered test_set_pointer (by prior session",
+          "committed f3d5a48)"
+        ],
+        "remaining": [
+          "fix malloc-count reset placement",
+          "make test",
+          "full make"
+        ],
+        "files_changed": [
+          "tests.c"
+        ],
+        "last_command": "make test",
+        "result": "failing: 11 tests fail (g_malloc_count == 0), root cause: counter reset after parsing root so free(root) makes it negative; missing resets in sections 4-11",
+        "next_action": "fix g_malloc_count reset placement in test_set_pointer (reset before json_parse_string in each section); then make test; then full make",
+        "read_ranges": []
+      },
+      "next_action": "fix g_malloc_count reset placement in test_set_pointer (reset before json_parse_string in each section); then make test; then full make"
+    }
+  ],
+  "last_result": "failing: 11 tests fail (g_malloc_count == 0), root cause: counter reset after parsing root so free(root) makes it negative; missing resets in sections 4-11"
+}
