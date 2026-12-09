@@ -1,0 +1,13 @@
+{
+  "description": "easy-medium: write the test suite of an untested Python module (semantic versions and npm ranges); scored by hidden bugs caught",
+  "repo": "source",
+  "commit": "523c9df",
+  "prompt": "PROMPT.md",
+  "profile": "long",
+  "allowed_files": ["tests/*.py"],
+  "max_iter": 40,
+  "checks": [
+    {"name": "make test", "run": "make test", "timeout": 300},
+    {"name": "hidden bugs caught", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 900}
+  ]
+}
