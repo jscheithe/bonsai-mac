@@ -1,4 +1,6 @@
-"""`bonsai eval clean`: delete failed and interrupted runs (or the ones you name)."""
+"""`bonsai eval clean`: delete failed and interrupted runs (or the ones you name), or with
+`--repos` only the working copies of finished runs, which are most of the runs folder's size
+on disk and are never committed."""
 from __future__ import annotations
 
 import os
@@ -13,6 +15,7 @@ from .report import _run_sessions
 
 
 CLEAN_STATUSES = ("failed", "interrupted")   # what `bonsai eval clean` removes without being told
+KEEP_REPO_STATUSES = ("running",)             # --repos never touches these
 
 
 def _folder_size(path: Path) -> int:
@@ -41,6 +44,13 @@ def _remove_tree(path: Path) -> None:
         shutil.rmtree(path, onexc=retry)
     else:
         shutil.rmtree(path, onerror=retry)
+
+
+def _repo_hint(root: Path) -> None:
+    count, size = repo_space(root)
+    if count:
+        ui.hint(f"{count} finished run{'s' if count != 1 else ''} still keep their working copy "
+                f"({ui.size(size)}): bonsai eval clean --repos")
 
 
 def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = False) -> int:
@@ -81,6 +91,7 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
     if not found:
         ui.ok("no failed or interrupted runs to delete")
         ui.hint("a finished run is deleted only by name: bonsai eval clean <run>")
+        _repo_hint(root)
         return 0
     for folder, _ in found:
         if folder.is_symlink() or folder.resolve().parent != runs_dir.resolve():
@@ -122,4 +133,64 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
     if tracked:
         ui.hint(f"{tracked} of them were committed to git; commit the deletion too: "
                 f"git add -A {ui.home_path(runs_dir)}")
+    return 1 if failed else 0
+
+
+def _repo_candidates(root: Path, refs: list[str]) -> list[tuple[Path, str]]:
+    """Runs whose working copy can go: finished or failed, with report.md written (so the
+    patch, logs and plan are exported), no process on them. With refs: those runs only."""
+    from .collection import is_live, resolve_runs, run_dirs
+    rdirs = resolve_runs(root, refs) if refs else run_dirs(root)
+    out = []
+    for rdir in rdirs:
+        repo = rdir / "repo"
+        if not repo.is_dir() or repo.is_symlink():
+            continue
+        try:
+            status = effective_info(rdir).get("status", "?")
+        except (OSError, ValueError):
+            continue
+        if status in KEEP_REPO_STATUSES or is_live(rdir) or not (rdir / "report.md").exists():
+            continue
+        out.append((rdir, status))
+    return out
+
+
+def repo_space(root: Path) -> tuple[int, int]:
+    """(how many finished runs still have a working copy, their total size in bytes)."""
+    found = _repo_candidates(root, [])
+    return len(found), sum(_folder_size(r / "repo") for r, _ in found)
+
+
+def clean_repos(root: Path, refs: list[str], assume_yes: bool = False) -> int:
+    """`bonsai eval clean --repos`: delete the working copies (repo/) of finished runs.
+    Everything git keeps of a run stays: run.json, report.md, changes.patch, logs/, plan/,
+    checks/. What goes is the clone with its build output, its .git and a Pi run's sessions;
+    rerunning the checks (`bonsai eval report <run>`) needs it, so that is no longer possible."""
+    found = _repo_candidates(root, refs)
+    if not found:
+        ui.ok("no finished run has a working copy left" if not refs else "none of these runs has a working copy left")
+        return 0
+    sizes = {r: _folder_size(r / "repo") for r, _ in found}
+    ui.title(f"{len(found)} working cop{'ies' if len(found) != 1 else 'y'} to delete  "
+             f"{ui.muted(ui.size(sum(sizes.values())))}")
+    rows = [[ui.accent(r.name), status, ui.size(sizes[r])] for r, status in found]
+    ui.table(["run", "status", "repo/"], rows, align="llr", indent=4, shrink=[0], keep_start=15)
+    ui.hint("each run keeps run.json, report.md, changes.patch, logs/, plan/ and checks/: what git holds")
+    ui.hint("rerunning a run's checks (bonsai eval report <run>) needs its working copy")
+    if not ui.confirm(f"Delete {'them' if len(found) != 1 else 'it'}?", assume_yes=assume_yes):
+        ui.info("nothing deleted" + ("" if sys.stdin.isatty() else " (-y deletes without asking)"))
+        return 0
+    from .. import harness as harnesses
+    failed = 0
+    for rdir, _ in found:
+        try:
+            harnesses.forget_project(rdir / "repo")
+            _remove_tree(rdir / "repo")
+        except OSError as exc:
+            failed += 1
+            ui.warn(f"{rdir.name}: {exc}")
+    harnesses.prune_config_roots()
+    ui.ok(f"deleted {len(found) - failed} working cop{'ies' if len(found) - failed != 1 else 'y'}, "
+          f"{ui.size(sum(sizes[r] for r, _ in found))}")
     return 1 if failed else 0

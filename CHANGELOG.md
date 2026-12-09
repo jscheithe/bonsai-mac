@@ -169,6 +169,15 @@ problem, most likely together with a moving wallpaper's video buffers).
   shows it under the runs' file list; no date in it, so it changes only with
   the results; `--check` says whether it is up to date. `bonsai eval share`
   leaves it out (every pull request would change it).
+- The runs stay in the repository: 49 runs are 6 of the 7.5 MiB a clone
+  downloads and 37 MiB checked out, so they can grow to hundreds before that
+  matters (evals/README.md, "The size of the runs folder", has the numbers and
+  the plan beyond). What fills a runs folder on disk is the working copies, so
+  `bonsai eval clean --repos` deletes `repo/` of finished runs, keeping
+  everything git has, and `bonsai eval clean` says how much they take. The
+  README shows a sparse checkout without other people's logs (6 instead of
+  37 MiB). `.gitattributes` marks logs, benchmarks and analysis bundles as
+  generated, so GitHub collapses them in pull requests.
 - `evals/capabilities-draft.md`: the outline of "What Bonsai 2.5 can and
   can't do with bonsai-mac", to be completed after runs of the new problems.
 

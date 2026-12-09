@@ -512,6 +512,10 @@ def cmd_eval(a, s: Settings) -> int:
                 return report.report_all(root, force=a.force, unsafe=unsafe)
             return report.report_cmd(root, a.run, unsafe=unsafe)
         if a.eval_cmd == "clean":
+            if a.repos:
+                if a.force:
+                    raise EvalError("--force goes with deleting runs, not with --repos")
+                return clean.clean_repos(root, a.runs, assume_yes=a.yes)
             return clean.clean(root, a.runs, force=a.force, assume_yes=a.yes)
         if a.eval_cmd == "analyze":
             if not a.all and not a.runs:
@@ -813,12 +817,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="every finished run that has no report.md yet (runs still marked running are skipped)")
     e.add_argument("--force", action="store_true", help="with --all: also rewrite reports that exist")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
-    e = esub.add_parser("clean", help="delete failed and interrupted runs (asks first)",
+    e = esub.add_parser("clean", help="delete failed and interrupted runs, or finished runs' working copies (asks first)",
                         epilog="examples:\n  bonsai eval clean               # failed and interrupted runs, "
-                               "leftover folders\n  bonsai eval clean 1353-parson   # this run, whatever its status",
+                               "leftover folders\n  bonsai eval clean 1353-parson   # this run, whatever its status\n"
+                               "  bonsai eval clean --repos       # only the working copies of finished runs",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("runs", nargs="*", metavar="run",
                    help="run ids (or unique parts) to delete instead, whatever their status")
+    e.add_argument("--repos", action="store_true",
+                   help="delete only the working copies (repo/) of finished runs, never committed; "
+                        "the runs and their results stay")
     e.add_argument("-y", "--yes", action="store_true", help="delete without asking")
     e.add_argument("--force", action="store_true",
                    help="also delete a named run marked running (one that stopped without finishing)")

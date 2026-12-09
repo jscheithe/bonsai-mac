@@ -266,6 +266,47 @@ run it, then `bonsai eval report <suite>`.
 `report.md` (and your `analysis.md`, if you wrote one) to the pull request. Every `run.json` also records the
 macOS, llama-server and bonsai versions.
 
+## The size of the runs folder
+
+Runs stay in this repository, on `main`, next to the problems, suites and pass
+analyses that refer to them: `bonsai eval share` opens an ordinary pull request,
+`report.md` links work on GitHub, and `uv tool install` installs only the
+package in `src/bonsai` (it keeps the fetched repository, 7.5 MiB, in its cache). In December 2026, 49 runs took 37 MiB checked out, three quarters of it
+the agents' logs (`logs/iter-*.jsonl`), and 6 MiB of the 7.5 MiB a clone
+downloads: git compresses the logs about six times. A run adds about 0.75 MiB to
+a checkout and 0.12 MiB to a clone.
+
+So nothing needs to change for hundreds of runs. Compressing the logs in the
+folder would not make clones smaller (git compresses them already, and the
+history keeps the old copies), and moving the runs to another branch or
+repository would split every link and make sharing harder. If clones pass about
+100 MiB, the plan is a separate results repository with the runs' history,
+which is a decision for the maintainer then.
+
+What a checkout holds beyond that is local:
+
+- **Working copies.** Each run keeps `repo/`, the clone the agent worked in, with
+  its build output, `.git` and a Pi run's sessions; it is never committed and is
+  most of a runs folder's size on disk. `bonsai eval clean --repos` deletes them
+  for finished runs (it lists them with their sizes and asks first) and keeps
+  everything git has. Rerunning a run's checks needs its working copy.
+- **Failed and interrupted runs**: `bonsai eval clean`.
+- **Without the logs.** To contribute without other people's logs on disk, check
+  out everything else:
+
+  ```sh
+  git clone --filter=blob:none --no-checkout https://github.com/jscheithe/bonsai-mac && cd bonsai-mac
+  git sparse-checkout set --no-cone '/*' '!/evals/runs/*/logs/'
+  git checkout main
+  ```
+
+  The runs folder is then about 6 MiB instead of 37; your own runs keep their
+  logs, and `bonsai eval share` works as before.
+
+`bonsai eval share` warns about a run over 10 MiB, and `.gitattributes` marks
+logs, benchmarks and analysis bundles as generated, so GitHub collapses them in a
+pull request.
+
 ## Adding a problem
 
 ```sh

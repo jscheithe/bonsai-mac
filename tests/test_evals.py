@@ -392,6 +392,35 @@ class EvalTests(_EvalBase):
         self.assertEqual(evals.collection.scrub(text, repo), "<repo>/a.c and ~/x")
 
 
+class CleanReposTests(_EvalBase):
+    def test_only_the_working_copies_of_finished_runs_go(self):
+        from bonsai.evals import clean
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single", profile_name="long")
+        rdir = next((self.root / "runs").iterdir())
+        self.assertTrue((rdir / "repo").is_dir(), out)
+        count, size = clean.repo_space(self.root)
+        self.assertEqual(count, 1)
+        self.assertGreater(size, 0)
+        rc, out = self.capture(clean.clean, self.root, [], assume_yes=True)   # nothing failed to delete
+        self.assertIn("bonsai eval clean --repos", out)
+        rc, out = self.capture(clean.clean_repos, self.root, [], assume_yes=False)   # no terminal: asks, no
+        self.assertTrue((rdir / "repo").is_dir())
+        rc, out = self.capture(clean.clean_repos, self.root, [], assume_yes=True)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse((rdir / "repo").exists())
+        for kept in ("run.json", "report.md", "changes.patch"):
+            self.assertTrue((rdir / kept).exists(), kept)
+        rc, out = self.capture(clean.clean_repos, self.root, [], assume_yes=True)
+        self.assertIn("no finished run has a working copy left", out)
+
+    def test_a_run_without_its_report_keeps_its_working_copy(self):
+        from bonsai.evals import clean
+        self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single", profile_name="long")
+        rdir = next((self.root / "runs").iterdir())
+        (rdir / "report.md").unlink()
+        self.assertEqual(clean.repo_space(self.root)[0], 0)
+
+
 class AnalyzeManyTests(_EvalBase):
     def no_model_check(self):
         """Whether Kilo knows the model depends on the machine's Kilo; these tests are about batching."""
