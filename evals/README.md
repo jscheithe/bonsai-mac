@@ -43,7 +43,7 @@ bonsai eval                                      # what is here, and how to star
 bonsai eval run parson-array-find --dry-run      # what a run would do; nothing starts
 bonsai eval run parson-array-find                # the quickest real run (about an hour)
 bonsai eval list                                 # problems, suites, runs and their results
-bonsai eval run local-16g                        # one night: the defaults, to share (see below)
+bonsai eval run 16g-defaults                     # one night: the defaults, to share (see below)
 ```
 
 ## Running
@@ -67,7 +67,7 @@ bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b   # a cloud mo
 - **Compaction.** A single session compacts like `bonsai code` when its context
   fills. With `--no-compact` it ends there instead (status `stopped`): the
   window, not the clock, ends it, so a generous `--max-minutes` stops only a
-  stuck run, on a slow Mac or a fast one. `local-16g` uses it.
+  stuck run, on a slow Mac or a fast one. `16g-defaults` uses it.
 - **Status.** `complete`, `timeout`, `stopped` (the task loop gave up, for
   example on a task that kept filling its context; `run.json` has the
   `stop_reason`), `failed` (sessions failed, or bonsai did) or `interrupted`.
@@ -108,23 +108,37 @@ command starts once the current one is complete, tries it again. A run left
 
 ```sh
 bonsai eval list                  # the suites with their latest pass, among problems and runs
-bonsai eval list local-16g        # its lines, their runs, results, cost estimates, and every pass
-bonsai eval run local-16g         # start, or continue the unfinished pass (-y skips the question)
-bonsai eval run local-16g --new   # start a new pass even if the last one is unfinished
-bonsai eval run local-16g --dry-run # what it would run
+bonsai eval list 16g-defaults        # its lines, their runs, results, cost estimates, and every pass
+bonsai eval run 16g-defaults         # start, or continue the unfinished pass (-y skips the question)
+bonsai eval run 16g-defaults --new   # start a new pass even if the last one is unfinished
+bonsai eval run 16g-defaults --dry-run # what it would run
 ```
 
 | suite | what it compares |
 |---|---|
-| `local-16g` | **the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 13). |
-| `hard-16g` | the hard problem on the task default, on `long` and on f16 at 64K, and the Python architecture problem on the default. 2–3 days. |
-| `breadth-16g` | beyond parson and C: SQL reports, an accessible page, a test suite and a data report, each on the task default and in one session. About 12–20 h. |
-| `next-16g` | open questions on the medium problem: `lite` as a task profile, a 1K reasoning budget, low effort. About 15 h. |
-| `debug-16g` | data to choose profiles from: benchmarks of every window and KV type (~7 h), then overnight runs of the candidates and a repeat of one. About 4 days. |
-| `harness-16g` | Kilo vs Pi on `long`, Pi on f16 48K, repeats, the easy problem on both, and benchmarks of `-ub 256`, f16 at 64K and mixed K/V cache types. About 2 days; chose the defaults (its pass's `analysis.md`). |
-| `qwen3.8-27b` | the full-precision model Bonsai 2.5 compresses, so the cost of ternary compression shows |
-| `ternary-bonsai-2-27b` | Bonsai 2, the previous release |
-| `deepseek-v4.1-flash-1017` | a much larger, inexpensive model as a reference point for the setup itself |
+| `16g-defaults` | **start here, the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 13). |
+| `16g-all` | every problem once on `bonsai task`'s default: one row per problem. About a day, up to two. |
+| `16g-hard` | the hard problem on the task default, on `long` and on f16 at 64K, and the Python architecture problem on the default. 2–3 days. |
+| `16g-breadth` | beyond parson and C: SQL reports, an accessible page, a test suite and a data report, each on the task default and in one session. About 12–20 h. |
+| `16g-profiles` | benchmarks of every built-in profile, no agent: after a macOS or llama.cpp update, or for a profile of your own. 5–6 h. |
+| `16g-harness` | Kilo vs Pi on the same profile, with repeats, on the medium and the easy problem. 1–1.5 days. |
+| `cloud-qwen3.8-27b` | the full-precision model Bonsai 2.5 compresses, so the cost of ternary compression shows |
+| `cloud-ternary-bonsai-2-27b` | Bonsai 2, the previous release |
+| `cloud-deepseek-v4.1-flash-1017` | a much larger, inexpensive model as a reference point for the setup itself |
+
+The `16g-` suites are made for a 16 GB Mac; a Mac with more memory gets its own
+(`24g-…`, `32g-…`; see [Sharing your results](#sharing-your-results)). The cloud
+suites need no local model.
+
+**Retired suites.** Runs and passes record their suite's name, so a suite that
+has runs is never renamed or deleted: it moves to `suites/legacy/`, whose first
+comment line says what replaced it. `bonsai eval list`, `report` and `info`
+still find it, and an unfinished pass can be finished; no new pass starts.
+In 0.5.1, `local-16g` became `16g-defaults` and `hard-16g` became `16g-hard`
+(same lines), `breadth-16g` became `16g-breadth`, and the cloud suites got the
+`cloud-` prefix; `debug-16g`, `harness-16g` and `next-16g` answered their
+questions (their passes' `analysis.md`) and were retired, with their benchmarks
+kept in `16g-profiles` and the harness comparison in `16g-harness`.
 
 The cloud suites cost money, need no local model and can run in a second
 terminal. A suite can define profiles for its own runs, and the price of a cloud
@@ -222,9 +236,9 @@ and prints the two steps to finish by hand.
 Run names start with the date and a machine tag (`m1pro-16g`, `m4-24g`), so
 runs from different Macs sit side by side.
 
-Most useful is a whole pass of `local-16g`: it runs overnight and its numbers
+Most useful is a whole pass of `16g-defaults`: it runs overnight and its numbers
 compare directly with ours. On stronger Macs, where profiles the 16 GB machine
-can't hold become possible, copy it (say `local-16g.txt` to `local-32g.txt`),
+can't hold become possible, copy it (say `16g-defaults.txt` to `32g-defaults.txt`),
 add `profile` lines for the larger windows or f16 caches your memory allows,
 run it, then `bonsai eval report <suite>`.
 `eval share` sends the runs and benchmarks; it does not send `passes/` yet, so add the pass's

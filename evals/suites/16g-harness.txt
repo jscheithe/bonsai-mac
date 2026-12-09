@@ -1,0 +1,25 @@
+# Kilo or Pi: the same jobs on the same profile, so the harness is the only
+# difference. harness-16g answered it for Pi 1.8 and Kilo 7 (Pi became the
+# default, passes/harness-16g/); run this after either changes a lot. About
+# 1-1.5 days; lines are in order of priority.
+#
+# Start or continue:  bonsai eval run 16g-harness
+# Progress:           bonsai eval list 16g-harness
+#
+# Needs both Pi and Kilo (`bonsai setup --harness kilo` adds Kilo). Reboot first
+# and keep other apps closed, as for 16g-defaults. Both run on `long`: Kilo's
+# ~15K prompt leaves too little of `fast`'s 48K.
+
+# 1. The reference job on each harness (5.9-8.9 h each in harness-16g)
+parson-json-pointer -p long --harness kilo
+parson-json-pointer -p long --harness pi
+
+# 2. Repeats: two identical runs differed by 3 sessions and one hidden test in
+#    debug-16g. A difference smaller than that is noise.
+parson-json-pointer -p long --harness kilo
+parson-json-pointer -p long --harness pi
+
+# 3. The small job: how much of it is overhead (planning, session start-up,
+#    reading the harness's prompt)?
+parson-array-find -p long --harness kilo
+parson-array-find -p long --harness pi

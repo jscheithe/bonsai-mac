@@ -2,6 +2,7 @@
 
     evals/suites/<name>.txt          one run per line, written like the arguments of
                                      `bonsai eval run`, e.g.  parson-json-pointer -p fast
+    evals/suites/legacy/<name>.txt   a retired suite, kept because runs and passes name it
     evals/passes/<name>/<id>.json    one pass through it: when, its status, how many lines
 
 `bonsai eval run <suite>` works through a pass, `bonsai eval list <suite>` shows
@@ -30,6 +31,10 @@ starts a new pass (`--new` starts one early, `--pass` selects one). Listing a
 line twice asks for two runs of it. A failed eval run ends its entry for that
 pass: `bonsai eval run <suite>` after the pass finished starts a new pass, which
 tries it again.
+
+Runs and passes record their suite's name, so a suite that has runs is never renamed
+or deleted: it moves to suites/legacy/, where `bonsai eval list`, `report` and `info`
+still find it and an unfinished pass can be finished, but no new pass starts.
 """
 from __future__ import annotations
 
@@ -161,13 +166,41 @@ class Entry:
         return [int(x) for x in self.sizes.split(",") if x.strip()]
 
 
+FIRST = "16g-defaults"     # the one to start with: one night, bonsai's defaults, to share
+RETIRED_DIR = "legacy"
+
+
 def suites_dir(root: Path) -> Path:
     return root / "suites"
 
 
 def names(root: Path) -> list[str]:
+    """The suites to run, the first choice first."""
     d = suites_dir(root)
-    return sorted(p.stem for p in d.glob("*.txt")) if d.is_dir() else []
+    found = sorted(p.stem for p in d.glob("*.txt")) if d.is_dir() else []
+    return sorted(found, key=lambda n: n != FIRST)
+
+
+def retired_names(root: Path) -> list[str]:
+    """Suites moved to suites/legacy/: their runs and passes keep a definition."""
+    d = suites_dir(root) / RETIRED_DIR
+    active = set(names(root))
+    return sorted(p.stem for p in d.glob("*.txt") if p.stem not in active) if d.is_dir() else []
+
+
+def is_retired(root: Path, name: str) -> bool:
+    return name in retired_names(root)
+
+
+def exists(root: Path, name: str) -> bool:
+    return name in names(root) or is_retired(root, name)
+
+
+def suite_file(root: Path, name: str) -> Path:
+    """suites/<name>.txt, or suites/legacy/<name>.txt for a retired suite."""
+    path = suites_dir(root) / f"{name}.txt"
+    retired = suites_dir(root) / RETIRED_DIR / f"{name}.txt"
+    return retired if not path.exists() and retired.exists() else path
 
 
 @dataclass
@@ -330,6 +363,7 @@ class Suite:
     root: Path | None = None                         # the eval collection it belongs to
     run: Pass | None = None                       # the pass these entries are matched in
     line_harness: str = "kilo"                    # for lines without --harness (pass_harness)
+    retired: bool = False                         # in suites/legacy/: no new passes
 
     @property
     def todo(self) -> list:
@@ -395,12 +429,12 @@ _FRESH: list = []
 
 def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
           harness: str = "", suite_run: str = "") -> Suite:
-    path = suites_dir(root) / f"{name}.txt"
+    path = suite_file(root, name)
     if not path.exists():
         have = ", ".join(names(root)) or "none"
         raise EvalError(f"no suite `{name}` in {ui.home_path(suites_dir(root))} (have: {have})")
     lines = path.read_text().splitlines()
-    suite = Suite(name, [], copy.copy(settings), _about(lines), root=root)
+    suite = Suite(name, [], copy.copy(settings), _about(lines), root=root, retired=is_retired(root, name))
     runs = read_passes(root, name)
     if suite_run:
         suite.run = next((r for r in runs if r.id == suite_run), None) or Pass(suite_run, name)
@@ -690,21 +724,28 @@ def suites_table(root: Path, settings: Settings) -> None:
             status = pass_status(root, suite.run)
             if status != "complete":                     # a complete pass: its count says so
                 progress += f" · {status}"
-        rows.append([ui.accent(name), progress, suite.about[0] if suite.about else ""])
+        about = suite.about[0] if suite.about else ""
+        rows.append([ui.accent(name) + (ui.leaf(" ←") if name == FIRST else ""), progress, about])
     if rows:
         used = 4 + sum(max(ui.visible_len(r[i]) for r in rows + [["suite", "latest pass"]]) + 2 for i in (0, 1))
         room = max(24, ui.width() - used)
         rows = [r[:2] + [ui.muted(ui.shorten(r[2], room))] for r in rows]
         ui.table(["suite", "latest pass", ""], rows, align="lll", indent=4)
+        if FIRST in names(root):
+            ui.hint(f"start with {FIRST}: one night of bonsai's defaults, the numbers to share")
         ui.hint("its lines and passes:  bonsai eval list <suite>      start or continue:  bonsai eval run <suite>")
     else:
         ui.hint(f"none yet: put run lines in {ui.home_path(suites_dir(root))}/<name>.txt")
+    retired = retired_names(root)
+    if retired:
+        ui.hint(f"retired, for their runs and passes ({ui.home_path(suites_dir(root) / RETIRED_DIR)}): "
+                + ", ".join(retired))
 
 
 def list_suite(root: Path, name: str, settings: Settings, pass_ref: str = "") -> int:
     """`bonsai eval list <suite>`: what the suite compares, its lines in the latest pass (or
     `pass_ref`) with their runs and estimates, then every pass, newest first."""
-    if name not in names(root):
+    if not exists(root, name):
         raise EvalError(f"no suite `{name}` in {ui.home_path(suites_dir(root))} "
                         f"(have: {', '.join(names(root)) or 'none'})")
     run(root, name, settings, list_only=True, run_ref=pass_ref)
@@ -935,12 +976,19 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
         show(suite, about=True, est=est)
         for line in cost_lines(suite, est):
             ui.hint(line.strip())
-        if suite.todo:
+        if suite.retired:
+            ui.hint(f"retired ({ui.home_path(suite_file(root, name))}): kept for its runs and passes; "
+                    "an unfinished pass can be finished, no new one starts")
+        if suite.todo and not (suite.retired and (suite.run is None or suite.run.status == "complete")):
             again = f" --pass {suite.run.id}" if run_ref and suite.run else ""
             ui.hint(f"start or continue:  bonsai eval run {name}{again}"
                     + f"   (lines without --harness run on {suite.line_harness})")
         return 0
     target, is_new = resolve_pass(root, name, ref=run_ref, fresh=fresh)
+    if is_new and is_retired(root, name):
+        note = _about(suite_file(root, name).read_text().splitlines())[:1]
+        raise EvalError(f"suite {name} is retired, so no new pass starts"
+                        + (f" ({note[0].rstrip('.')})" if note else "") + "; the current suites: bonsai eval list")
     suite = parse(root, name, settings, harness=harness, suite_run=target.id)
     if wanted and not is_new and suite.line_harness != harness:
         ui.warn(f"pass {target.id} runs lines without --harness on {suite.line_harness}, as it started; "

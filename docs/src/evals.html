@@ -9,7 +9,7 @@ runs, hidden checks, reports and suites. Code: the [[evals]] package, one module
   problems/&lt;name&gt;/problem.json   what to do: repo + commit, checks, limits
   problems/&lt;name&gt;/PROMPT.md      the prompt (the goal, in multi-session mode)
   problems/&lt;name&gt;/check/        hidden checks and reference.patch; never shown to the agent
-  suites/&lt;name&gt;.txt              queues of runs
+  suites/&lt;name&gt;.txt              queues of runs; suites/legacy/ holds retired ones
   passes/&lt;name&gt;/&lt;id&gt;.json      one pass through a suite, with its status
   passes/&lt;name&gt;/&lt;id&gt;/report.md one page per pass (<code>bonsai eval report &lt;suite&gt;</code>), analysis.md beside it
   runs/&lt;run-id&gt;/                 one run: run.json, report.md, changes.patch, logs/, plan/, checks/
@@ -157,6 +157,11 @@ so the actual cost is known before sending the rest.</p>
     listed twice needs two finished runs. A <code>failed</code> run ends its line for the pass
     ([[evals.suites.FAILED]]), so the next pass tries it again. A run still marked <code>running</code> whose process is
     gone ([[evals.collection.effective_info]]) is shown as failed, not as in progress.</li>
+  <li><strong>Retired suites.</strong> Because runs and passes record the suite's name, a suite that has runs is
+    never renamed or deleted: it moves to <code>suites/legacy/</code> ([[evals.suites.retired_names]]), with a first
+    comment line that says what replaced it. <code>list</code>, <code>report</code> and <code>info</code> still find it
+    ([[evals.suites.suite_file]]) and an unfinished pass can be finished, but [[evals.suites.run]] starts no new pass.
+    A test checks that every suite a run or benchmark names has a file.</li>
 </ul>
 <p>A line <code>price &lt;model&gt; {"input": …, "output": …, "cache_read": …}</code> ([[evals.suites.Price]], dollars per
 million tokens) lets the suite estimate its cloud runs ([[evals.suites.estimates]]). Kilo puts a <code>cost</code> on every

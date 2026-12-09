@@ -741,6 +741,41 @@ class SuiteTests(_EvalBase):
         self.assertEqual(suitereport._run_and_checks(info), "run stopped; pass")
         self.assertEqual(suitereport._run_and_checks({**info, "status": "complete"}), "pass")
 
+    def test_a_retired_suite_keeps_its_runs_and_finishes_but_starts_no_pass(self):
+        from bonsai.config import Settings
+        legacy = self.root / "suites" / "legacy"
+        legacy.mkdir()
+        (legacy / "old.txt").write_text("# Retired: now nightly\nhello --mode single -p long\n")
+        self.assertEqual(self.suites.retired_names(self.root), ["old"])
+        self.assertNotIn("old", self.suites.names(self.root))
+        self.assertTrue(self.suites.exists(self.root, "old"))
+        rdir = self._reference_run("2026-01-01-0900-hello-single-long", "bonsai/bonsai-long")
+        info = json.loads((rdir / "run.json").read_text())
+        info.update({"suite": "old", "suite_entry": "hello --mode single -p long", "suite_run": "p1",
+                     "harness": "kilo"})
+        (rdir / "run.json").write_text(json.dumps(info))
+        self.suites.write_pass(self.root, self.suites.Pass("p1", "old", status="complete", harness="kilo"))
+        suite = self.suites.parse(self.root, "old", Settings.load())
+        self.assertTrue(suite.retired)
+        self.assertEqual(suite.done, 1)                               # its run still counts
+        rc, out = self.capture(self.suites.list_suite, self.root, "old", Settings.load())
+        self.assertEqual(rc, 0, out)
+        self.assertIn("retired", out)
+        with self.assertRaises(evals.collection.EvalError) as caught:   # the pass is complete: no new one
+            self.suites.run(self.root, "old", Settings.load(), assume_yes=True)
+        self.assertIn("Retired: now nightly", str(caught.exception))
+        rc, out = self.capture(evals.collection.list_runs, self.root, Settings.load())
+        self.assertIn("retired, for their runs and passes", out)
+        # an active suite of the same name wins over the retired one
+        (self.root / "suites" / "old.txt").write_text("hello --mode single -p lite\n")
+        self.assertEqual(self.suites.retired_names(self.root), [])
+        self.assertFalse(self.suites.parse(self.root, "old", Settings.load()).retired)
+
+    def test_the_first_choice_is_listed_first(self):
+        (self.root / "suites" / "16g-defaults.txt").write_text("hello --mode single -p long\n")
+        (self.root / "suites" / "16g-all.txt").write_text("hello --mode single -p long\n")
+        self.assertEqual(self.suites.names(self.root)[0], self.suites.FIRST)
+
     def test_report_of_a_pass(self):
         from bonsai.evals import suitereport
         (self.root / "suites" / "small.txt").write_text("# two lines\nhello --mode single -p long\n"
@@ -1202,3 +1237,29 @@ class EvalOverviewTests(_EvalBase):
             self.assertEqual(rc, 1)
         finally:
             os.chdir(old)
+
+
+class CollectionInRepoTests(IsolatedTest):
+    """The repository's own evals/: every suite parses, and every run keeps its suite's definition."""
+    ROOT = Path(__file__).resolve().parents[1] / "evals"
+
+    def test_every_run_and_benchmark_names_a_suite_that_exists(self):
+        from bonsai.evals import suites
+        named = set()
+        for p in list(self.ROOT.glob("runs/*/run.json")) + list(self.ROOT.glob("benches/*/*.json")):
+            suite = json.loads(p.read_text()).get("suite")
+            if suite:
+                named.add(suite)
+        missing = sorted(n for n in named if not suites.exists(self.ROOT, n))
+        self.assertEqual(missing, [], "rename or remove a suite with runs by moving it to suites/legacy/")
+
+    def test_every_suite_parses(self):
+        from bonsai.evals import suites
+        settings = Settings.load()
+        for name in suites.names(self.ROOT) + suites.retired_names(self.ROOT):
+            suite = suites.parse(self.ROOT, name, settings, check_models=False)
+            self.assertEqual(suite.errors, [], name)
+            local = [e for e in suite.entries if not e.model]
+            self.assertEqual([(e.line, e.error) for e in local if e.error], [], name)
+        self.assertEqual(suites.names(self.ROOT)[0], suites.FIRST)
+        self.assertTrue(all(n.startswith(("16g-", "cloud-")) for n in suites.names(self.ROOT)))

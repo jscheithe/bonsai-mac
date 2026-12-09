@@ -495,7 +495,7 @@ def cmd_eval(a, s: Settings) -> int:
                 return 2
             if a.all and a.run:
                 raise EvalError("name one run or suite, or --all for every run without a report")
-            if a.run and a.run in suites.names(root):
+            if a.run and suites.exists(root, a.run):
                 from .evals import suitereport
                 return suitereport.write(root, a.run, s, run_ref=a.pass_ref or "")
             if a.pass_ref:
@@ -531,7 +531,7 @@ def _eval_run(a, s: Settings, root: Path, unsafe: bool) -> int:
     """`bonsai eval run NAME`: a problem once, or a suite's next pass (or the one it stopped in)."""
     from .evals import collection, run, suites
     from .evals.collection import EvalError
-    is_suite, is_problem = a.name in suites.names(root), a.name in collection.problem_names(root)
+    is_suite, is_problem = suites.exists(root, a.name), a.name in collection.problem_names(root)
     if is_suite and is_problem:
         raise EvalError(f"`{a.name}` is both a problem and a suite; rename one of them")
     if is_suite:
@@ -736,8 +736,8 @@ def build_parser() -> argparse.ArgumentParser:
     esub = sp.add_subparsers(dest="eval_cmd", parser_class=_Parser)
     e = esub.add_parser("list", help="problems, suites and runs; with a suite: its lines and passes",
                         epilog="examples:\n  bonsai eval list                    # everything\n"
-                               "  bonsai eval list harness-16g        # its lines in the latest pass, and every pass\n"
-                               "  bonsai eval list harness-16g --pass 1532   # an earlier pass",
+                               "  bonsai eval list 16g-defaults       # its lines in the latest pass, and every pass\n"
+                               "  bonsai eval list 16g-defaults --pass 1300  # an earlier pass",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("name", nargs="?", metavar="suite", help="a suite (see `bonsai eval list`)")
     e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="with a suite: this pass (an id or unique part)")
@@ -759,8 +759,8 @@ def build_parser() -> argparse.ArgumentParser:
                                     "pass, and once the pass is complete it starts the next one.",
                         epilog="examples:\n  bonsai eval run parson-array-find --dry-run   # what it would do\n"
                                "  bonsai eval run parson-array-find -p long     # one run\n"
-                               "  bonsai eval run harness-16g                   # a suite: start or continue\n"
-                               "  bonsai eval run harness-16g --new             # a suite: a new pass now",
+                               "  bonsai eval run 16g-defaults                  # a suite: start or continue\n"
+                               "  bonsai eval run 16g-defaults --new            # a suite: a new pass now",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("name", metavar="problem|suite", help="what to run (see `bonsai eval list`)")
     e.add_argument("--mode", choices=("multi", "single"), default=None,
@@ -785,7 +785,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("report", help="rerun a run's checks and rewrite its report.md, or report a suite's pass",
                         epilog="examples:\n  bonsai eval report 1411-parson     # one run, always rewritten\n"
-                               "  bonsai eval report harness-16g     # passes/harness-16g/<latest pass>/report.md\n"
+                               "  bonsai eval report 16g-defaults    # passes/16g-defaults/<latest pass>/report.md\n"
                                "  bonsai eval report --all          # every finished run without report.md\n"
                                "  bonsai eval report --all --force  # every finished run",
                         formatter_class=argparse.RawDescriptionHelpFormatter)

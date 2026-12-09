@@ -11,7 +11,7 @@
   on `fast` unless noted; hidden checks the agent never sees.
 - Which problems, and what each one stands for (table: problem, language,
   kind of work, size, hidden tests): the three parson problems,
-  orderdesk-refactor (hard-16g) and the four of breadth-16g.
+  orderdesk-refactor (16g-hard) and the four of 16g-breadth (all of them in 16g-all).
 - "Can" means: an unattended run passes the hidden checks. Partial scores
   count, and so does wall time.
 - Limits: one Mac, mostly one run per setting; identical runs differ by
@@ -48,7 +48,7 @@
 - Compared with the medium and hard parson problems: time, tokens, sessions,
   context-full sessions, plan size.
 
-## 5. Other kinds of work — TODO after runs (breadth-16g)
+## 5. Other kinds of work — TODO after runs (16g-breadth)
 
 For each: score, time, sessions, what went wrong, and task loop against one
 session on the same profile (the suite's second half).

@@ -3,13 +3,13 @@
 # `bonsai setup` recommends; the lines name it because with Kilo's larger
 # prompt the task default is `long`, not `fast`.
 #
-# Start or continue:  bonsai eval run local-16g
-# Progress:           bonsai eval list local-16g
+# Start or continue:  bonsai eval run 16g-defaults
+# Progress:           bonsai eval list 16g-defaults
 # Share the results:  bonsai eval share   (see evals/README.md)
 #
 # Reboot first and keep other apps closed: `fast` wires ~13.3 GB, and swap and
 # compressed memory carry over between runs. Macs with more memory: copy this
-# file (say to local-32g.txt) and add lines for the profiles your memory allows.
+# file (say to 32g-defaults.txt) and add lines for the profiles your memory allows.
 
 # 1. Speed and memory of the two defaults (~30 min): one cold prompt per size,
 #    so decode speed is measured at that context length. The numbers that
@@ -32,4 +32,4 @@ parson-array-find -p fast --harness pi --max-minutes 90
 parson-json-pointer -p fast --harness pi --max-minutes 420
 
 # The hard problem (parson-json-patch, 124 hidden tests) takes longer than a
-# night: see the `hard-16g` suite.
+# night: see the `16g-hard` suite.

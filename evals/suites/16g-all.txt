@@ -1,0 +1,27 @@
+# Every problem once, on `bonsai task`'s default (f16 KV, 48K, Pi): the whole
+# collection on a 16 GB Mac, for one row per problem in the runs summary. About
+# a day, up to two (each run has a time limit); stop and continue whenever you
+# like. Needs Pi, and Node for signup-a11y (`bonsai setup` installs both).
+#
+# Start or continue:  bonsai eval run 16g-all
+# Progress:           bonsai eval list 16g-all
+# Share the results:  bonsai eval share   (see evals/README.md)
+#
+# Reboot first and keep other apps closed, as for 16g-defaults. Run 16g-defaults
+# first: it takes one night and its numbers compare across Macs. The comparisons
+# (other profiles, one session instead of the loop) are in 16g-hard and 16g-breadth.
+
+# 1. parson, C: one function, RFC 6901, RFC 6902 (15, 44 and 124 hidden tests)
+parson-array-find -p fast --harness pi --max-minutes 90
+parson-json-pointer -p fast --harness pi --max-minutes 420
+parson-json-patch -p fast --harness pi --max-minutes 720
+
+# 2. A Python module restructured into a package of six (71 hidden tests)
+orderdesk-refactor -p fast --harness pi --max-minutes 480
+
+# 3. Other kinds of work, easy to medium: SQL, an accessible page, a test suite,
+#    a data report (32, 35, 50 and 25 checks)
+sqlite-reports -p fast --harness pi --max-minutes 480
+signup-a11y -p fast --harness pi --max-minutes 480
+semver-tests -p fast --harness pi --max-minutes 480
+sales-report -p fast --harness pi --max-minutes 480

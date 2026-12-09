@@ -174,12 +174,13 @@ def _suites(words):
     from .evals import suites
     root = _evals_root(words)
     out = []
-    for name in suites.names(root) if root else []:
+    retired = suites.retired_names(root) if root else []
+    for name in (suites.names(root) + retired) if root else []:
         try:
-            about = suites._about((suites.suites_dir(root) / f"{name}.txt").read_text().splitlines())
+            about = suites._about(suites.suite_file(root, name).read_text().splitlines())
         except OSError:
             about = []
-        out.append((name, about[0] if about else "suite"))
+        out.append((name, ("retired: " if name in retired else "") + (about[0] if about else "suite")))
     return out
 
 

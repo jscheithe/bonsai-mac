@@ -1,0 +1,34 @@
+# Retired in 0.5.0 (became local-16g, now 16g-defaults).
+# Kept so the runs and passes that name it keep their definition: `bonsai eval
+# list local` and `bonsai eval report local` work, and an unfinished pass
+# can be finished; a new pass can't start.
+#
+# Bonsai on this Mac: task setup vs one session, and window vs speed. About 2-4 days.
+#
+# Start or continue:  bonsai eval run local      (Ctrl-C stops; rerun to go on)
+# Progress:           bonsai eval list local
+#
+# Each line holds the arguments of `bonsai eval run`. Quick answers come first, so
+# a suite stopped halfway still answers something. Every run has the 24-hour
+# limit unless a line sets --max-minutes. Close big apps: `fast` wires ~13.3 GB.
+
+# 1. Overhead of the task setup on a job one session handles easily (~1 h each)
+parson-array-find --mode single -p long
+parson-array-find -p long
+
+# 2. The reference job (about 5 h on long last time), then the same in one 128K session
+parson-json-pointer -p long
+parson-json-pointer --mode single -p max
+
+# 3. Window or speed: f16 KV decodes ~35% faster; sessions that fill the window
+#    end and resume from the checkpoint. fast36 trades 12K of fast's window for
+#    ~0.8 GB less memory; it is defined here, for this suite's runs only.
+profile fast36 {"context": 36864, "kv": "f16", "wired_gb": 12.5}
+parson-json-pointer -p fast
+parson-json-pointer -p fast36
+
+# 4. The hard job: how far one 128K session gets (and when it first compacts),
+#    then the task setup on the big and the fast window
+parson-json-patch --mode single -p max
+parson-json-patch -p long
+parson-json-patch -p fast

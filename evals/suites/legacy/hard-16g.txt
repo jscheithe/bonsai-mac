@@ -1,0 +1,34 @@
+# Retired in 0.5.1: renamed to 16g-hard, with the same lines.
+# Kept so the runs and passes that name it keep their definition: `bonsai eval
+# list hard-16g` and `bonsai eval report hard-16g` work, and an unfinished pass
+# can be finished; a new pass can't start.
+#
+# The hard problems on a 16 GB Mac: JSON Pointer and all six JSON Patch
+# operations for parson (124 hidden tests; 5-11 h per run), and a Python
+# package to design (orderdesk-refactor, 71 hidden tests). Needs Pi.
+#
+# Start or continue:  bonsai eval run hard-16g
+# Progress:           bonsai eval list hard-16g
+#
+# Reboot first and keep other apps closed, as for local-16g.
+
+# 1. `bonsai task`'s default. parson-json-pointer's tasks fit `fast`'s 48K
+#    (one restart at full context in harness-16g); do a larger job's tasks?
+parson-json-patch -p fast --harness pi
+
+# 2. The same with long profile: is the longer context beneficial? Do we
+#    loose too much speed or quality?
+parson-json-patch -p long --harness pi
+
+# 3. Not parson, not C: restructure a procedural Python module into six
+#    modules with one job each (abstract bases, injected clock and repository,
+#    one-way imports), then add JSON storage. The plan has to follow the
+#    layers, and later tasks build on classes earlier sessions wrote; partial
+#    work scores partially. Expected between the medium problem and the hard
+#    one: 3-6 h on `fast`.
+orderdesk-refactor -p fast --harness pi
+
+# 4. parson-json-patch on f16 at 64K (experimental): fewer restarts at full context, at
+#    13.3 GB wired in a benchmark and no task run yet. If it holds, it is the
+#    profile for jobs whose tasks outgrow 48K.
+parson-json-patch -p fast64 --harness pi

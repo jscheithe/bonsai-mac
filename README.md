@@ -120,7 +120,7 @@ and [measurements](docs/measurements.md).
 | `bonsai profiles` · `bench` | profiles with memory and speed · measure them on your Mac |
 | `bonsai profile add` · `edit` · `remove` | your own profiles in config.json, asked for value by value |
 | `bonsai start` · `stop` | start the model server · free its memory |
-| `bonsai eval …` | repeatable agent runs to compare models and settings ([evals/](evals/README.md)); `bonsai eval run local-16g` measures the defaults overnight, to share |
+| `bonsai eval …` | repeatable agent runs to compare models and settings ([evals/](evals/README.md)); `bonsai eval run 16g-defaults` measures the defaults overnight, to share |
 
 Every command has `--help`; `bonsai --help` lists the rest.
 

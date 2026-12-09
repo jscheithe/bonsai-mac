@@ -80,7 +80,7 @@ small differences rank nothing.
   sessions peak at 12.5-13.1 GB on 16 GB; the guard is for what else wires
   memory (a moving wallpaper's video buffers, see below).
 - **Time limits:** `bonsai task` 12 hours per call, eval runs 24 hours, the
-  single session in `local-16g` 4 hours with `--no-compact`, so the window and
+  single session in `16g-defaults` (was `local-16g`) 4 hours with `--no-compact`, so the window and
   not the clock ends it on slower Macs.
 
 ## Speed and memory
@@ -223,7 +223,7 @@ and `evals/passes/harness-16g/<pass>/analysis.md`; the tables in the
   one context-full restart. Part of it is luck (89K output tokens, the fewest),
   but at equal depth f16 decoded 21% (below 16K) to 48% (32-40K) faster than
   q4_0. Memory was at the edge (wired peak 13.3 GB, swap +0.9 GB). One run;
-  `local-16g` repeats it.
+  `16g-defaults` (then `local-16g`) repeats it.
 - **December passes (local-16g, next-16g, hard-16g; Pi).** `fast` repeated the
   reference job in 2.2 h (44/44, 54K tokens) and finished the hard problem's
   work in 5.4 h (124/124), though the loop stopped it on a task that filled its

@@ -79,7 +79,7 @@ problem, most likely together with a moving wallpaper's video buffers).
 ### Evals
 
 - `bonsai eval run … --mode single --no-compact` ends the session at a full
-  context instead of compacting (status `stopped`). `local-16g`'s single
+  context instead of compacting (status `stopped`). `16g-defaults`' single
   session uses it with a 4-hour limit instead of 60 minutes: in its December
   pass the session finished the work at 59 minutes, then compacted and hit the
   limit during the summary, so it read `timeout` with every check passing.
@@ -111,14 +111,14 @@ problem, most likely together with a moving wallpaper's video buffers).
   interfaces the prompt names (with a pricing rule and a repository written in
   the tests) and the structure from the source: one-way imports, files only in
   storage, an injected clock, no logic left in the old module. Each test
-  imports what it needs, so half a package scores about half. `hard-16g` runs
+  imports what it needs, so half a package scores about half. `16g-hard` runs
   it on `fast` with Pi.
 - A problem can ship its source as a plain folder (`"repo": "source"`): bonsai
   commits it with fixed names and dates, so `commit` pins its content and a
   changed file stops the run and names the new commit. Nothing is downloaded.
   `allowed_files` takes glob patterns (`shop/*.py`, `tests/test_*.py`).
 - Four problems of other kinds, easy to medium, each with its source in the
-  problem folder and partial scores, in a new suite, `breadth-16g` (each on
+  problem folder and partial scores, in a new suite, `16g-breadth` (each on
   `fast` as a task and as one session):
   - `sqlite-reports`: twelve SQL reports and a migration for a bike rental's
     SQLite database, compared row by row on the given data and on a second
@@ -132,6 +132,25 @@ problem, most likely together with a moving wallpaper's video buffers).
   - `sales-report`: a messy sales export cleaned and analysed, delivered as
     answers.json and a report whose figures must be the true ones (25
     checks).
+- Suites have clearer names, and one to start with. The 16 GB ones start with
+  `16g-` (bigger Macs get `24g-…`, `32g-…`), the cloud ones with `cloud-`.
+  `bonsai eval list` shows `16g-defaults` first and marks it: one night of the
+  defaults, the numbers to share (was `local-16g`, same lines). `16g-hard` (was
+  `hard-16g`) and `16g-breadth` (was `breadth-16g`) keep their lines. New:
+  `16g-all`, every problem once on the task default; `16g-profiles`, benchmarks
+  of every built-in profile (from `debug-16g`); `16g-harness`, Kilo against Pi
+  on the same profile, with `--harness` on every line so a new pass doesn't run
+  Kilo's lines on Pi. `debug-16g`, `harness-16g` and `next-16g` answered their
+  questions and are retired. The cloud suites' descriptions say they run the
+  three parson problems, not all of them.
+- Retired suites: runs and passes record their suite's name, so a suite with
+  runs moves to `evals/suites/legacy/` instead of being renamed or deleted.
+  `bonsai eval list`, `report` and tab completion still find it, and an
+  unfinished pass can be finished (`hard-16g`'s open pass), but no new pass
+  starts; the error quotes the file's first line, which says what replaced
+  it. `bonsai eval list` names the retired suites in one line. The old `local`
+  suite, deleted in 0.5.0 while seven runs still named it, is back there too.
+  A test checks that every suite a run or benchmark names has a file.
 - `evals/capabilities-draft.md`: the outline of "What Bonsai 2.5 can and
   can't do with bonsai-mac", to be completed after runs of the new problems.
 
