@@ -86,7 +86,7 @@ parson-json-pointer eval, and every line is bonsai's own output.</sub>
   time goes to the model's own writing.
 - **Speed over window for tasks.** With Pi, `bonsai task` runs on `fast`: 48K with an f16 cache,
   which decodes 20–50% faster than the 4-bit cache at the depths sessions reach. It finished the
-  reference job in 3.9 h. It wires 13.3 GB, so close the browser, or use `-p long` while you work.
+  reference job in 2.2-3.9 h. It wires 13.3 GB, so close the browser, or use `-p lite` while you work.
 - **Plans sized to the goal.** A task should be worth a fresh session (10–40 minutes): one function
   with tests becomes 2–4 tasks, not 10.
 - **One model in memory at a time.** [llama-swap](https://github.com/mostlygeek/llama-swap) loads

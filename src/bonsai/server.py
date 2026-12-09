@@ -298,6 +298,19 @@ def memory_hogs(count: int = 4) -> list[tuple[str, float]]:
     return [(n, gb) for n, gb in sorted(totals.items(), key=lambda x: -x[1])[:count] if gb >= 0.1]
 
 
+# macOS's moving ("Aerial") wallpaper and screen saver decode video on the GPU. Before two task
+# runs on a 16 GB Mac they held 3.7-3.9 GB (VTDecoderXPCService) and ~0.9 GB
+# (WallpaperAerialsExtension), and with the model loaded wired memory reached 14.4-15.1 GB.
+VIDEO_PROGRAMS = ("VTDecoderXPCService", "WallpaperAerialsExtension")
+
+
+def video_memory() -> float:
+    """GB that the video decoder and the moving wallpaper hold now (0 if none, or not macOS)."""
+    if not cfg.is_mac():
+        return 0.0
+    return sum(gb for name, gb in memory_hogs(40) if name in VIDEO_PROGRAMS)
+
+
 def swap_config_file() -> Path:
     return cfg.state_dir() / "llama-swap.yaml"
 

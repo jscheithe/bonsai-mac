@@ -33,6 +33,19 @@ problem, most likely together with a moving wallpaper's video buffers).
   tasks that got there had passed their check or found the bug, and hard-16g's
   `fast` run "failed" with all 124 hidden tests passing.
 
+- A memory watchdog: when the kernel reports critical pressure, or wired
+  memory comes within 1 GB of the physical memory, for two readings in a row
+  (30 s), the session ends, the model server stops for a minute, and the next
+  session resumes the task from its checkpoint; after three pauses the run
+  stops. A single eval session is stopped the same way. Nothing in the
+  finished December runs would have triggered it except one T0 that started
+  next to 3.9 GB of video buffers (15.1 GB wired).
+- Before a task or eval run, bonsai warns when macOS's moving wallpaper or
+  screen saver holds 0.5 GB or more for decoding video (`VTDecoderXPCService`,
+  `WallpaperAerialsExtension`): both runs that went past 14 GB wired started
+  next to 3.7-3.9 GB of it. The hint for profiles that wire 13 GB or more now
+  shows in eval runs too, and suggests `-p lite` with Pi (`-p long` with Kilo).
+
 ### Evals
 
 - A run the task loop stopped is `stopped`, not `failed`, with the loop's

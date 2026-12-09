@@ -142,6 +142,13 @@ Eval reports get the same sessions table.</p>
     how full its context is, and in the December runs the sessions that filled it had checkpointed last 13-35K
     tokens earlier, or never; six of ten had passed their verify command long before. It shows as
     <code>↪ bonsai:</code>, and the session's record in <code>iterations.jsonl</code> has <code>nudged</code>.</li>
+  <li>After every memory reading (every [[session.MEMORY_SAMPLE_SECS]] s), <code>memory_guard</code> is asked too:
+    [[task.MemoryGuard]] ends the session when the kernel reports critical pressure, or wired memory is within
+    [[task.MEMORY_HEADROOM_GB]] GB of the physical memory, for [[task.MEMORY_STRIKES]] readings in a row. The loop then
+    stops the model server for [[task.MEMORY_PAUSE_SECS]] s ([[task._memory_pause]]), names the largest programs, and
+    resumes the task from its checkpoint; after [[task.MEMORY_PAUSES_MAX]] pauses the run stops. Wired memory can't be
+    swapped out: past its limit macOS stalls instead of slowing down. In December a moving wallpaper's video buffers
+    took two runs to 14.4-15.1 GB on a 16 GB Mac, and f16 at 64K crashed one.</li>
   <li>The <code>deadline</code> (the <code>--max-minutes</code> limit) is checked on every pass, events or not.</li>
   <li>Once the runner has ended a session, the daemon reports the abort as an error, and a tool call it cut off as
     failed. [[events.Stats.add]] gets <code>after_end</code> then, so neither counts as a failure, and the abort

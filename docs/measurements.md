@@ -160,6 +160,15 @@ while a previous instance was still resident.
 
 Practical rules:
 
+- Use a still wallpaper and no Aerial screen saver for long runs. macOS's moving
+  wallpaper decodes video on the GPU: before two task runs in December,
+  `VTDecoderXPCService` held 3.7-3.9 GB and `WallpaperAerialsExtension` ~0.9 GB,
+  and with the model loaded wired memory reached 14.4 and 15.1 GB on a 16 GB Mac
+  (every other session of those runs: 12.5-12.9 GB). A fullscreen app hides the
+  wallpaper and stops the decoding; in one run that crashed the Mac, the
+  terminal stuttered until it went fullscreen. `bonsai task` and `bonsai eval`
+  warn about it before a run, and `bonsai task` pauses the model server when
+  memory gets critical (`task.MemoryGuard`).
 - Never run the LM Studio app with the model loaded and bonsai-mac at the same time.
   Some `lms` CLI commands start the LM Studio service in the background.
 - Leave ~2 GB free at idle. Use `lite` when a browser is open.

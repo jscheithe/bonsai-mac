@@ -86,7 +86,8 @@ def run_session(launch, log_path: Path, *, root: str = "",
                 context_limit: int = 0, verbose: bool = False, label: str = "working",
                 should_end=None, abort=None, deadline: float | None = None,
                 log_root: Path | None = None, status_every: float | None = None,
-                memory_log: Path | None = None, harness: str = "kilo", nudge=None) -> RunResult:
+                memory_log: Path | None = None, harness: str = "kilo", nudge=None,
+                memory_guard=None) -> RunResult:
     """Start `launch` (a harness.Launch, or a plain argv list), tee its JSON events to
     `log_path`, render a live view.
 
@@ -105,6 +106,8 @@ def run_session(launch, log_path: Path, *, root: str = "",
     `nudge(event)` may return a message for the agent, sent like `bonsai steer` (Pi in RPC
     mode; elsewhere it is not called). One that can't be delivered any more is dropped: it
     was about this session.
+    `memory_guard(memory)` is asked after every memory reading and may return a reason to
+    end the session, like `should_end`.
     """
     if isinstance(launch, list):
         argv, env, cwd, prompt, sid, inbox = launch, None, None, None, "", None
@@ -213,6 +216,15 @@ def run_session(launch, log_path: Path, *, root: str = "",
                 memlog.flush()
             readings += 1
 
+        def end(why: str) -> str:
+            """End the session for `why` ('' does nothing). Returns `why`."""
+            if why:
+                ui.say(f"    {ui.warn_text('↳')} {ui.muted('ending the session: ' + why)}")
+                if abort and stats.session_id:
+                    abort(stats.session_id)
+                _terminate(proc)
+            return why
+
         if mem:
             sample(mem)
         interrupted = False
@@ -241,12 +253,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
                     for out in events.render(ev, root, verbose):
                         ui.say(out)
                     if should_end and not ended:
-                        ended = should_end(ev) or ""
-                        if ended:
-                            ui.say(f"    {ui.warn_text('↳')} {ui.muted('ending the session: ' + ended)}")
-                            if abort and stats.session_id:
-                                abort(stats.session_id)
-                            _terminate(proc)
+                        ended = end(should_end(ev) or "")
                     if nudge is not None and inbox is not None and not ended:
                         note = nudge(ev)
                         if note and command({"type": "steer", "message": note}):
@@ -265,17 +272,15 @@ def run_session(launch, log_path: Path, *, root: str = "",
                         write_log(json.dumps({"type": "status", "timestamp": int(time.time() * 1000),
                                               "text": "steering queued: " + msg}, ensure_ascii=False) + "\n")
                 if deadline is not None and not ended and time.monotonic() >= deadline:
-                    ended = TIME_LIMIT
-                    ui.say(f"    {ui.warn_text('↳')} {ui.muted('ending the session: ' + ended)}")
-                    if abort and stats.session_id:
-                        abort(stats.session_id)
-                    _terminate(proc)
+                    ended = end(TIME_LIMIT)
                 spinner.update(detail=events.live_detail(stats, context_limit))
                 now = time.monotonic()
                 if mem is not None and now - last_mem >= MEMORY_SAMPLE_SECS:
                     last_mem = now
                     mem = server.memory() or mem
                     sample(mem)
+                    if memory_guard is not None and not ended:
+                        ended = end(memory_guard(mem) or "")
                 if status_every and now - last_beat >= status_every:
                     last_beat = now
                     status = status_line(spinner.elapsed, stats, context_limit, mem, baseline_swap)

@@ -68,7 +68,13 @@ class TaskOptions:
 RESUME_NOTE = {
     "context": "filled its context and was ended",
     "date": "was ended at midnight",
+    "memory": "was ended because the Mac ran out of memory",
 }
+
+MEMORY_HEADROOM_GB = 1.0   # wired memory within this of the physical memory: the zone where macOS stalls
+MEMORY_STRIKES = 2         # readings in a row (15 s apart, session.MEMORY_SAMPLE_SECS) before acting
+MEMORY_PAUSE_SECS = 60     # the model server stays stopped this long before the next session
+MEMORY_PAUSES_MAX = 3      # pauses in one run before it stops
 
 
 def session_message(task: Task, resumed: str = "") -> str:
@@ -187,6 +193,55 @@ class ContextGuard:
             self.fired = True
             return reason + "; the next session resumes from the checkpoint"
         return ""
+
+
+class MemoryGuard:
+    """Ends a session when the Mac is about to run out of memory.
+
+    The model's memory is wired: macOS can't swap it out, and past the wired limit it stalls
+    and can panic instead of slowing down. A moving wallpaper's video buffers took two runs
+    to 14.4-15.1 GB wired on a 16 GB Mac, and f16 at 64K crashed one. The guard acts when
+    the kernel reports critical pressure, or wired memory comes within MEMORY_HEADROOM_GB of
+    the physical memory, for MEMORY_STRIKES readings in a row. The loop then stops the model
+    server for MEMORY_PAUSE_SECS and resumes the task from its checkpoint (_memory_pause).
+    """
+
+    def __init__(self, headroom_gb: float = MEMORY_HEADROOM_GB, strikes: int = MEMORY_STRIKES):
+        self.headroom, self.need = int(headroom_gb * 2**30), strikes
+        self.strikes = 0
+        self.fired = False
+
+    def __call__(self, mem) -> str:
+        if mem is None or not getattr(mem, "total", 0):
+            return ""
+        why = ("memory pressure is critical" if mem.pressure == "critical" else
+               f"wired memory is at {mem.wired / 2**30:.1f} of {mem.total / 2**30:.0f} GB"
+               if mem.wired >= mem.total - self.headroom else "")
+        self.strikes = self.strikes + 1 if why else 0
+        if self.strikes < self.need:
+            return ""
+        self.fired = True
+        return f"{why}; the model server pauses and the next session resumes from the checkpoint"
+
+
+def _memory_pause(settings: Settings, pauses: int) -> None:
+    """After MemoryGuard ended a session: who holds memory, then stop the model server, wait
+    MEMORY_PAUSE_SECS and let the next session start it again. Freeing the model's memory and
+    starting over usually brings a stalled Mac back."""
+    hogs = [(n, gb) for n, gb in server.memory_hogs(6) if gb >= 0.3]
+    ui.warn(f"the Mac is running out of memory (pause {pauses} of {MEMORY_PAUSES_MAX}); "
+            f"stopping the model server for {MEMORY_PAUSE_SECS} s")
+    if hogs:
+        ui.hint("largest programs now: " + ", ".join(f"{n} {gb:.1f} GB" for n, gb in hogs))
+    if any(n in server.VIDEO_PROGRAMS for n, _ in hogs):
+        ui.hint("the moving wallpaper or screen saver decodes video: choose a still wallpaper, or keep a "
+                "fullscreen app in front")
+    server.stop(settings)
+    time.sleep(MEMORY_PAUSE_SECS)
+    mem = server.memory()
+    if mem is not None:
+        ui.info(f"after the pause: {ui.gib(mem.wired)} wired, {ui.gib(mem.free)} available"
+                + (f", pressure {mem.pressure}" if mem.pressure else ""))
 
 
 NUDGE_SHARE = 0.8   # of a session's context limit: past it, the agent is told to wrap up (ContextNudge)
@@ -562,10 +617,8 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     if profile is not None and profile.context < 90_000:
         ui.info(f"{profile.name} has a {profile.context // 1024}K window: a session ends near "
                 f"{ui.tokens(h.context_limit(profile))} tokens and the next resumes from the checkpoint")
-    if profile is not None and profile.wired_gb >= 13 and not profile.experimental \
-            and not opts.quiet_preflight:
-        ui.hint(f"{profile.name} wires ~{profile.wired_gb:.1f} GB: close browsers and other big apps, "
-                "or use `-p long` while you work on this Mac")
+    if not opts.quiet_preflight:     # bonsai eval shows them itself
+        preflight.memory_notes(profile, h.name)
 
     # 2. Server and model.
     if not runners.local_model_free(target, exclusive=False):
@@ -630,6 +683,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
     iterations = stalls = fails = lost = 0
     full_task, full_count = "", 0   # the same task filling the context session after session
     replan_for, replanned = "", set()   # a task due for a re-plan session; tasks that had one
+    memory_pauses = 0
     resume_task, resume_why = "", ""   # the last session on this task was ended early, and why
     exit_code, reason = 1, ""
     # The agent can edit the project's kilo.json and .git/config. Remember how they were
@@ -711,13 +765,15 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         dguard = DateGuard() if target.profile is not None and h.date_in_prompt else None
         guards = [OneTaskGuard(plan, task.id), cguard] + ([dguard] if dguard else [])
         nudge = ContextNudge(cguard.limit, plan, task.id)
+        mguard = MemoryGuard() if target.profile is not None else None
         result = session.run_session(launch, log_path, root=str(plan.project), context_limit=target.context,
                           verbose=opts.verbose, label=f"{task.id} · {ui.shorten(task.title, 40)}",
                           should_end=first_of(*guards),
                           deadline=started + opts.max_minutes * 60,
                           abort=(lambda sid2: kilo.abort_session(daemon, sid2, str(plan.project))) if daemon else None,
                           log_root=plan.project, status_every=session.status_interval(settings),
-                          memory_log=plan.logs / f"memory-{n:02d}.jsonl", harness=h.name, nudge=nudge)
+                          memory_log=plan.logs / f"memory-{n:02d}.jsonl", harness=h.name, nudge=nudge,
+                          memory_guard=mguard)
         iterations += 1
         if folder_moved(plan.project, identity):
             ui.fail(f"{ui.home_path(plan.project)} was moved, replaced or deleted during this session")
@@ -746,7 +802,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - result.seconds)),
             "seconds": round(result.seconds, 1), "rc": result.rc, "interrupted": result.interrupted,
             "ended_early": result.ended_early, "timed_out": result.timed_out, "context_full": cguard.fired,
-            "date_changed": bool(dguard and dguard.fired), "replan": replanning, "nudged": bool(nudge.note and launch.steer_inbox),
+            "date_changed": bool(dguard and dguard.fired), "replan": replanning, "memory_full": bool(mguard and mguard.fired), "nudged": bool(nudge.note and launch.steer_inbox),
             "task_status": after_task.status if after_task else "split",
             "plan_status": after_state.get("status"), "next": nxt.id if nxt else None,
             **s.as_dict(),
@@ -838,12 +894,23 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                 replan_for = task.id
         elif not (dguard and dguard.fired):   # a midnight end neither counts nor breaks the streak
             full_task, full_count = "", 0
+        memory_full = bool(mguard and mguard.fired)
         if replanning:
             resume_task, resume_why = "", ""
-        elif (cguard.fired or (dguard and dguard.fired)) and not done_now and after_task is not None:
-            resume_task, resume_why = task.id, "context" if cguard.fired else "date"
+        elif (cguard.fired or memory_full or (dguard and dguard.fired)) and not done_now \
+                and after_task is not None:
+            resume_task = task.id
+            resume_why = "context" if cguard.fired else "memory" if memory_full else "date"
         else:
             resume_task, resume_why = "", ""
+        if memory_full:
+            memory_pauses += 1
+            if memory_pauses > MEMORY_PAUSES_MAX:
+                exit_code, reason = 2, (f"the Mac ran out of memory {memory_pauses} times: close other apps "
+                                        "(and a moving wallpaper), or use a profile that wires less")
+                break
+            _memory_pause(settings, memory_pauses)
+            continue      # the model server is down: no progress to judge, the next session starts it
 
         if plan.fingerprint() == before:
             stalls += 1

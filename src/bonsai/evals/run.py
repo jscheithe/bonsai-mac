@@ -18,11 +18,11 @@ from .. import __version__, runners, server, ui
 from .. import config as cfg
 from .. import harness as harnesses
 from ..config import Settings
-from ..preflight import ensure_target, is_local, resolve_target
+from ..preflight import ensure_target, is_local, memory_notes, resolve_target
 from ..proc import keep_awake
 from ..session import log_event, run_session, status_interval
 from ..summary import session_details, session_summary
-from ..task import TaskOptions, run_task
+from ..task import MemoryGuard, TaskOptions, run_task
 from .collection import BUILD_NOISE, EvalError, _write_info, git, load_problem
 from .report import finalize
 
@@ -80,6 +80,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     if not runners.local_model_free(target, exclusive=True):
         return 1
 
+    memory_notes(target.profile, harness)
     rdir.mkdir(parents=True, exist_ok=False)
     try:
         baseline = clone_problem(spec, pdir, repo)
@@ -139,17 +140,21 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             launch = h.single_session(repo, settings, target, variant=variant, title=f"eval {run_id}",
                                       prompt=prompt, agent=spec.get("agent", "code"), unsafe=unsafe)
             caffeinate = keep_awake()
+            mguard = MemoryGuard() if target.profile is not None else None
             try:
                 result = run_session(launch, log, root=str(repo), context_limit=target.context,
                                   label="single session", deadline=start + limit * 60,
                                   status_every=status_interval(settings), verbose=verbose,
                                   memory_log=log.with_name("memory-01.jsonl"),
-                                  harness=harness)
+                                  harness=harness, memory_guard=mguard)
             finally:
                 if caffeinate:
                     caffeinate.terminate()
             status = ("timeout" if result.timed_out else "interrupted" if result.interrupted
                       else "failed" if result.failed else "complete")
+            if mguard and mguard.fired:     # one session: nothing to resume, so the run ends there
+                status, info["stop_reason"] = "stopped", result.ended_early.split(";")[0]
+                server.stop(settings)       # give the memory back before the next run loads a model
             st = result.stats
             summary_text = session_summary(result.seconds, st.compactions, ended=datetime.now())
             ui.say(f"  {ui.muted('session ended')}  " + summary_text)

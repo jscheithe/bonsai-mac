@@ -77,6 +77,27 @@ def ensure_target(settings: Settings, target: Target, sync_kilo: bool = True) ->
         ensure_server(settings, target.profile)
 
 
+VIDEO_WARN_GB = 0.5   # the wallpaper's video decoding holds this much or more: say so
+
+
+def memory_notes(profile: Profile | None, harness: str = "pi") -> None:
+    """Before a local run: what could push wired memory over the cliff. A profile that wires
+    13 GB or more needs an otherwise idle Mac, and a moving wallpaper's video buffers alone
+    took two runs past 14 GB on a 16 GB Mac (server.VIDEO_PROGRAMS). The profile to use while
+    working: `lite` with Pi, `long` with Kilo, whose prompt leaves too little of 48K."""
+    if profile is None:
+        return
+    video = server.video_memory()
+    if video >= VIDEO_WARN_GB:
+        ui.warn(f"macOS's moving wallpaper or screen saver holds {video:.1f} GB for decoding video")
+        ui.hint("choose a still wallpaper (System Settings → Wallpaper) and no Aerial screen saver, or keep "
+                "a fullscreen app in front; the model needs that memory")
+    if profile.wired_gb >= 13:
+        ui.hint(f"{profile.name} wires ~{profile.wired_gb:.1f} GB: close browsers and other big apps"
+                + (f", or use `-p {'long' if harness == 'kilo' else 'lite'}` while you work on this Mac"
+                   if not profile.experimental else ""))
+
+
 def warn_experimental(profile: Profile) -> None:
     ui.warn(f"profile `{profile.name}` is experimental: ~{profile.wired_gb:.1f} GB wired leaves "
             "little for macOS and the agent")

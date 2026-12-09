@@ -48,6 +48,10 @@ calls, peak context, speed and what comes next. At the end a table lists every s
   <li><strong>Limits.</strong> One call runs for at most 12 hours (<code>--max-minutes</code>). The run stops when the
     plan is done or blocked, after repeated failures, when nothing changes, or when a task keeps filling the context
     (twice in a row gets it a session that only re-plans it; twice more stops the run); the last lines say why. The Mac stays awake, but closing the lid still sleeps it.</li>
+  <li><strong>Memory.</strong> When the Mac is about to run out of memory (critical pressure, or wired memory within
+    1 GB of the total), bonsai ends the session, stops the model server for a minute and resumes the task; the third
+    time it stops. Before a run it warns when macOS's moving wallpaper or screen saver holds memory for decoding video:
+    choose a still wallpaper, or keep a fullscreen app in front.</li>
   <li><strong>Commits.</strong> <code>--commit</code> commits after every session.</li>
   <li><strong>Cleaning up.</strong> bonsai's logs keep every event, so the agent's own copies of finished sessions are
     clutter: <code>bonsai clean</code> deletes them.</li>

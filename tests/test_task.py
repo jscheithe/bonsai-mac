@@ -293,6 +293,66 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual([r["context_full"] for r in recs], [False, False, False])
         self.assertEqual(summary.session_result(recs[1]), "midnight")
 
+    def test_memory_guard_needs_strikes_in_a_row(self):
+        from bonsai.server import Memory
+        from bonsai.task import MemoryGuard
+        gb = 2 ** 30
+        guard = MemoryGuard()
+        ok = Memory(wired=13 * gb, total=16 * gb, pressure="warn")
+        tight = Memory(wired=int(15.1 * gb), total=16 * gb, pressure="warn")
+        self.assertEqual(guard(tight), "")
+        self.assertEqual(guard(ok), "")               # one high reading alone is not enough
+        self.assertEqual(guard(tight), "")
+        self.assertIn("wired memory is at 15.1 of 16 GB", guard(tight))
+        self.assertTrue(guard.fired)
+        critical = MemoryGuard(strikes=1)
+        self.assertIn("pressure is critical", critical(Memory(wired=8 * gb, total=16 * gb, pressure="critical")))
+        self.assertEqual(MemoryGuard(strikes=1)(None), "")
+        self.assertEqual(MemoryGuard(strikes=1)(Memory(wired=15 * gb)), "")     # total unknown
+
+    def test_memory_notes_name_the_wallpaper_and_the_profile_to_use_meanwhile(self):
+        with mock.patch.object(task.server, "video_memory", return_value=3.9):
+            _, out = self.capture(preflight.memory_notes, self.settings.profile("fast"), "pi")
+        self.assertIn("moving wallpaper or screen saver holds 3.9 GB", out)
+        self.assertIn("still wallpaper", out)
+        self.assertIn("use `-p lite` while you work", out)
+        with mock.patch.object(task.server, "video_memory", return_value=0.1):
+            _, out = self.capture(preflight.memory_notes, self.settings.profile("fast"), "kilo")
+        self.assertNotIn("wallpaper", out)
+        self.assertIn("use `-p long` while you work", out)
+        with mock.patch.object(task.server, "video_memory", return_value=0.0):
+            _, out = self.capture(preflight.memory_notes, self.settings.profile("lite"), "pi")
+        self.assertEqual(out.strip(), "")
+
+    def test_running_out_of_memory_pauses_the_server_and_resumes_the_task(self):
+        from bonsai import server, session
+        from bonsai.server import Memory
+        gb = 2 ** 30
+        flag = self.tmp / "tight"
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        self.script(step(f"{add} T1", "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --next 'go on'", f"touch {flag}", "sleep 2"),
+                    step("bonsai checkpoint --task T1 --status done"))
+
+        def reading():
+            wired = 15.5 if flag.exists() else 12.5
+            return Memory(wired=int(wired * gb), free=gb, total=16 * gb, pressure="warn")
+        stops = []
+        with mock.patch.object(server, "memory", side_effect=reading), \
+                mock.patch.object(server, "stop", side_effect=lambda s: (stops.append(1), flag.unlink())), \
+                mock.patch.object(session, "MEMORY_SAMPLE_SECS", 0), \
+                mock.patch.object(task, "MEMORY_PAUSE_SECS", 0):
+            rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(stops, [1])
+        self.assertIn("ending the session: wired memory is at 15.5 of 16 GB", out)
+        self.assertIn("the Mac is running out of memory (pause 1 of 3)", out)
+        runs = self.kilo_runs()
+        self.assertEqual(len(runs), 3)
+        self.assertIn("was ended because the Mac ran out of memory", runs[2][-1])
+        recs = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
+        self.assertEqual([r["memory_full"] for r in recs], [False, True, False])
+
     def test_task_that_never_fits_is_replanned_then_stops_the_run(self):
         add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
         full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]
