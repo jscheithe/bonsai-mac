@@ -88,6 +88,14 @@ harnesses):</p>
   "idle_unload_minutes": 30,
   "profiles": { "fast36": { "context": 36864, "kv": "f16", "wired_gb": 12.5 } }
 }</code></pre>
+<p>You don't have to write the profiles by hand. <code>bonsai profile add fast36 --from fast</code> asks for each value
+in turn, with the starting profile's value in brackets (<code>[48K]</code>; Enter keeps it), checks every answer
+(a window in whole K, an output limit under half the window, a reasoning budget under the output limit) and writes
+it to <code>config.json</code>. <code>bonsai profile edit &lt;name&gt;</code> changes one, a built-in one too: for those
+only the values you change are stored, and <code>bonsai profile reset &lt;name&gt;</code> undoes them.
+<code>bonsai profile remove &lt;name&gt;</code> removes one of yours; the built-in ones stay. Then measure it with
+<code>bonsai bench &lt;name&gt;</code> and put the measured wired memory back in with <code>edit</code>
+([[profileedit.ask_values]]).</p>
 
 <h2 id="harnesses">Harnesses: Pi and Kilo</h2>
 <p>bonsai runs the model; an agent harness gives it tools (read, edit, shell) and a loop. bonsai works with either

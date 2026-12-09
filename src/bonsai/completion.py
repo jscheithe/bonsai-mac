@@ -190,6 +190,7 @@ def _profiles(words):
 
 # Values by the destination of a positional argument or option
 DYNAMIC = {"problem": _problems, "run": _runs, "runs": _runs, "profile": _profiles, "profiles": _profiles,
+           "base": _profiles,
            "only": _profiles}
 PATHS = {"dir": "__dirs__", "evals": "__dirs__", "model_dir": "__dirs__", "against": "__dirs__", "repo": "__dirs__"}
 

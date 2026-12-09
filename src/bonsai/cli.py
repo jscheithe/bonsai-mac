@@ -28,6 +28,7 @@ COMMANDS = [
         ("start [profile]", "start the server (and load a profile)"),
         ("stop", "stop the server and free the memory"),
         ("profiles", "context sizes and memory use"),
+        ("profile add|edit|remove", "your own profiles, asked for value by value"),
         ("autostart [on|off]", "start the server at login (alone: is it on?)"),
     ]),
     ("Measure", [
@@ -275,6 +276,21 @@ def cmd_profiles(a, s: Settings) -> int:
     ui.hint(f"measure on your Mac: bonsai bench · change defaults in {ui.home_path(Settings.path())}")
     ui.say("")
     return 0
+
+
+def cmd_profile(a, s: Settings) -> int:
+    from . import profileedit
+    if not a.profile_cmd:
+        for line in incomplete_lines(_subparser("profile")):
+            ui.say(line)
+        return 2
+    if a.profile_cmd == "add":
+        return profileedit.add(s, a.name, a.base or "")
+    if a.profile_cmd == "edit":
+        return profileedit.edit(s, a.profile)
+    if a.profile_cmd == "remove":
+        return profileedit.remove(s, a.profile)
+    return profileedit.reset(s, a.profile)
 
 
 def cmd_code(a, s: Settings) -> int:
@@ -607,6 +623,20 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("status", cmd_status, "Show the server, loaded model, memory and the task in this directory.")
     sp.add_argument("-v", "--verbose", action="store_true", help="also ask Kilo's daemon whether it runs")
     add("profiles", cmd_profiles, "List profiles: context size, KV cache, memory and speed.")
+    sp = add("profile", cmd_profile, "Add, change or remove your own profiles in config.json, one value at a time.")
+    psub = sp.add_subparsers(dest="profile_cmd", parser_class=_Parser)
+    e = psub.add_parser("add", help="a new profile, starting from another one's values",
+                        epilog="examples:\n  bonsai profile add fast36             # asks for each value, lite's in brackets\n"
+                               "  bonsai profile add big --from long    # starting from long's values",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    e.add_argument("name", help="its name: lower-case letters, digits and dashes")
+    e.add_argument("--from", dest="base", metavar="PROFILE", help="the profile to start from (default: lite)")
+    e = psub.add_parser("edit", help="change a profile's values (a built-in one too: only the changes are kept)")
+    e.add_argument("profile", help="the profile (see `bonsai profiles`)")
+    e = psub.add_parser("remove", help="remove one of your profiles (built-in ones stay)")
+    e.add_argument("profile", help="the profile (see `bonsai profiles`)")
+    e = psub.add_parser("reset", help="give a built-in profile its built-in values again")
+    e.add_argument("profile", help="the built-in profile")
 
     sp = add("code", cmd_code, "Open the agent's TUI (Pi or Kilo) on the local model in a project.")
     sp.add_argument("-d", "--dir", dest="dir_opt", metavar="DIR",

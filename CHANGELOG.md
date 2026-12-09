@@ -17,6 +17,17 @@ problem, most likely together with a moving wallpaper's video buffers).
 - `fast64` stays experimental, now described as at the memory cliff: 13.5 GB
   wired in its first task run, slower than `fast`, and it crashed a 16 GB Mac
   on the hard problem.
+- `bonsai profile add <name> [--from <profile>]` makes a profile of your own
+  without editing `config.json`: it asks for each value in turn (window, KV
+  cache type, output limit, reasoning budget, wired memory, GPU batch,
+  experimental, when to use it), with the current value in brackets (`[48K]`)
+  so Enter keeps it, and asks again when an answer doesn't fit (a window in
+  whole K from 8K to 256K, an output limit under half the window, a budget under
+  the output limit). `bonsai profile edit <name>` changes one; for a built-in
+  profile only the changed values are stored, and `bonsai profile reset <name>`
+  undoes them. `bonsai profile remove <name>` removes one of yours; built-in
+  profiles and the one config.json names as a default can't be removed. Other
+  keys in `config.json` stay as they were.
 
 ### Docs
 

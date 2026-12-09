@@ -118,6 +118,7 @@ and [measurements](docs/measurements.md).
 | `bonsai steer "…"` | tell the working agent something, without stopping it |
 | `bonsai status` · `watch` | server, memory and the task · follow the running task |
 | `bonsai profiles` · `bench` | profiles with memory and speed · measure them on your Mac |
+| `bonsai profile add` · `edit` · `remove` | your own profiles in config.json, asked for value by value |
 | `bonsai start` · `stop` | start the model server · free its memory |
 | `bonsai eval …` | repeatable agent runs to compare models and settings ([evals/](evals/README.md)); `bonsai eval run local-16g` measures the defaults overnight, to share |
 
