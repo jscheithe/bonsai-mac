@@ -131,6 +131,12 @@ Eval reports get the same sessions table.</p>
         at 62K tokens). A session holding [[task.DATE_CHANGE_MIN_CONTEXT]] tokens or more ends at its first step
         after midnight instead, and the next one resumes the task.</li>
     </ul></li>
+  <li>With Pi, <code>nudge</code> is asked too: [[task.ContextNudge]] sends one steering message, like
+    <code>bonsai steer</code>, once a step passes [[task.NUDGE_SHARE]] of the context limit: run the task's
+    verify command and mark the task done if it passes, otherwise checkpoint the exact next step. The agent can't see
+    how full its context is, and in the December runs the sessions that filled it had checkpointed last 13-35K
+    tokens earlier, or never; six of ten had passed their verify command long before. It shows as
+    <code>↪ bonsai:</code>, and the session's record in <code>iterations.jsonl</code> has <code>nudged</code>.</li>
   <li>The <code>deadline</code> (the <code>--max-minutes</code> limit) is checked on every pass, events or not.</li>
   <li>Once the runner has ended a session, the daemon reports the abort as an error, and a tool call it cut off as
     failed. [[events.Stats.add]] gets <code>after_end</code> then, so neither counts as a failure, and the abort

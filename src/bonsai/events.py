@@ -24,6 +24,8 @@ ICONS = {
     "todowrite": "☐", "todoread": "☐", "webfetch": "⇣", "websearch": "⇣", "task": "◆",
 }
 
+RUNNER_NOTE = "[bonsai]"   # starts a steering message the runner sent itself (task.ContextNudge)
+
 
 def parse(line: str) -> dict | None:
     line = line.strip()
@@ -485,10 +487,14 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
         return [f"{PAD}{ui.muted(w)}" for w in _wrap(text, ui.width() - len(PAD))]
     if kind == "session_end":
         return _session_end(ev) if verbose else []
-    if kind == "steer":     # a message from `bonsai steer`, as the agent received it
+    if kind == "steer":     # a message from `bonsai steer` (or the runner's), as the agent received it
         text = ui.safe(part.get("text") or "").strip()
-        pieces = _wrap(text or "(empty)", ui.width() - len(PAD) - 7)
-        return [f"{PAD}{ui.accent('↪ you:')} {pieces[0]}"] + [f"{PAD}       {p}" for p in pieces[1:]]
+        who = "you:"
+        if text.startswith(RUNNER_NOTE):
+            who, text = "bonsai:", text[len(RUNNER_NOTE):].strip()
+        pieces = _wrap(text or "(empty)", ui.width() - len(PAD) - len(who) - 3)
+        return ([f"{PAD}{ui.accent('↪ ' + who)} {pieces[0]}"]
+                + [f"{PAD}{' ' * (len(who) + 3)}{p}" for p in pieces[1:]])
     if kind == "text":
         if is_compaction(ev):
             note = ("context compacted — the summary may be lossy; "

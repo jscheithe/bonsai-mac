@@ -16,6 +16,15 @@ problem, most likely together with a moving wallpaper's video buffers).
   then wrote the file again into the project, where three runs committed it.
 - One line on macOS: `sed -i` needs `''` (13 `sed` errors in the same sessions).
 
+### The task loop
+
+- With Pi, a session past 80% of its context limit gets one steering message
+  from bonsai (`↪ bonsai:`): run the task's verify command and mark the task
+  done if it passes, otherwise checkpoint the exact next step. The agent can't
+  see its context; in the December runs none of the ten sessions that filled it
+  had checkpointed in their last 13-35K tokens, and six had passed their verify
+  command long before. `iterations.jsonl` records `nudged` per session.
+
 ### Evals
 
 - Analyses of the `local-16g`, `next-16g` and `hard-16g` passes, with their

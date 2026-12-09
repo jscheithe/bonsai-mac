@@ -86,7 +86,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
                 context_limit: int = 0, verbose: bool = False, label: str = "working",
                 should_end=None, abort=None, deadline: float | None = None,
                 log_root: Path | None = None, status_every: float | None = None,
-                memory_log: Path | None = None, harness: str = "kilo") -> RunResult:
+                memory_log: Path | None = None, harness: str = "kilo", nudge=None) -> RunResult:
     """Start `launch` (a harness.Launch, or a plain argv list), tee its JSON events to
     `log_path`, render a live view.
 
@@ -102,6 +102,9 @@ def run_session(launch, log_path: Path, *, root: str = "",
     `memory_log`: also write a reading a minute there (JSON lines), to see memory grow
     over a session, not just its peak.
     `harness`: "kilo" (raw events already in Kilo's shape) or "pi" (translated on the way in).
+    `nudge(event)` may return a message for the agent, sent like `bonsai steer` (Pi in RPC
+    mode; elsewhere it is not called). One that can't be delivered any more is dropped: it
+    was about this session.
     """
     if isinstance(launch, list):
         argv, env, cwd, prompt, sid, inbox = launch, None, None, None, "", None
@@ -244,6 +247,12 @@ def run_session(launch, log_path: Path, *, root: str = "",
                             if abort and stats.session_id:
                                 abort(stats.session_id)
                             _terminate(proc)
+                    if nudge is not None and inbox is not None and not ended:
+                        note = nudge(ev)
+                        if note and command({"type": "steer", "message": note}):
+                            write_log(json.dumps({"type": "status", "timestamp": int(time.time() * 1000),
+                                                  "text": "bonsai told the agent: " + note},
+                                                 ensure_ascii=False) + "\n")
                 if inbox is not None and not ended:
                     for msg in steer.take(inbox):
                         if not command({"type": "steer", "message": msg}):

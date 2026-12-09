@@ -179,6 +179,36 @@ class TaskLoopTests(IsolatedTest):
         compaction = {"type": "text", "part": {"synthetic": True, "text": events.COMPACTION_TEXT}}
         self.assertIn("compacted the context", other(compaction))
 
+    def test_context_nudge_once_past_its_share_with_the_verify_command(self):
+        from bonsai.task import ContextNudge
+        p = Plan(self.project)
+        p.create("g")
+        d = json.loads(p.state_path.read_text())
+        d["tasks"] += [{"id": "T1", "title": "a", "status": "in_progress", "verify": "make test"},
+                       {"id": "T2", "title": "b", "status": "pending"}]
+        p.state_path.write_text(json.dumps(d))
+        finish = lambda total: {"type": "step_finish", "part": {"tokens": {"total": total}}}
+        nudge = ContextNudge(40000, p, "T1")
+        self.assertEqual(nudge(finish(31999)), "")
+        self.assertEqual(nudge({"type": "tool_use", "part": {}}), "")
+        note = nudge(finish(32000))
+        self.assertTrue(note.startswith(events.RUNNER_NOTE))
+        self.assertIn("`make test`", note)
+        self.assertIn("mark T1 done now (the tasks after it test the rest)", note)
+        self.assertIn("bonsai checkpoint --task T1 --next", note)
+        self.assertEqual(nudge(finish(39000)), "")          # once per session
+        # the last task: no promise of later tests; a finished task: nothing to say
+        self.assertNotIn("tasks after it", ContextNudge(40000, p, "T2")(finish(35000)))
+        p.checkpoint(task_id="T1", status="done")
+        done = ContextNudge(40000, p, "T1")
+        self.assertEqual(done(finish(35000)), "")
+        self.assertEqual(done.note, "")
+        fresh = Plan(self.tmp / "fresh")
+        fresh.create("g")
+        self.assertIn("write the tasks to state.json and PLAN.md and mark T0 done",
+                      ContextNudge(40000, fresh, "T0")(finish(35000)))
+        self.assertEqual(ContextNudge(0, p, "T1")(finish(10 ** 6)), "")   # window unknown
+
     def test_pi_context_guard_ends_later_and_takes_an_overflow_as_full(self):
         from bonsai import harness
         from bonsai.task import ContextGuard
@@ -870,6 +900,25 @@ class PiTaskLoopTests(IsolatedTest):
         self.assertIn("↪ you:", out)
         self.assertIn("the tests are in tests/", out)
         self.assertIn('bonsai steer "…"', out)
+
+
+    def test_a_nearly_full_context_tells_the_agent_to_wrap_up(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        (self.fake / "script.json").write_text(json.dumps([
+            {"shell": [f"{add} T1", "bonsai checkpoint --task T0 --status done"]},
+            # past 80% of fast's limit (~43K for Pi), while T1 is still in progress
+            {"shell": ["bonsai checkpoint --task T1 --next 'tests'"], "total": 36000, "await_steer": True},
+            {"shell": ["bonsai checkpoint --task T1 --status done"]},
+        ]))
+        rc, out = self.capture(task.run_task, task.TaskOptions(directory=self.project, goal="Build it",
+                                                               unsafe_no_sandbox=True), self.settings)
+        self.assertEqual(rc, 0, out)
+        steered = (self.fake / "steered.txt").read_text()
+        self.assertTrue(steered.startswith("[bonsai] Your context holds 36.0K tokens"), steered)
+        self.assertIn("mark T1 done now", steered)
+        self.assertIn("↪ bonsai:", out)
+        records = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
+        self.assertEqual([r["nudged"] for r in records], [False, True, False])
 
 
 class ActiveRunTests(IsolatedTest):

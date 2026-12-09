@@ -172,6 +172,62 @@ class ContextGuard:
         return ""
 
 
+NUDGE_SHARE = 0.8   # of a session's context limit: past it, the agent is told to wrap up (ContextNudge)
+
+
+class ContextNudge:
+    """Tells the agent, once, that its session is about to end at a full context.
+
+    The agent can't see how full its context is. In the December runs it
+    checkpointed at the start of a task and at the end, and none of the ten
+    sessions that filled their context checkpointed in their last 13-35K tokens;
+    six of them had passed their task's verify command long before and spent the
+    rest of the window on throwaway checks. Past NUDGE_SHARE of the limit the runner
+    sends one steering message (Pi only, run_session's `nudge`): if verify passes, mark
+    the task done; otherwise checkpoint the exact next step.
+    """
+
+    def __init__(self, limit: int, plan: Plan, task_id: str, share: float = NUDGE_SHARE):
+        self.limit, self.plan, self.task_id = limit, plan, task_id
+        self.at = int(limit * share) if limit else 0
+        self.sent = False
+        self.note = ""      # the message, once one was due
+
+    def _tasks(self) -> list[Task]:
+        try:
+            return Plan.tasks(self.plan.load())
+        except PlanError:
+            return []
+
+    def __call__(self, ev: dict) -> str:
+        if self.sent or not self.at or ev.get("type") != "step_finish":
+            return ""
+        total = int(((ev.get("part") or {}).get("tokens") or {}).get("total") or 0)
+        if total < self.at:
+            return ""
+        self.sent = True
+        tasks = self._tasks()
+        i = next((i for i, t in enumerate(tasks) if t.id == self.task_id), None)
+        if i is None or tasks[i].status in ("done", "blocked"):
+            return ""
+        later = any(t.status == "pending" for t in tasks[i + 1:])
+        self.note = self._message(tasks[i], total, later)
+        return self.note
+
+    def _message(self, task: Task, total: int, later: bool) -> str:
+        tid = self.task_id
+        head = (f"{events.RUNNER_NOTE} Your context holds {ui.tokens(total)} tokens; this session ends at "
+                f"about {ui.tokens(self.limit)}. Finish the current step, then ")
+        if tid == "T0":
+            return head + "write the tasks to state.json and PLAN.md and mark T0 done."
+        verify = str(task.raw.get("verify") or "").strip()
+        check = f"`{verify}`" if verify else "its verify command"
+        return (head + f"run {check}: if it passes, mark {tid} done now"
+                + (" (the tasks after it test the rest)" if later else "") + "; "
+                f"if not, record where you are with `bonsai checkpoint --task {tid} --next \"<exact next "
+                "step>\" --done \"…\" --files \"…\"` so the next session continues from there.")
+
+
 def _today() -> date:
     return date.today()   # Kilo puts the local date in its prompt
 
@@ -628,13 +684,14 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         # Only the local server re-processes a changed prompt at prefill speed.
         dguard = DateGuard() if target.profile is not None and h.date_in_prompt else None
         guards = [OneTaskGuard(plan, task.id), cguard] + ([dguard] if dguard else [])
+        nudge = ContextNudge(cguard.limit, plan, task.id)
         result = session.run_session(launch, log_path, root=str(plan.project), context_limit=target.context,
                           verbose=opts.verbose, label=f"{task.id} · {ui.shorten(task.title, 40)}",
                           should_end=first_of(*guards),
                           deadline=started + opts.max_minutes * 60,
                           abort=(lambda sid2: kilo.abort_session(daemon, sid2, str(plan.project))) if daemon else None,
                           log_root=plan.project, status_every=session.status_interval(settings),
-                          memory_log=plan.logs / f"memory-{n:02d}.jsonl", harness=h.name)
+                          memory_log=plan.logs / f"memory-{n:02d}.jsonl", harness=h.name, nudge=nudge)
         iterations += 1
         if folder_moved(plan.project, identity):
             ui.fail(f"{ui.home_path(plan.project)} was moved, replaced or deleted during this session")
@@ -663,7 +720,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - result.seconds)),
             "seconds": round(result.seconds, 1), "rc": result.rc, "interrupted": result.interrupted,
             "ended_early": result.ended_early, "timed_out": result.timed_out, "context_full": cguard.fired,
-            "date_changed": bool(dguard and dguard.fired),
+            "date_changed": bool(dguard and dguard.fired), "nudged": bool(nudge.note and launch.steer_inbox),
             "task_status": after_task.status if after_task else "split",
             "plan_status": after_state.get("status"), "next": nxt.id if nxt else None,
             **s.as_dict(),

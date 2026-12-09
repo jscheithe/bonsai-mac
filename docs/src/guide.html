@@ -28,7 +28,9 @@ bonsai setup</code></pre>
 <p><code>bonsai task "goal"</code> writes a plan to <code>.bonsai/</code> in the project. The first session (T0) splits
 the goal into small tasks, each with its own check. Every later session does exactly one task, then bonsai ends it and
 starts the next one fresh, so no session needs the whole history. When a session's context is nearly full, bonsai ends
-it before the agent would compact, and the next session continues the task from its newest checkpoint.</p>
+it before the agent would compact, and the next session continues the task from its newest checkpoint. With Pi,
+bonsai tells the agent a little before that point (<code>↪ bonsai:</code> in the output): mark the task done if its
+check passes, or checkpoint where it is.</p>
 <p>Each session shows the model's thinking (<code>∴</code>), its tool calls (<code>│</code>) and a summary: time, tool
 calls, peak context, speed and what comes next. At the end a table lists every session.</p>
 <img src="images/task-end.svg" alt="The end of a bonsai task run: sessions table, trends and summary" style="max-width:100%">
