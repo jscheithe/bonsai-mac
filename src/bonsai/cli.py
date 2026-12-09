@@ -33,7 +33,7 @@ COMMANDS = [
     ]),
     ("Measure", [
         ("bench [profile…]", "speed and memory of each profile on this Mac"),
-        ("eval list|run|report|…", "repeatable agent runs and suites of them (see evals/)"),
+        ("eval info|list|run|…", "repeatable agent runs and suites of them (see evals/)"),
     ]),
     ("Maintenance", [
         ("completion zsh|bash", "tab completion for your shell (setup offers it)"),
@@ -482,6 +482,9 @@ def cmd_eval(a, s: Settings) -> int:
             if a.pass_ref:
                 raise EvalError("--pass goes with a suite: bonsai eval list <suite> --pass <pass>")
             return collection.list_runs(root, s)
+        if a.eval_cmd == "info":
+            from .evals import info
+            return info.info(root, a.name or "", s)
         if a.eval_cmd == "new":
             return authoring.new_problem(root, a.name, a.repo, a.commit, a.description)
         if a.eval_cmd == "check":
@@ -741,6 +744,12 @@ def build_parser() -> argparse.ArgumentParser:
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("name", nargs="?", metavar="suite", help="a suite (see `bonsai eval list`)")
     e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="with a suite: this pass (an id or unique part)")
+    e = esub.add_parser("info", help="what a problem or suite is: its description, lines, checks and results",
+                        epilog="examples:\n  bonsai eval info                     # every problem and suite, one line each\n"
+                               "  bonsai eval info 16g-defaults        # a suite: what it compares, its lines by section\n"
+                               "  bonsai eval info parson-json-pointer # a problem: source, checks, prompt, results",
+                        formatter_class=argparse.RawDescriptionHelpFormatter)
+    e.add_argument("name", nargs="?", metavar="problem|suite", help="a problem or suite (see `bonsai eval list`)")
     e = esub.add_parser("new", help="scaffold a new problem in evals/problems/",
                         epilog="examples:\n  bonsai eval new my-feature --repo https://github.com/owner/project.git"
                                "   # pins its current HEAD",

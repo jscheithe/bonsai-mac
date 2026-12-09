@@ -19,7 +19,10 @@ runs, hidden checks, reports and suites. Code: the [[evals]] package, one module
 problem into.</p>
 <p>[[evals.collection.find_root]] finds <code>evals/</code> from the current folder upwards (or <code>--evals DIR</code>). The
 collection lives in the repository, not in the installed tool: without one, [[evals.collection.no_collection]] explains where to
-get it. <code>bonsai eval</code> on its own runs [[evals.collection.overview]]: what the collection holds (problems, suites with
+get it. <code>bonsai eval info [problem|suite]</code> ([[evals.info.info]]) shows what a problem or suite is from its
+own files: a problem's source, checks, allowed files, the start of its prompt and a table of its results per machine
+and setup; a suite's description, its lines grouped under the comment above them, its profiles, prices and passes.
+<code>bonsai eval</code> on its own runs [[evals.collection.overview]]: what the collection holds (problems, suites with
 their progress, the newest run) and the first commands to try, starting with a <code>--dry-run</code>.</p>
 
 <h3 id="problem-json">problem.json</h3>

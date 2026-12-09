@@ -1263,3 +1263,42 @@ class CollectionInRepoTests(IsolatedTest):
             self.assertEqual([(e.line, e.error) for e in local if e.error], [], name)
         self.assertEqual(suites.names(self.ROOT)[0], suites.FIRST)
         self.assertTrue(all(n.startswith(("16g-", "cloud-")) for n in suites.names(self.ROOT)))
+
+    def test_info_on_every_problem_and_suite(self):
+        from bonsai.evals import info, suites
+        settings = Settings.load()
+        rc, out = self.capture(info.info, self.ROOT, "", settings)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("16g-defaults", out)
+        self.assertIn("start here", out)
+        for name in evals.collection.problem_names(self.ROOT):
+            rc, out = self.capture(info.info, self.ROOT, name, settings)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("The prompt", out, name)
+        for name in suites.names(self.ROOT) + suites.retired_names(self.ROOT):
+            rc, out = self.capture(info.info, self.ROOT, name, settings)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("Lines", out, name)
+        rc, out = self.capture(info.info, self.ROOT, "16g-defaults", settings)
+        self.assertIn("Speed and memory of the two defaults (~30 min): one cold prompt per size, so decode", out)
+        self.assertNotIn("Start or continue", out)        # the command is shown at the end instead
+        rc, out = self.capture(info.info, self.ROOT, "parson-json-pointer", settings)
+        self.assertIn("hidden pointer tests (44)", out)    # counted from a run's check summary
+        with self.assertRaises(evals.collection.EvalError):
+            info.info(self.ROOT, "nothing-like-it", settings)
+
+
+class InfoTests(unittest.TestCase):
+    def test_first_sentence(self):
+        from bonsai.evals.info import first_sentence
+        self.assertEqual(first_sentence(["One night: the", "defaults. More here.", "", "Other"]),
+                         "One night: the defaults.")
+        self.assertEqual(first_sentence(["word " * 40], 30), "word word word word word word …")
+
+    def test_sections_take_the_comment_above_each_group(self):
+        from bonsai.evals.info import _sections
+        path = Path(tempfile.mkdtemp()) / "s.txt"
+        self.addCleanup(shutil.rmtree, path.parent, True)
+        path.write_text("# The suite.\n# More.\n\nprofile x {}\n# 1. First group. Details.\na\nb\n\n"
+                        "# 2) Second\n# group\nc\n")
+        self.assertEqual(_sections(path), {6: "First group.", 7: "First group.", 11: "Second group"})

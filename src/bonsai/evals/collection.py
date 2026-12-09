@@ -263,7 +263,7 @@ def overview(root: Path, settings: Settings) -> int:
                   ("bonsai eval list", "runs and their results; report.md in each run folder")]
     if suite_bits:
         name = suites.names(root)[0]    # the first choice first
-        steps += [(f"bonsai eval list {name}", "a planned series of runs, and what it compares"),
+        steps += [(f"bonsai eval info {name}", "a planned series of runs, and what it compares"),
                   (f"bonsai eval run {name}", "work through it; Ctrl-C stops, the same command continues")]
     if not problems:
         steps += [("bonsai eval new <name> --repo <git url>", "create the first problem")]

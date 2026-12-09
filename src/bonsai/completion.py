@@ -201,8 +201,8 @@ def _values(action: argparse.Action, words: list[str], parser: argparse.Argument
         return PATHS[action.dest]
     if parser.prog == "bonsai eval list" and action.dest == "name":
         return _suites(words)
-    if parser.prog in ("bonsai eval run", "bonsai eval report") and action.dest in ("name", "run"):
-        both = _suites(words) + (_problems(words) if parser.prog.endswith("run") else _runs(words))
+    if parser.prog in ("bonsai eval run", "bonsai eval report", "bonsai eval info") and action.dest in ("name", "run"):
+        both = _suites(words) + (_runs(words) if parser.prog.endswith("report") else _problems(words))
         return both
     if action.dest in DYNAMIC:
         return DYNAMIC[action.dest](words)

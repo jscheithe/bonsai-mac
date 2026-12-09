@@ -40,6 +40,8 @@ in differs from the code it runs.
 ```sh
 git clone https://github.com/jscheithe/bonsai-mac && cd bonsai-mac
 bonsai eval                                      # what is here, and how to start
+bonsai eval info                                 # every problem and suite, one line each
+bonsai eval info 16g-defaults                    # what a suite compares, its lines by section
 bonsai eval run parson-array-find --dry-run      # what a run would do; nothing starts
 bonsai eval run parson-array-find                # the quickest real run (about an hour)
 bonsai eval list                                 # problems, suites, runs and their results
@@ -107,6 +109,7 @@ command starts once the current one is complete, tries it again. A run left
 (and `bonsai eval list` shows it that way too), not as in progress.
 
 ```sh
+bonsai eval info 16g-defaults     # what it compares: its description, lines by section, time limits
 bonsai eval list                  # the suites with their latest pass, among problems and runs
 bonsai eval list 16g-defaults        # its lines, their runs, results, cost estimates, and every pass
 bonsai eval run 16g-defaults         # start, or continue the unfinished pass (-y skips the question)

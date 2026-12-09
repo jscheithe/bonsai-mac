@@ -151,6 +151,15 @@ problem, most likely together with a moving wallpaper's video buffers).
   it. `bonsai eval list` names the retired suites in one line. The old `local`
   suite, deleted in 0.5.0 while seven runs still named it, is back there too.
   A test checks that every suite a run or benchmark names has a file.
+- `bonsai eval info [problem|suite]` shows what a problem or suite is, read
+  from its own files. A problem: its difficulty and description, source and
+  commit, checks (with the test count from a run's summary), the files it may
+  change, the reference patch, the suites that use it, the start of its prompt
+  and its results per machine and setup (runs, how many passed every check,
+  median time). A suite: its description, its lines grouped under the comment
+  above them, profiles and prices it defines, benchmark time and the sum of its
+  time limits, its passes and where they are written up. Without a name, every
+  problem and suite in one line each.
 - `evals/capabilities-draft.md`: the outline of "What Bonsai 2.5 can and
   can't do with bonsai-mac", to be completed after runs of the new problems.
 

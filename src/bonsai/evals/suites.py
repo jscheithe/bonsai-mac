@@ -733,7 +733,7 @@ def suites_table(root: Path, settings: Settings) -> None:
         ui.table(["suite", "latest pass", ""], rows, align="lll", indent=4)
         if FIRST in names(root):
             ui.hint(f"start with {FIRST}: one night of bonsai's defaults, the numbers to share")
-        ui.hint("its lines and passes:  bonsai eval list <suite>      start or continue:  bonsai eval run <suite>")
+        ui.hint("what one compares:  bonsai eval info <suite>      its runs and passes:  bonsai eval list <suite>")
     else:
         ui.hint(f"none yet: put run lines in {ui.home_path(suites_dir(root))}/<name>.txt")
     retired = retired_names(root)
