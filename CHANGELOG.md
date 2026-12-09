@@ -106,6 +106,21 @@ problem, most likely together with a moving wallpaper's video buffers).
   commits it with fixed names and dates, so `commit` pins its content and a
   changed file stops the run and names the new commit. Nothing is downloaded.
   `allowed_files` takes glob patterns (`shop/*.py`, `tests/test_*.py`).
+- Four problems of other kinds, easy to medium, each with its source in the
+  problem folder and partial scores, in a new suite, `breadth-16g` (each on
+  `fast` as a task and as one session):
+  - `sqlite-reports`: twelve SQL reports and a migration for a bike rental's
+    SQLite database, compared row by row on the given data and on a second
+    dataset the agent never sees (32 checks).
+  - `signup-a11y`: a static signup page made accessible and its validation
+    written in JavaScript; the markup and styles checked in Python (contrast
+    computed), validate.js by Node tests (35 checks).
+  - `semver-tests`: the test suite of an untested module (semantic versions
+    and npm ranges), scored by how many of 49 hidden one-place bugs it
+    catches (50 checks).
+  - `sales-report`: a messy sales export cleaned and analysed, delivered as
+    answers.json and a report whose figures must be the true ones (25
+    checks).
 - `evals/capabilities-draft.md`: the outline of "What Bonsai 2.5 can and
   can't do with bonsai-mac", to be completed after runs of the new problems.
 

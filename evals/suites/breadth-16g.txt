@@ -1,0 +1,30 @@
+# Beyond parson and C: does the task loop work on other kinds of work? Four
+# problems, easy to medium, each checked offline with partial scores:
+#   sqlite-reports  twelve SQL reports and a migration (32 checks)
+#   signup-a11y     an accessible page and its JavaScript validation (35)
+#   semver-tests    the test suite of an untested module, scored by the
+#                   hidden bugs it catches (50)
+#   sales-report    a messy sales export analysed and written up (25)
+# About 8-12 h for the task runs, then 4-8 h for the single sessions. Needs Pi,
+# and Node for signup-a11y (bonsai setup installs it for Pi).
+#
+# Start or continue:  bonsai eval run breadth-16g
+# Progress:           bonsai eval list breadth-16g
+#
+# Reboot first and keep other apps closed, as for local-16g.
+
+# 1. `bonsai task`'s default on each problem: does the plan fit work that is
+#    not a C function (queries, markup, tests, a report), and do the sessions
+#    hand over what the next one needs?
+sqlite-reports -p fast --harness pi --max-minutes 480
+signup-a11y -p fast --harness pi --max-minutes 480
+semver-tests -p fast --harness pi --max-minutes 480
+sales-report -p fast --harness pi --max-minutes 480
+
+# 2. One session on the same profile, ending at a full context instead of
+#    compacting: how far does the agent get without the loop? The difference
+#    to section 1 is what the loop adds on jobs of this size.
+sqlite-reports --mode single -p fast --harness pi --no-compact --max-minutes 240
+signup-a11y --mode single -p fast --harness pi --no-compact --max-minutes 240
+semver-tests --mode single -p fast --harness pi --no-compact --max-minutes 240
+sales-report --mode single -p fast --harness pi --no-compact --max-minutes 240

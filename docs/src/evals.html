@@ -26,11 +26,12 @@ their progress, the newest run) and the first commands to try, starting with a <
 <p>The real <code>evals/problems/parson-json-pointer/problem.json</code>, with the optional keys added as comments:</p>
 <pre><code>{
   "description": "medium: RFC 6901 JSON Pointer get/set for parson (the original benchmark)",
-  "repo": "https://github.com/kgabis/parson.git",   // or a path relative to the problem folder
+  "repo": "https://github.com/kgabis/parson.git",   // or a path in the problem folder: a git
+                                     // repository, or a plain folder such as "source"
   "commit": "ec53fb6",
   "prompt": "PROMPT.md",
   "profile": "long",                 // default local profile
-  "allowed_files": ["parson.c", "parson.h", "tests.c"],
+  "allowed_files": ["parson.c", "parson.h", "tests.c"],   // paths or globs: "tests/test_*.py"
   "max_iter": 40,                    // sessions, multi mode (default 30)
   // "max_minutes": 1440,            // whole run (default EVAL_MAX_MINUTES)
   // "agent": "code",                // Kilo agent for single mode
@@ -53,7 +54,9 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
     the local model ([[runners.running_tasks]]): two profiles would be loaded in turn, each load ending the other run's
     request, and even one shared model skews the measurement. A plain <code>bonsai task</code> may share a model with
     a run using the same profile.</li>
-  <li><strong>Clone.</strong> [[evals.run.clone_problem]] clones the repository, checks out the pinned commit on a branch
+  <li><strong>Clone.</strong> [[evals.run.clone_problem]] clones the repository (a plain source folder in the problem is
+    committed first by [[evals.run.source_commit]], with fixed names and dates, so its commit pins its content and a changed
+    file stops the run), checks out the pinned commit on a branch
     <code>eval</code>, removes the remote (nothing can be pushed), sets a local git identity and excludes build noise
     (<code>*.dSYM/</code>, <code>.DS_Store</code>).</li>
   <li><strong>Record.</strong> <code>prompt.md</code> and <code>run.json</code> (settings, versions of bonsai-mac and Kilo,

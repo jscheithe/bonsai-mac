@@ -118,6 +118,7 @@ bonsai eval run local-16g --dry-run # what it would run
 |---|---|
 | `local-16g` | **the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 13). |
 | `hard-16g` | the hard problem on the task default, on `long` and on f16 at 64K, and the Python architecture problem on the default. 2–3 days. |
+| `breadth-16g` | beyond parson and C: SQL reports, an accessible page, a test suite and a data report, each on the task default and in one session. About 12–20 h. |
 | `next-16g` | open questions on the medium problem: `lite` as a task profile, a 1K reasoning budget, low effort. About 15 h. |
 | `debug-16g` | data to choose profiles from: benchmarks of every window and KV type (~7 h), then overnight runs of the candidates and a repeat of one. About 4 days. |
 | `harness-16g` | Kilo vs Pi on `long`, Pi on f16 48K, repeats, the easy problem on both, and benchmarks of `-ub 256`, f16 at 64K and mixed K/V cache types. About 2 days; chose the defaults (its pass's `analysis.md`). |

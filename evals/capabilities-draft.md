@@ -10,7 +10,8 @@
 - Ternary Bonsai 2.5 27B on a 16 GB M1 Pro, bonsai 0.5.x, Pi, `bonsai task`
   on `fast` unless noted; hidden checks the agent never sees.
 - Which problems, and what each one stands for (table: problem, language,
-  kind of work, size, hidden tests).
+  kind of work, size, hidden tests): the three parson problems,
+  orderdesk-refactor (hard-16g) and the four of breadth-16g.
 - "Can" means: an unattended run passes the hidden checks. Partial scores
   count, and so does wall time.
 - Limits: one Mac, mostly one run per setting; identical runs differ by
@@ -47,11 +48,21 @@
 - Compared with the medium and hard parson problems: time, tokens, sessions,
   context-full sessions, plan size.
 
-## 5. Other kinds of work — TODO after runs
+## 5. Other kinds of work — TODO after runs (breadth-16g)
 
-- One subsection per new problem that gets built (frontend, SQL, tests,
-  shell, non-code; see the proposal in session 3's handoff): score, time,
-  what went wrong, whether the task loop helped.
+For each: score, time, sessions, what went wrong, and task loop against one
+session on the same profile (the suite's second half).
+
+- SQL (sqlite-reports, 32 checks): twelve independent queries; which kinds
+  fail (gap filling, window functions, ties), and does the second dataset
+  catch values copied from the first?
+- Frontend (signup-a11y, 35): markup, CSS and a JS module in one job; does it
+  keep the page's ids, compute contrast, and write validation to the letter?
+- Tests (semver-tests, 50): how many of 49 bugs its tests catch; happy paths
+  or edge cases (ranges, prereleases, bump rules)?
+- Analysis and writing (sales-report, 25): does it apply the export's known
+  problems, and do the report's figures match answers.json when they are
+  written in different sessions?
 
 ## 6. What a job costs on a 16 GB Mac
 
