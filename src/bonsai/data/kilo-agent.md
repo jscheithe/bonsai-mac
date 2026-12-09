@@ -1,7 +1,6 @@
 ---
 description: Bonsai long-task worker; one small task per session, durable plan in .bonsai/
 mode: primary
-model: {{TASK_MODEL}}
 steps: 60
 tools:
   "*": false

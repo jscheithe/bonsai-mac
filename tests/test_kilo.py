@@ -52,7 +52,11 @@ class KiloConfigTests(IsolatedTest):
         results = kilo.install_agent_files(Settings.load())
         self.assertTrue(all(changed for _, changed in results))
         agent = (kilo_config_dir() / "agent/bonsai-task.md").read_text()
-        self.assertIn("model: bonsai/bonsai-long", agent)
+        # No model in the agent: one there made Kilo alternate between it and --model, and
+        # llama-swap reloaded the model and processed the prompt again at every switch.
+        self.assertNotIn("model:", agent.split("\n---", 1)[0])
+        command = (kilo_config_dir() / "command/bonsai-next.md").read_text()
+        self.assertIn("model: bonsai/bonsai-long", command)
         self.assertIn("estimate_pct` at most 10", agent)
         self.assertNotIn("{{", agent)
         self.assertTrue(kilo.agent_installed())

@@ -106,7 +106,8 @@ def warn_experimental(profile: Profile) -> None:
 
 
 def sync_kilo_profiles(settings: Settings) -> None:
-    """Profiles added or changed in config.json reach Kilo without rerunning setup."""
+    """Profiles added or changed in config.json, and a new version's worker prompt, reach Kilo
+    without rerunning setup."""
     try:
         _, changed = kilo.write_provider(settings)
     except kilo.KiloError as exc:
@@ -114,6 +115,12 @@ def sync_kilo_profiles(settings: Settings) -> None:
         return
     if changed:
         ui.ok("updated Kilo's bonsai provider (profiles, server address and key)")
+    if kilo.agent_installed():
+        agents = [path.name for path, new in kilo.install_agent_files(settings) if new]
+        if agents:
+            ui.ok("updated bonsai's Kilo agent files (" + ", ".join(agents) + ")")
+            changed = True
+    if changed:
         k = cfg.find_kilo()
         if k:
             runners.restart_daemon_when_free(k, "so it sees them")
