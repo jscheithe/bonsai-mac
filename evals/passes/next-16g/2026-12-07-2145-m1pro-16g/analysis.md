@@ -61,7 +61,7 @@ That leak is the hidden failure. The worker rule says a test task that finds a
 bug adds a fix task; the agent couldn't tell its own test's bug from the
 code's in time. The run's `make test` check passed with 8 tests failing:
 parson's `./test` exits 0 either way, so the check only reports "Tests passed:
-467" (decision list: check the failure count).
+467" (0.5.1 checks the failure count).
 
 ## 4. `fast64`: slower than `fast`, and at the edge
 
@@ -73,7 +73,7 @@ cause: set returns 0 on success. The prompt says set "returns 0 for root "",
 malformed pointers, missing paths, or a non-container parent" and never what
 it returns on success; parson's own `JSON_Status` uses 0 for success, and the
 planner chose that. That is a gap in the problem's prompt, not the model's
-mistake alone (decision list). In hard-16g, `fast64` crashed the Mac. It stays
+mistake alone (0.5.1 says it returns 1). In hard-16g, `fast64` crashed the Mac. It stays
 experimental and is not worth another run on a 16 GB Mac.
 
 ## Summary

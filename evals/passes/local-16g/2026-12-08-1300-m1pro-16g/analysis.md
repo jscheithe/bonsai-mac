@@ -38,7 +38,8 @@ summary. The hidden tests passed, but the status reads `timeout`. On `long`
 (harness-16g) the same job took 48-49 minutes; `lite` decodes at the same q4_0
 speed and had a bad stretch: 40 minutes on a use-after-free and a stale
 sentinel in its own new test. A fixed time limit can't tell a slow Mac from a
-compaction; stopping at a full context can (decision list: `--no-compact`).
+compaction; stopping at a full context can (0.5.1: `--no-compact`, which this
+line now uses with a 4-hour limit).
 
 ## The reference job on `fast`: 2h10m
 
@@ -100,12 +101,13 @@ What doesn't: the budget and task-size advice points both ways, each run
 arguing from its own slowest session; C89 and numeric-overflow tips would help
 these problems and no other. The analyses rarely asked whether a context-full
 session's verify command had already passed, which is the most telling fact
-about those sessions (hard-16g). Proposed: the analysis prompt asks for that,
-for general vs problem-specific changes, and for the evidence behind each one.
+about those sessions (hard-16g). Since 0.5.1 the analysis prompt asks for that,
+for general vs problem-specific changes, and for the evidence behind each one,
+and the bundle carries per-session facts counted from the logs.
 
 ## Next
 
-- Line 3 with `--no-compact` and a 4-hour limit, so a slow Mac and a
-  compaction are told apart.
+- The next pass runs line 3 with `--no-compact` and a 4-hour limit, so a slow
+  Mac and a compaction are told apart.
 - A second pass on another Mac would show how much of `fast`'s 2.2-3.9 h is
   this Mac.

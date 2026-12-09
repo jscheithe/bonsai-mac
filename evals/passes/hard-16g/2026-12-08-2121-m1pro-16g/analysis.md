@@ -100,7 +100,7 @@ it, so a few GB of video buffers are enough to cross the cliff. This is the
 likeliest cause of the crash; without its logs it is not proven.
 
 So: a still wallpaper, no Aerial screen saver, for any long run on 16 GB
-(decision list: a warning before a run, and a memory watchdog).
+(0.5.1 warns before a run and has a memory watchdog).
 
 ## Across all Pi task runs: why sessions fill their context
 
@@ -180,5 +180,7 @@ here argues for moving it either way; 2K stays.
 - `long` stays the profile for jobs whose tasks outgrow 48K and for Kilo; it
   costs about twice the time on this problem.
 - `fast64` stays experimental and should not run on a 16 GB Mac.
-- The changes this pass argues for are in the decision list of 9 December
-  (CHANGELOG 0.5.1).
+- The changes this pass argued for are in 0.5.1 (CHANGELOG): the scratch
+  folder and macOS `sed` in the worker prompt, the context nudge, a re-plan
+  session instead of the stop, `stopped` runs with a reason, the memory
+  watchdog, and the eval fixes.
