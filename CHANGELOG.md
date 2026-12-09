@@ -35,8 +35,21 @@ problem, most likely together with a moving wallpaper's video buffers).
   window, KV type, reasoning budget, output limit, effort, ubatch, sampling,
   host caches, task size, when a session ends, the memory guard and the time
   limits, each with what the other values cost.
-- The README has a "Tips and tricks" section, starting with the moving
-  wallpaper.
+- The README's "Tips and tricks" gather what the December runs taught about a
+  27B model on 16 GB: reboot before long runs (swap and compressed memory carry
+  over), close the browser for f16 profiles or use `lite`, keep the desktop
+  still or the terminal fullscreen (the moving wallpaper's video buffers; a
+  fullscreen terminal ran much faster under that memory pressure), `fast64` and
+  `max` stay experimental (`fast64` crashed the Mac), `bonsai stop` when the Mac
+  gets sluggish between runs, lid open and charger in, no LM Studio app
+  alongside, and one run is one sample.
+- The README's picture of `bonsai --help` is current again (0.5.1, with
+  `profile add|edit|remove` and `eval info`).
+- A "Contribute" section in the README: run `16g-defaults`, make profiles
+  (`bonsai profile add`) and suites for 24 and 32 GB Macs (or let a coding
+  agent write them), then `bonsai eval report`, `analyze` and `share` for a
+  pull request; it links the runs summary. New problems, harness support,
+  fixes and reports are welcome too.
 
 ### The worker prompt
 

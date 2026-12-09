@@ -101,10 +101,36 @@ and [measurements](docs/measurements.md).
 
 ## Tips and tricks
 
-- **Keep the desktop still during long runs.** macOS's moving wallpaper and Aerial screen saver
-  decode video on the GPU and can hold several GB of memory the model needs: two runs went past
-  14 GB wired that way, and it is the likeliest cause of a crash. Choose a still wallpaper, or keep
-  the terminal in fullscreen, which hides the desktop and stops the decoding.
+What we learned running a 27B model on a 16 GB Mac, overnight and for days on end. The numbers
+behind each are in [measurements](docs/measurements.md) and the pass analyses in
+[evals/passes/](evals/passes/).
+
+- **Reboot before a long run, and keep other apps closed.** `fast` wires 13.3 GB of the 16, and
+  past ~13.8 GB macOS stalls or panics instead of slowing down: model memory can't be swapped.
+  Swap and compressed memory carry over between runs and model reloads, so a fresh boot is the
+  clean baseline; judge a profile only from one.
+- **Close the browser for f16 profiles.** `fast` and `fast64` leave about 0.5 GB to spare. With a
+  browser open, use `lite` (10.6 GB, about 4 GB left): it did the reference job in 3.3 h instead
+  of 2.2-3.9.
+- **Keep the desktop still.** macOS's moving wallpaper and Aerial screen saver decode video on the
+  GPU and held 4.5-4.9 GB before two runs that went past 14 GB wired; that is the likeliest cause
+  of the one crash. Choose a still wallpaper, or keep the terminal in fullscreen: it hides the
+  desktop, the decoding stops, and during the memory pressure before that crash a fullscreen
+  terminal ran much faster. `bonsai task` and `bonsai eval` warn when the wallpaper holds 0.5 GB or
+  more.
+- **`fast64` and `max` are experimental for a reason.** `fast64` (f16 at 64K) wired 13.5 GB in a
+  task run and crashed a 16 GB Mac on the hard problem; `max` (128K) reached 13.4 GB and was no
+  better than `long`, an hour slower. On 16 GB, stay with `lite`, `fast` and `long`.
+- **A sluggish Mac between runs: stop the server.** `bonsai stop` frees the model and the server's
+  other memory; once, before bonsai limited the server's caches, that was 8.3 GB of compressed
+  memory and swap. The memory guard in `bonsai task` does the same when memory gets critical:
+  it pauses the server for a minute and resumes from the checkpoint.
+- **Keep the lid open and the charger in.** `bonsai task` keeps the Mac awake, but closing the lid
+  still sends it to sleep (clamshell mode with an external display works).
+- **Don't run LM Studio's app next to bonsai** with the model loaded: two copies don't fit.
+- **One run is one sample.** Two identical runs differed by 1.7 hours and 35K output tokens, so
+  compare tests passed and tokens more than wall time, and repeat a run before you trust a
+  difference.
 
 ## Commands
 
@@ -123,6 +149,29 @@ and [measurements](docs/measurements.md).
 | `bonsai eval …` | repeatable agent runs to compare models and settings ([evals/](evals/README.md)); `bonsai eval run 16g-defaults` measures the defaults overnight, to share |
 
 Every command has `--help`; `bonsai --help` lists the rest.
+
+## Contribute
+
+Results from other Macs are the most useful contribution: every number here so far comes from one
+16 GB M1 Pro. The [runs summary](evals/runs/README.md) shows what exists, grouped by machine.
+
+1. **Run the first suite.** In a clone (`git clone https://github.com/jscheithe/bonsai-mac`), install
+   bonsai from it (`uv tool install --editable . --force`) and run `bonsai eval run 16g-defaults`:
+   one night of the defaults, comparable across Macs. `bonsai eval info` lists the other suites.
+2. **Make suites for your Mac.** With 24, 32 GB or more, profiles that a 16 GB Mac can't hold
+   become possible. Make them with `bonsai profile add` (it asks for each value), or as `profile`
+   lines in a suite, and copy a suite to your memory size, say `16g-defaults.txt` to
+   `32g-defaults.txt`, with lines for the larger windows and f16 caches. Your coding agent can do
+   this well from [evals/README.md](evals/README.md) and `docs/measurements.md`. Benchmark the
+   profiles first (`bench` lines, like `16g-profiles`).
+3. **Analyse and share.** `bonsai eval report <suite>` writes the pass's report,
+   `bonsai eval analyze <run> -m <model>` has a stronger model interpret a run, and
+   `bonsai eval share` checks your runs for personal details and keys and opens a pull request
+   with them. Add the pass's `report.md` and your notes to it.
+
+Other contributions are welcome too: new eval problems (`bonsai eval new`, then [Adding a problem](evals/README.md#adding-a-problem)),
+harness support, fixes, docs, and reports of what
+worked or broke on your Mac. Open an issue or a pull request.
 
 ## Learn more
 
