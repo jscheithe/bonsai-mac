@@ -35,7 +35,7 @@ their progress, the newest run) and the first commands to try, starting with a <
   // "max_minutes": 1440,            // whole run (default EVAL_MAX_MINUTES)
   // "agent": "code",                // Kilo agent for single mode
   "checks": [
-    {"name": "make test", "run": "make test >/dev/null &amp;&amp; ./test", "timeout": 300},
+    {"name": "make test", "run": "make test &gt;/dev/null &amp;&amp; out=$(./test); printf '%s\\n' \"$out\"; printf '%s\\n' \"$out\" | grep -q '^Tests failed: 0$'", "timeout": 300},
     {"name": "hidden pointer tests", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 120}
   ]
 }</code></pre>

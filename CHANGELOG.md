@@ -53,6 +53,14 @@ problem, most likely together with a moving wallpaper's video buffers).
   session uses it with a 4-hour limit instead of 60 minutes: in its December
   pass the session finished the work at 59 minutes, then compacted and hit the
   limit during the summary, so it read `timeout` with every check passing.
+- The parson problems' `make test` check now needs "Tests failed: 0": parson's
+  `./test` exits 0 even when tests fail, so the check passed with 8 failing
+  tests in next-16g's low-effort run. Check summaries show a failure count
+  before a pass count.
+- `parson-json-pointer`'s prompt says that set returns 1 on success. It only
+  listed the failures, which return 0, and parson's own `JSON_Status` uses 0
+  for success: next-16g's `fast64` run chose 0 and lost 4 hidden tests to that
+  alone. Runs that returned 1 are unaffected.
 - A run the task loop stopped is `stopped`, not `failed`, with the loop's
   reason in `run.json` (`stop_reason`) and `report.md`. Pass reports show how a
   run ended next to its checks (`run stopped; pass`). The two runs that the

@@ -83,7 +83,9 @@ def run_checks(rdir: Path, root: Path, info: dict, repo: Path | None = None, uns
 def _check_summary(output: str) -> str:
     """Pick a 'Tests failed: 2 / passed: 140'-style line out of a test run."""
     lines = [l.strip() for l in output.splitlines() if l.strip()]
-    for pattern in (r"(?i)\d+\s+(passed|failed|tests?)\b|\b(passed|failed|tests?)\b:?\s*\d+",
+    # failures first: parson prints "Tests failed: 8" above "Tests passed: 467"
+    for pattern in (r"(?i)\b[1-9]\d*\s+failed\b|\bfailed\b:?\s*[1-9]",
+                    r"(?i)\d+\s+(passed|failed|tests?)\b|\b(passed|failed|tests?)\b:?\s*\d+",
                     r"^(FAIL|ERROR)\b"):
         for line in reversed(lines):
             if re.search(pattern, line):

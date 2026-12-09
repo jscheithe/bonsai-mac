@@ -13,7 +13,7 @@
   "checks": [
     {
       "name": "make test",
-      "run": "make test >/dev/null && ./test",
+      "run": "make test >/dev/null && out=$(./test); printf '%s\\n' \"$out\"; printf '%s\\n' \"$out\" | grep -q '^Tests failed: 0$'",
       "timeout": 300
     },
     {

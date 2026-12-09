@@ -7,7 +7,7 @@
   "allowed_files": ["parson.c", "parson.h", "tests.c"],
   "max_iter": 80,
   "checks": [
-    {"name": "make test", "run": "make test >/dev/null && ./test", "timeout": 300},
+    {"name": "make test", "run": "make test >/dev/null && out=$(./test); printf '%s\\n' \"$out\"; printf '%s\\n' \"$out\" | grep -q '^Tests failed: 0$'", "timeout": 300},
     {"name": "hidden patch tests", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 120}
   ]
 }

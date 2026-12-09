@@ -559,6 +559,20 @@ class AuthoringTests(_EvalBase):
         rc, out = self.capture(evals.authoring.check_problem, self.root, "hello", str(sol))
         self.assertEqual(rc, 1)
 
+    def test_check_summary_shows_failures_before_passes(self):
+        # parson prints the failures first, and its ./test exits 0 either way
+        self.assertEqual(evals.checks._check_summary("a - FAILED\nTests failed: 8\nTests passed: 467\n"),
+                         "Tests failed: 8")
+        self.assertEqual(evals.checks._check_summary("Tests failed: 0\nTests passed: 467\n"),
+                         "Tests passed: 467")
+
+    def test_parson_make_test_checks_need_zero_failures(self):
+        for problem in ("parson-array-find", "parson-json-pointer", "parson-json-patch"):
+            spec = json.loads((Path(evals.__file__).resolve().parents[3] / "evals/problems" / problem /
+                               "problem.json").read_text())
+            check = next(c for c in spec["checks"] if c["name"] == "make test")
+            self.assertIn("grep -q '^Tests failed: 0$'", check["run"], problem)
+
     def test_check_summary_prefers_test_counts(self):
         self.assertEqual(evals.checks._check_summary("ok: compiles with -std=c89\npointer tests: 3 passed, 1 failed\n"),
                          "pointer tests: 3 passed, 1 failed")

@@ -16,9 +16,9 @@ Required semantics:
 - get returns a borrowed pointer into root, or NULL if the path is missing,
   malformed, or traversal reaches a scalar.
 - set replaces the existing value at the path and frees the old value. It must not
-  create missing containers. It returns 0 for root "", malformed pointers, missing
-  paths, or a non-container parent. On success new_value becomes owned by the tree;
-  on failure the caller still owns it.
+  create missing containers. It returns 1 on success and 0 for root "", malformed
+  pointers, missing paths, or a non-container parent. On success new_value becomes
+  owned by the tree; on failure the caller still owns it.
 - Keep C89/pedantic compatibility. Do not change existing behavior.
 
 Process:
