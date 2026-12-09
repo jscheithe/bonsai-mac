@@ -125,20 +125,20 @@ class Profile:
 DOT = "·"
 
 # Numbers from the measurements in docs/measurements.md (16 GB M1 Pro). Wired: peaks seen in
-# overnight task runs, which run higher than a short benchmark (`fast64`: benchmark only).
+# overnight task runs, which run higher than a short benchmark.
 # Every profile has an 8K output limit and a 2K reasoning budget: with 4K/1K, 13-25% of
 # steps at 25-40K context were cut off (debug-16g), with 2K 2-8%.
 PROFILES: dict[str, Profile] = {
     p.name: p
     for p in (
         Profile("lite", 49152, "q4_0", 8192, 2048, 10.6, "8.4 → 4.5 tok/s",
-                "leaves ~4 GB for a browser"),
+                "leaves ~4 GB for a browser; Pi tasks while you use the Mac"),
         Profile("fast", 49152, "f16", 8192, 2048, 13.3, "8.5 → 7.4 tok/s",
                 "fastest; close browsers and big apps"),
         Profile("long", 98304, "q4_0", 8192, 2048, 12.2, "7.0 → 3.3 tok/s",
-                "tasks while you use the Mac; Kilo's task default"),
-        Profile("fast64", 65536, "f16", 8192, 2048, 13.3, "8.5 → 6.2 tok/s",
-                "f16, larger window; untested in tasks",
+                "tasks that outgrow 48K; Kilo's task default"),
+        Profile("fast64", 65536, "f16", 8192, 2048, 13.5, "8.5 → 6.2 tok/s",
+                "f16, larger window; at the memory cliff, crashed a 16 GB Mac",
                 experimental=True, ubatch=256),
         Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "8.3 → 2.5 tok/s",
                 "largest window; can stall a 16 GB Mac", experimental=True),
@@ -149,7 +149,8 @@ SAMPLING_KEYS = ("temp", "top_p", "top_k", "min_p", "presence_penalty", "repeat_
 
 DEFAULT_PROFILE = "lite"
 # `bonsai task`: f16 at 48K decodes 20-50% faster than q4_0 at the depths task sessions reach
-# and passed in 3.9 h where `long` took 5.9-8.5 h (harness-16g, Pi). Kilo's ~15K prompt leaves
+# and passed in 2.2 and 3.9 h where `long` took 5.9-8.5 h (harness-16g, local-16g, Pi); on the
+# hard problem it had all 124 hidden tests in 5.4 h, `long` 123 in 11.3 h (hard-16g). Kilo's ~15K prompt leaves
 # too little of a 48K window (debug-16g: `fast` and `lite` restarted tasks at full context),
 # so with Kilo the default is `long`. config.json's "task_profile" overrides both.
 DEFAULT_TASK_PROFILE = "fast"

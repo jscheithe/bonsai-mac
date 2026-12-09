@@ -94,10 +94,17 @@ parson-json-pointer eval, and every line is bonsai's own output.</sub>
   model's memory is wired: macOS can't swap it out, and two profiles would not fit.
 - **Measured, not guessed.** `max` (128K) stays experimental: in task runs it was no better than
   `long` (96K), an hour slower, and one long session reached 13.4 GB, where macOS starts to stall.
-  `fast64` (f16 at 64K) fits in a benchmark and waits for its first task run.
+  `fast64` (f16 at 64K) wired 13.5 GB in a task run and crashed a 16 GB Mac on the hard problem.
 
 Each choice is explained with its numbers in the [docs](https://jscheithe.github.io/bonsai-mac/)
 and [measurements](docs/measurements.md).
+
+## Tips and tricks
+
+- **Keep the desktop still during long runs.** macOS's moving wallpaper and Aerial screen saver
+  decode video on the GPU and can hold several GB of memory the model needs: two runs went past
+  14 GB wired that way, and it is the likeliest cause of a crash. Choose a still wallpaper, or keep
+  the terminal in fullscreen, which hides the desktop and stops the decoding.
 
 ## Commands
 

@@ -8,6 +8,25 @@ Pi, `lite` works as a task profile, a 1K reasoning budget and low effort save
 nothing, and `fast64` stays experimental (it crashed the Mac on the hard
 problem, most likely together with a moving wallpaper's video buffers).
 
+### Profiles
+
+- `fast` stays the task default with Pi. `lite` is now the suggestion for a
+  task while you use the Mac with Pi (3.3 h on the reference job at 11 GB, in
+  the hint for 13 GB profiles, `bonsai profiles` and the guide); `long` is for
+  tasks that outgrow 48K and stays Kilo's default.
+- `fast64` stays experimental, now described as at the memory cliff: 13.5 GB
+  wired in its first task run, slower than `fast`, and it crashed a 16 GB Mac
+  on the hard problem.
+
+### Docs
+
+- `docs/measurements.md` starts with every default and why: harness, profile,
+  window, KV type, reasoning budget, output limit, effort, ubatch, sampling,
+  host caches, task size, when a session ends, the memory guard and the time
+  limits, each with what the other values cost.
+- The README has a "Tips and tricks" section, starting with the moving
+  wallpaper.
+
 ### The worker prompt
 
 - It names the folder for throwaway files: the session's private temp folder
