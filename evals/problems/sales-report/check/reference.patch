@@ -1,0 +1,268 @@
+diff --git a/analysis/analyze.py b/analysis/analyze.py
+new file mode 100644
+index 0000000..8089015
+--- /dev/null
++++ b/analysis/analyze.py
+@@ -0,0 +1,132 @@
++"""Sales 2025: read data/orders.csv, write answers.json and report.md.
++
++Run from the repository root: python3 analysis/analyze.py
++"""
++import csv
++import json
++from collections import defaultdict
++from datetime import date
++from decimal import ROUND_HALF_UP, Decimal
++
++DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
++
++
++def cents(x):
++    return float(Decimal(x).quantize(Decimal("0.01"), ROUND_HALF_UP))
++
++
++def one(x):
++    return float(Decimal(x).quantize(Decimal("0.1"), ROUND_HALF_UP))
++
++
++def load():
++    with open("data/orders.csv", newline="", encoding="utf-8") as fh:
++        rows = list(csv.reader(fh))
++    header, seen, out = rows[0], set(), []
++    for row in rows[1:]:
++        if tuple(row) in seen:
++            continue                                  # the export repeats some lines
++        seen.add(tuple(row))
++        r = dict(zip(header, row))
++        r["region"] = r["region"].strip().capitalize()
++        r["unit_price"] = Decimal(r["unit_price"].replace("€", "").strip())
++        r["discount_pct"] = Decimal(r["discount_pct"].strip() or 0)
++        r["quantity"] = int(r["quantity"])
++        r["day"] = date.fromisoformat(r["order_date"])
++        r["revenue"] = r["quantity"] * r["unit_price"] * (100 - r["discount_pct"]) / 100
++        out.append(r)
++    return out
++
++
++def main():
++    lines = load()
++    completed = [l for l in lines if l["status"] == "completed"]
++    total = sum(l["revenue"] for l in completed)
++    by_month = defaultdict(Decimal)
++    by_region, by_product, by_order, by_customer = defaultdict(Decimal), defaultdict(Decimal), defaultdict(Decimal), defaultdict(set)
++    weekday_orders = defaultdict(set)
++    for l in completed:
++        by_month[l["order_date"][:7]] += l["revenue"]
++        by_region[l["region"]] += l["revenue"]
++        by_product[l["product"]] += l["revenue"]
++        by_order[l["order_id"]] += l["revenue"]
++        by_customer[l["customer_id"]].add(l["order_id"])
++        weekday_orders[l["day"].weekday()].add(l["order_id"])
++    months = ["2025-%02d" % m for m in range(1, 13)]
++    returned = defaultdict(int)
++    kept = defaultdict(int)
++    for l in lines:
++        if l["status"] == "returned":
++            returned[l["category"]] += 1
++        elif l["status"] == "completed":
++            kept[l["category"]] += 1
++    rate = {c: Decimal(100) * returned[c] / (returned[c] + kept[c]) for c in kept}
++    worst = max(rate, key=lambda c: rate[c])
++    order_values = sorted(by_order.values())
++    mid = len(order_values) // 2
++    median = order_values[mid] if len(order_values) % 2 else (order_values[mid - 1] + order_values[mid]) / 2
++    repeat = len([c for c, orders in by_customer.items() if len(orders) > 1])
++    q3 = sum(by_month[m] for m in months[6:9])
++    q4 = sum(by_month[m] for m in months[9:12])
++    discounted = [l for l in completed if l["discount_pct"] > 0]
++    busiest = max(range(7), key=lambda d: (len(weekday_orders[d]), -d))
++    top = sorted(by_product, key=lambda p: (-by_product[p], p))[:5]
++    answers = {
++        "orders": len({l["order_id"] for l in lines}),
++        "revenue": cents(total),
++        "revenue_by_month": {m: cents(by_month[m]) for m in months},
++        "best_month": max(months, key=lambda m: by_month[m]),
++        "revenue_by_region": {r: cents(v) for r, v in sorted(by_region.items())},
++        "top_products": [[p, cents(by_product[p])] for p in top],
++        "return_rate_pct": one(Decimal(100) * sum(returned.values()) / (sum(returned.values()) + sum(kept.values()))),
++        "highest_return_category": {"category": worst, "return_rate_pct": one(rate[worst])},
++        "average_order_value": cents(total / len(by_order)),
++        "median_order_value": cents(median),
++        "customers": len(by_customer),
++        "repeat_customers": repeat,
++        "repeat_customer_pct": one(Decimal(100) * repeat / len(by_customer)),
++        "q4_vs_q3_growth_pct": one((q4 - q3) * 100 / q3),
++        "discounted_revenue_share_pct": one(sum(l["revenue"] for l in discounted) * 100 / total),
++        "average_discount_pct": one(sum(l["discount_pct"] for l in discounted) / len(discounted)),
++        "busiest_weekday": DAYS[busiest],
++    }
++    with open("answers.json", "w", encoding="utf-8") as fh:
++        json.dump(answers, fh, indent=2, ensure_ascii=False)
++        fh.write("\n")
++
++    a = answers
++    eur = lambda x: "€{:,.2f}".format(x)  # noqa: E731
++    region_rows = sorted(a["revenue_by_region"].items(), key=lambda kv: -kv[1])
++    report = ["# Sales report 2025", "", "## Summary", "",
++              "In 2025 the shop took %s in revenue from %d orders (%d of them with revenue after returns "
++              "and cancellations). The average order value was %s, the median %s. December was the best "
++              "month; the fourth quarter grew %.1f%% over the third."
++              % (eur(a["revenue"]), a["orders"], len(by_order), eur(a["average_order_value"]),
++                 eur(a["median_order_value"]), a["q4_vs_q3_growth_pct"]),
++              "", "## Revenue by month", "", "| Month | Revenue |", "|---|---:|"]
++    report += ["| %s | %s |" % (m, eur(v)) for m, v in a["revenue_by_month"].items()]
++    report += ["", "## Regions", "", "| Region | Revenue |", "|---|---:|"]
++    report += ["| %s | %s |" % (r, eur(v)) for r, v in region_rows]
++    report += ["", "## Products", "", "The five products with the most revenue:", ""]
++    report += ["%d. %s: %s" % (i, p, eur(v)) for i, (p, v) in enumerate(a["top_products"], 1)]
++    report += ["", "Equipment makes up the top three. %.1f%% of revenue came from discounted lines, at an "
++               "average discount of %.1f%%." % (a["discounted_revenue_share_pct"], a["average_discount_pct"]),
++               "", "## Returns", "",
++               "%.1f%% of shipped lines came back. %s is returned most: %.1f%% of its lines."
++               % (a["return_rate_pct"], a["highest_return_category"]["category"],
++                  a["highest_return_category"]["return_rate_pct"]),
++               "", "## Customers", "",
++               "%d customers bought something; %d of them (%.1f%%) ordered more than once. Most orders "
++               "came in on %ss." % (a["customers"], a["repeat_customers"], a["repeat_customer_pct"],
++                                     a["busiest_weekday"]),
++               "", "## Recommendations", "",
++               "- Look into why equipment comes back so often, starting with the gooseneck kettle and the grinder.",
++               "- Plan stock and staff for November and December, which bring the most revenue of the year.",
++               "- Give repeat customers a reason to come back in the quiet summer months of July and August.",
++               ""]
++    with open("report.md", "w", encoding="utf-8") as fh:
++        fh.write("\n".join(report))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/answers.json b/answers.json
+new file mode 100644
+index 0000000..367fb2e
+--- /dev/null
++++ b/answers.json
+@@ -0,0 +1,61 @@
++{
++  "orders": 660,
++  "revenue": 28816.89,
++  "revenue_by_month": {
++    "2025-01": 2664.58,
++    "2025-02": 1919.07,
++    "2025-03": 2437.82,
++    "2025-04": 1873.35,
++    "2025-05": 2660.85,
++    "2025-06": 1682.31,
++    "2025-07": 1005.24,
++    "2025-08": 1301.01,
++    "2025-09": 2985.37,
++    "2025-10": 1617.89,
++    "2025-11": 3603.68,
++    "2025-12": 5065.75
++  },
++  "best_month": "2025-12",
++  "revenue_by_region": {
++    "East": 7337.42,
++    "North": 7542.67,
++    "South": 6536.03,
++    "West": 7400.78
++  },
++  "top_products": [
++    [
++      "Kettle gooseneck",
++      4714.2
++    ],
++    [
++      "Hand grinder",
++      4153.6
++    ],
++    [
++      "Pour-over kit",
++      3127.8
++    ],
++    [
++      "Matcha 30g",
++      2052.58
++    ],
++    [
++      "Scale 0.1g",
++      1936.13
++    ]
++  ],
++  "return_rate_pct": 10.6,
++  "highest_return_category": {
++    "category": "Equipment",
++    "return_rate_pct": 19.8
++  },
++  "average_order_value": 51.28,
++  "median_order_value": 29.59,
++  "customers": 239,
++  "repeat_customers": 148,
++  "repeat_customer_pct": 61.9,
++  "q4_vs_q3_growth_pct": 94.4,
++  "discounted_revenue_share_pct": 37.4,
++  "average_discount_pct": 13.7,
++  "busiest_weekday": "Saturday"
++}
+diff --git a/report.md b/report.md
+new file mode 100644
+index 0000000..61638d7
+--- /dev/null
++++ b/report.md
+@@ -0,0 +1,57 @@
++# Sales report 2025
++
++## Summary
++
++In 2025 the shop took €28,816.89 in revenue from 660 orders (562 of them with revenue after returns and cancellations). The average order value was €51.28, the median €29.59. December was the best month; the fourth quarter grew 94.4% over the third.
++
++## Revenue by month
++
++| Month | Revenue |
++|---|---:|
++| 2025-01 | €2,664.58 |
++| 2025-02 | €1,919.07 |
++| 2025-03 | €2,437.82 |
++| 2025-04 | €1,873.35 |
++| 2025-05 | €2,660.85 |
++| 2025-06 | €1,682.31 |
++| 2025-07 | €1,005.24 |
++| 2025-08 | €1,301.01 |
++| 2025-09 | €2,985.37 |
++| 2025-10 | €1,617.89 |
++| 2025-11 | €3,603.68 |
++| 2025-12 | €5,065.75 |
++
++## Regions
++
++| Region | Revenue |
++|---|---:|
++| North | €7,542.67 |
++| West | €7,400.78 |
++| East | €7,337.42 |
++| South | €6,536.03 |
++
++## Products
++
++The five products with the most revenue:
++
++1. Kettle gooseneck: €4,714.20
++2. Hand grinder: €4,153.60
++3. Pour-over kit: €3,127.80
++4. Matcha 30g: €2,052.58
++5. Scale 0.1g: €1,936.13
++
++Equipment makes up the top three. 37.4% of revenue came from discounted lines, at an average discount of 13.7%.
++
++## Returns
++
++10.6% of shipped lines came back. Equipment is returned most: 19.8% of its lines.
++
++## Customers
++
++239 customers bought something; 148 of them (61.9%) ordered more than once. Most orders came in on Saturdays.
++
++## Recommendations
++
++- Look into why equipment comes back so often, starting with the gooseneck kettle and the grinder.
++- Plan stock and staff for November and December, which bring the most revenue of the year.
++- Give repeat customers a reason to come back in the quiet summer months of July and August.

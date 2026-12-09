@@ -1,0 +1,12 @@
+{
+  "description": "easy-medium: analyse a year of a shop's messy sales export and write a report (answers.json and report.md); no code to deliver",
+  "repo": "source",
+  "commit": "b0abe71",
+  "prompt": "PROMPT.md",
+  "profile": "long",
+  "allowed_files": ["answers.json", "report.md", "analysis/*"],
+  "max_iter": 40,
+  "checks": [
+    {"name": "hidden report checks", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 300}
+  ]
+}
