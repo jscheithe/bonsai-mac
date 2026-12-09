@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join the garden</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="header">
+    <img src="images/logo.svg" class="logo">
+    <div class="nav">
+      <a href="index.html">Home</a>
+      <a href="plots.html">Plots</a>
+      <a href="contact.html">Contact</a>
+    </div>
+  </div>
+
+  <div class="content">
+    <h1>Join Riverside Community Garden</h1>
+    <p class="intro">Members get a plot for the season, shared tools and a place at the harvest table.</p>
+    <img src="images/divider.svg" class="divider">
+
+    <h4>Your details</h4>
+    <form id="signup" novalidate>
+      <div class="field">
+        <input id="name" name="name" type="text" placeholder="Full name">
+        <p class="error" id="name-error"></p>
+      </div>
+      <div class="field">
+        <input id="email" name="email" type="text" placeholder="Email">
+        <p class="error" id="email-error"></p>
+      </div>
+      <div class="field">
+        <input id="password" name="password" type="password" placeholder="Password">
+        <p class="hint" id="password-hint">At least 12 characters, with a letter and a number.</p>
+        <p class="error" id="password-error"></p>
+      </div>
+      <div class="field">
+        <input id="confirm" name="confirm" type="password" placeholder="Repeat password">
+        <p class="error" id="confirm-error"></p>
+      </div>
+
+      <h4>Your plot</h4>
+      <div class="field">
+        <select id="plot" name="plot">
+          <option value="">Plot size</option>
+          <option value="small">Small (2 x 3 m)</option>
+          <option value="medium">Medium (3 x 4 m)</option>
+          <option value="large">Large (4 x 6 m)</option>
+        </select>
+        <p class="error" id="plot-error"></p>
+      </div>
+      <div class="field checkbox">
+        <input id="newsletter" name="newsletter" type="checkbox"> Send me the monthly newsletter
+      </div>
+      <div class="field checkbox">
+        <input id="terms" name="terms" type="checkbox"> I accept the garden rules.
+        <a href="rules.html">Click here</a> to read them.
+        <p class="error" id="terms-error"></p>
+      </div>
+
+      <div class="button" onclick="document.getElementById('signup').requestSubmit()">Sign up</div>
+      <p id="form-status"></p>
+    </form>
+  </div>
+
+  <div class="footer">
+    <p class="muted">Riverside Community Garden, Uferweg 12. Questions? <a href="contact.html">Here</a>.</p>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

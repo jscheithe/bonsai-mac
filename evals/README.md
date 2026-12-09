@@ -297,6 +297,7 @@ validated against the baseline, the reference and deliberately broken references
 | `parson-json-pointer` | medium: RFC 6901 get/set | the original benchmark; fits one 128K session with care (44 checks) |
 | `parson-json-patch` | large: RFC 6901 + all six RFC 6902 operations | where the task setup earns its keep (124 checks; 80 sessions, 24 hours) |
 | `sqlite-reports` | easy to medium: twelve SQLite reports and a migration for a bike rental | SQL instead of a program: joins, filling gaps, window functions, a schema change; compared row by row on the given data and on a second dataset the agent never sees (32 checks) |
+| `signup-a11y` | easy to medium: a static signup page made accessible, and its validation in JavaScript | frontend without a framework: HTML, CSS and an ES module; accessibility points checked from the markup and styles (contrast computed), validation by Node tests (35 checks; Node 22, which `bonsai setup` installs for Pi) |
 | `orderdesk-refactor` | medium to large: a Python module becomes a package of six modules, plus JSON storage | design across sessions: one-way imports, abstract bases with the tests' own subclasses, injected clock and storage, the old API kept as a thin layer (71 checks; Python 3.9, standard library) |
 
 ## Runs

@@ -1,0 +1,333 @@
+diff --git a/app.js b/app.js
+index 1df7569..0991018 100644
+--- a/app.js
++++ b/app.js
+@@ -1,16 +1,32 @@
+-import { validateSignup } from "./validate.js";
++import { firstInvalidField, validateSignup } from "./validate.js";
+ 
++const FIELDS = ["name", "email", "password", "confirm", "plot", "terms"];
+ const form = document.getElementById("signup");
++const status = document.getElementById("form-status");
+ 
+ form.addEventListener("submit", (event) => {
+   event.preventDefault();
+-  const data = new FormData(form);
+-  const values = Object.fromEntries(data.entries());
++  const values = {
++    name: form.elements.name.value,
++    email: form.elements.email.value,
++    password: form.elements.password.value,
++    confirm: form.elements.confirm.value,
++    plot: form.elements.plot.value,
++    terms: form.elements.terms.checked,
++    newsletter: form.elements.newsletter.checked,
++  };
+   const errors = validateSignup(values);
+-  for (const [field, message] of Object.entries(errors)) {
+-    document.getElementById(field + "-error").textContent = message;
++  for (const field of FIELDS) {
++    const control = document.getElementById(field);
++    document.getElementById(field + "-error").textContent = errors[field] || "";
++    if (errors[field]) control.setAttribute("aria-invalid", "true");
++    else control.removeAttribute("aria-invalid");
+   }
+-  if (Object.keys(errors).length === 0) {
+-    document.getElementById("form-status").textContent = "Thanks!";
++  const first = firstInvalidField(errors);
++  if (first) {
++    status.textContent = "";
++    document.getElementById(first).focus();
++  } else {
++    status.textContent = "Thanks! We'll be in touch.";
+   }
+ });
+diff --git a/index.html b/index.html
+index 3c0e1a3..8182eb7 100644
+--- a/index.html
++++ b/index.html
+@@ -1,5 +1,5 @@
+ <!DOCTYPE html>
+-<html>
++<html lang="en">
+ <head>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+@@ -7,67 +7,76 @@
+   <link rel="stylesheet" href="styles.css">
+ </head>
+ <body>
+-  <div class="header">
+-    <img src="images/logo.svg" class="logo">
+-    <div class="nav">
++  <header class="header">
++    <img src="images/logo.svg" class="logo" alt="Riverside Community Garden">
++    <nav class="nav" aria-label="Main">
+       <a href="index.html">Home</a>
+       <a href="plots.html">Plots</a>
+       <a href="contact.html">Contact</a>
+-    </div>
+-  </div>
++    </nav>
++  </header>
+ 
+-  <div class="content">
++  <main class="content">
+     <h1>Join Riverside Community Garden</h1>
+     <p class="intro">Members get a plot for the season, shared tools and a place at the harvest table.</p>
+-    <img src="images/divider.svg" class="divider">
++    <img src="images/divider.svg" class="divider" alt="">
+ 
+-    <h4>Your details</h4>
++    <h2>Your details</h2>
+     <form id="signup" novalidate>
+       <div class="field">
+-        <input id="name" name="name" type="text" placeholder="Full name">
+-        <p class="error" id="name-error"></p>
++        <label for="name">Full name</label>
++        <input id="name" name="name" type="text" autocomplete="name" required aria-describedby="name-error">
++        <p class="error" id="name-error" aria-live="polite"></p>
+       </div>
+       <div class="field">
+-        <input id="email" name="email" type="text" placeholder="Email">
+-        <p class="error" id="email-error"></p>
++        <label for="email">Email</label>
++        <input id="email" name="email" type="email" autocomplete="email" required aria-describedby="email-error">
++        <p class="error" id="email-error" aria-live="polite"></p>
+       </div>
+       <div class="field">
+-        <input id="password" name="password" type="password" placeholder="Password">
++        <label for="password">Password</label>
++        <input id="password" name="password" type="password" autocomplete="new-password" required
++               aria-describedby="password-hint password-error">
+         <p class="hint" id="password-hint">At least 12 characters, with a letter and a number.</p>
+-        <p class="error" id="password-error"></p>
++        <p class="error" id="password-error" aria-live="polite"></p>
+       </div>
+       <div class="field">
+-        <input id="confirm" name="confirm" type="password" placeholder="Repeat password">
+-        <p class="error" id="confirm-error"></p>
++        <label for="confirm">Repeat password</label>
++        <input id="confirm" name="confirm" type="password" autocomplete="new-password" required
++               aria-describedby="confirm-error">
++        <p class="error" id="confirm-error" aria-live="polite"></p>
+       </div>
+ 
+-      <h4>Your plot</h4>
++      <h2>Your plot</h2>
+       <div class="field">
+-        <select id="plot" name="plot">
+-          <option value="">Plot size</option>
++        <label for="plot">Plot size</label>
++        <select id="plot" name="plot" required aria-describedby="plot-error">
++          <option value="">Choose a size</option>
+           <option value="small">Small (2 x 3 m)</option>
+           <option value="medium">Medium (3 x 4 m)</option>
+           <option value="large">Large (4 x 6 m)</option>
+         </select>
+-        <p class="error" id="plot-error"></p>
++        <p class="error" id="plot-error" aria-live="polite"></p>
+       </div>
+       <div class="field checkbox">
+-        <input id="newsletter" name="newsletter" type="checkbox"> Send me the monthly newsletter
++        <input id="newsletter" name="newsletter" type="checkbox">
++        <label for="newsletter">Send me the monthly newsletter</label>
+       </div>
+       <div class="field checkbox">
+-        <input id="terms" name="terms" type="checkbox"> I accept the garden rules.
+-        <a href="rules.html">Click here</a> to read them.
+-        <p class="error" id="terms-error"></p>
++        <input id="terms" name="terms" type="checkbox" required aria-describedby="terms-error">
++        <label for="terms">I accept the garden rules.</label>
++        Read the <a href="rules.html">garden rules</a>.
++        <p class="error" id="terms-error" aria-live="polite"></p>
+       </div>
+ 
+-      <div class="button" onclick="document.getElementById('signup').requestSubmit()">Sign up</div>
+-      <p id="form-status"></p>
++      <button type="submit" class="button">Sign up</button>
++      <p id="form-status" role="status"></p>
+     </form>
+-  </div>
++  </main>
+ 
+-  <div class="footer">
+-    <p class="muted">Riverside Community Garden, Uferweg 12. Questions? <a href="contact.html">Here</a>.</p>
+-  </div>
++  <footer class="footer">
++    <p class="muted">Riverside Community Garden, Uferweg 12. Questions? <a href="contact.html">Contact us</a>.</p>
++  </footer>
+   <script type="module" src="app.js"></script>
+ </body>
+ </html>
+diff --git a/styles.css b/styles.css
+index b6f8e7e..675ae49 100644
+--- a/styles.css
++++ b/styles.css
+@@ -1,10 +1,10 @@
+ :root {
+   --bg: #ffffff;
+   --text: #333333;
+-  --muted: #aaaaaa;
+-  --error: #ff6b6b;
+-  --link: #6fa8dc;
+-  --button-bg: #8bc34a;
++  --muted: #666666;
++  --error: #c62828;
++  --link: #1a5fb4;
++  --button-bg: #2e7d32;
+   --button-text: #ffffff;
+ }
+ 
+@@ -23,8 +23,9 @@ a {
+   color: var(--link);
+ }
+ 
+-*:focus {
+-  outline: none;
++:focus-visible {
++  outline: 3px solid var(--link);
++  outline-offset: 2px;
+ }
+ 
+ .header, .footer {
+@@ -48,7 +49,7 @@ a {
+   margin-bottom: 1rem;
+ }
+ 
+-input[type="text"], input[type="password"], select {
++input[type="text"], input[type="email"], input[type="password"], select {
+   width: 100%;
+   padding: 0.5rem;
+   border: 1px solid #dddddd;
+@@ -67,6 +68,8 @@ input[type="text"], input[type="password"], select {
+ 
+ .button {
+   display: inline-block;
++  border: 0;
++  font: inherit;
+   padding: 0.6rem 1.4rem;
+   background: var(--button-bg);
+   color: var(--button-text);
+@@ -76,3 +79,12 @@ input[type="text"], input[type="password"], select {
+ .divider {
+   width: 100%;
+ }
++
++label {
++  display: block;
++  margin-bottom: 0.25rem;
++}
++
++.checkbox label {
++  display: inline;
++}
+diff --git a/test/validate.test.js b/test/validate.test.js
+index 5fac61c..1009447 100644
+--- a/test/validate.test.js
++++ b/test/validate.test.js
+@@ -1,10 +1,38 @@
+ import { test } from "node:test";
+ import assert from "node:assert/strict";
+ 
+-import { validateSignup } from "../validate.js";
++import { firstInvalidField, isValidEmail, validateSignup } from "../validate.js";
+ 
+-test("an empty form has errors", () => {
++const good = {
++  name: "Ada Lovelace", email: "ada@example.org", password: "garden-plot-42",
++  confirm: "garden-plot-42", plot: "small", terms: true, newsletter: false,
++};
++
++test("an empty form has an error for every required field", () => {
+   const errors = validateSignup({});
+-  assert.ok(errors.name);
+-  assert.ok(errors.email);
++  assert.deepEqual(Object.keys(errors), ["name", "email", "password", "confirm", "plot", "terms"]);
++  assert.equal(firstInvalidField(errors), "name");
++});
++
++test("a good form has none", () => {
++  assert.deepEqual(validateSignup(good), {});
++  assert.equal(firstInvalidField({}), null);
++});
++
++test("email addresses", () => {
++  assert.equal(isValidEmail(" a@b.co "), true);
++  for (const bad of ["a@b", "a@@b.co", "@b.co", "a b@c.co", "a@b..co"]) assert.equal(isValidEmail(bad), false, bad);
++});
++
++test("password rules in order", () => {
++  const check = (password) => validateSignup({ ...good, password, confirm: password }).password;
++  assert.equal(check("short1"), "Password must be at least 12 characters.");
++  assert.equal(check("onlyletterss"), "Password must contain a letter and a number.");
++  assert.equal(check("xx-ADA-garden-1"), "Password must not contain your email name.");
++});
++
++test("confirm, plot and terms", () => {
++  assert.equal(validateSignup({ ...good, confirm: "other" }).confirm, "Passwords do not match.");
++  assert.equal(validateSignup({ ...good, plot: "huge" }).plot, "Choose a plot size.");
++  assert.equal(validateSignup({ ...good, terms: false }).terms, "Accept the garden rules to continue.");
+ });
+diff --git a/validate.js b/validate.js
+index a38c038..4479b34 100644
+--- a/validate.js
++++ b/validate.js
+@@ -1,11 +1,52 @@
+ // Checks the signup form's values before they are sent.
+ 
++const FIELDS = ["name", "email", "password", "confirm", "plot", "terms"];
++const PLOTS = ["small", "medium", "large"];
++
++export function isValidEmail(text) {
++  const email = String(text ?? "").trim();
++  if (/\s/.test(email)) return false;
++  const parts = email.split("@");
++  if (parts.length !== 2 || parts[0] === "") return false;
++  const labels = parts[1].split(".");
++  return labels.length >= 2 && labels.every((label) => label !== "");
++}
++
++function passwordProblem(password, email) {
++  if (password === "") return "Enter a password.";
++  if (password.length < 12) return "Password must be at least 12 characters.";
++  if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
++    return "Password must contain a letter and a number.";
++  }
++  const local = email.trim().split("@")[0];
++  if (email.trim().includes("@") && local.length >= 3 && password.toLowerCase().includes(local.toLowerCase())) {
++    return "Password must not contain your email name.";
++  }
++  return null;
++}
++
+ export function validateSignup(values) {
++  const text = (key) => (typeof values[key] === "string" ? values[key] : "");
+   const errors = {};
+-  for (const field of ["name", "email", "password"]) {
+-    if (!values[field]) {
+-      errors[field] = "Required";
+-    }
+-  }
++  const name = text("name").trim();
++  if (name === "") errors.name = "Enter your name.";
++  else if (name.length > 80) errors.name = "Name must be at most 80 characters.";
++
++  const email = text("email");
++  if (email.trim() === "") errors.email = "Enter your email address.";
++  else if (!isValidEmail(email)) errors.email = "Enter a valid email address, like name@example.com.";
++
++  const password = passwordProblem(text("password"), email);
++  if (password) errors.password = password;
++
++  if (text("confirm") === "") errors.confirm = "Confirm your password.";
++  else if (text("confirm") !== text("password")) errors.confirm = "Passwords do not match.";
++
++  if (!PLOTS.includes(text("plot"))) errors.plot = "Choose a plot size.";
++  if (values.terms !== true) errors.terms = "Accept the garden rules to continue.";
+   return errors;
+ }
++
++export function firstInvalidField(errors) {
++  return FIELDS.find((field) => field in errors) ?? null;
++}

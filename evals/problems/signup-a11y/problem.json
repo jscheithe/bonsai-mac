@@ -1,0 +1,13 @@
+{
+  "description": "easy-medium: make a static signup page accessible (HTML, CSS) and write its validation in JavaScript; no framework",
+  "repo": "source",
+  "commit": "5c4869a",
+  "prompt": "PROMPT.md",
+  "profile": "long",
+  "allowed_files": ["index.html", "styles.css", "app.js", "validate.js", "test/*.js"],
+  "max_iter": 40,
+  "checks": [
+    {"name": "node tests", "run": "node --test", "timeout": 300},
+    {"name": "hidden signup checks", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 300}
+  ]
+}
