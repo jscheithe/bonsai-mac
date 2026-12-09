@@ -7,6 +7,22 @@ The December passes of `local-16g`, `next-16g` and `hard-16g` analysed
 Pi, `lite` works as a task profile, a 1K reasoning budget and low effort save
 nothing, and `fast64` stays experimental (it crashed the Mac on the hard
 problem, most likely together with a moving wallpaper's video buffers).
+Around them: profiles you make with `bonsai profile add`, suites with clear
+names and one to start with (`16g-defaults`), `bonsai eval info` and a page
+of every run (`bonsai eval summary`), and a README with tips for 16 GB and
+how to contribute results from other Macs.
+
+### Upgrading
+
+- Suites were renamed: `local-16g` is now `16g-defaults`, `hard-16g` is
+  `16g-hard`, `breadth-16g` is `16g-breadth`, and the cloud suites start with
+  `cloud-`. The old files with runs are in `evals/suites/legacy/`, where
+  `bonsai eval list`, `report` and `info` find them and an unfinished pass
+  can be finished (`bonsai eval run hard-16g` continues its open pass); new
+  passes start with the new names. A suite you copied from `local-16g` keeps
+  working under its own name.
+- Reinstall from the clone after pulling (`uv tool install --editable .
+  --force`): bonsai warns when the checkout differs from the code it runs.
 
 ### Profiles
 
