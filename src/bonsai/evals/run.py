@@ -22,7 +22,7 @@ from ..preflight import ensure_target, is_local, memory_notes, resolve_target
 from ..proc import keep_awake
 from ..session import log_event, run_session, status_interval
 from ..summary import session_details, session_summary
-from ..task import MemoryGuard, TaskOptions, run_task
+from ..task import ContextGuard, MemoryGuard, TaskOptions, run_task
 from .collection import BUILD_NOISE, EvalError, _write_info, git, load_problem
 from .report import finalize
 
@@ -33,11 +33,15 @@ MODEL_SLUG_MAX = 28   # run ids stay readable: <date>-<time>-<machine>-<problem>
 def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profile_name: str = "",
         variant: str = "high", dry_run: bool = False, model: str = "", max_minutes: float = 0,
         suite: str = "", suite_entry: str = "", suite_run: str = "", unsafe: bool = False,
-        harness: str = "", verbose: bool = False) -> int:
-    """One run of `problem`. `unsafe`: without the harness sandbox and the check sandbox."""
+        harness: str = "", verbose: bool = False, no_compact: bool = False) -> int:
+    """One run of `problem`. `unsafe`: without the harness sandbox and the check sandbox.
+    `no_compact` (single mode): end the session at a full context instead of compacting, so a
+    run stops for its window and the time limit can be generous."""
     pdir, spec = load_problem(root, problem)
     if mode not in ("single", "multi"):
         raise EvalError("--mode must be single or multi")
+    if no_compact and mode != "single":
+        raise EvalError("--no-compact is for --mode single: task sessions never compact")
     try:
         h = harnesses.choose(harness, settings, local=is_local(settings, model))
     except harnesses.HarnessError as exc:
@@ -105,6 +109,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         "machine": _machine(), "machine_tag": tag, "macos": cfg.macos_version() or None,
         "llama_server": llama_version(settings) if target.profile else None,
     }
+    if no_compact:
+        info["no_compact"] = True
     if suite:
         info.update(suite=suite, suite_entry=suite_entry)
         if suite_run:
@@ -138,7 +144,9 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             ensure_target(settings, target, sync_kilo=harness == "kilo")
             log = rdir / "logs" / "iter-01.jsonl"
             launch = h.single_session(repo, settings, target, variant=variant, title=f"eval {run_id}",
-                                      prompt=prompt, agent=spec.get("agent", "code"), unsafe=unsafe)
+                                      prompt=prompt, agent=spec.get("agent", "code"), unsafe=unsafe,
+                                      compact=not no_compact)
+            cguard = ContextGuard.for_profile(target.profile, h) if no_compact else None
             caffeinate = keep_awake()
             mguard = MemoryGuard() if target.profile is not None else None
             try:
@@ -146,12 +154,14 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
                                   label="single session", deadline=start + limit * 60,
                                   status_every=status_interval(settings), verbose=verbose,
                                   memory_log=log.with_name("memory-01.jsonl"),
-                                  harness=harness, memory_guard=mguard)
+                                  harness=harness, memory_guard=mguard, should_end=cguard)
             finally:
                 if caffeinate:
                     caffeinate.terminate()
             status = ("timeout" if result.timed_out else "interrupted" if result.interrupted
                       else "failed" if result.failed else "complete")
+            if cguard and cguard.fired:     # --no-compact: the window, not the clock, ended it
+                status, info["stop_reason"] = "stopped", result.ended_early.split(";")[0]
             if mguard and mguard.fired:     # one session: nothing to resume, so the run ends there
                 status, info["stop_reason"] = "stopped", result.ended_early.split(";")[0]
                 server.stop(settings)       # give the memory back before the next run loads a model

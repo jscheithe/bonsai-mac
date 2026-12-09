@@ -635,6 +635,25 @@ class SuiteTests(_EvalBase):
         legacy = self.suites.Pass(self.suites.LEGACY, "h")
         self.assertEqual(self.suites.pass_harness(legacy, "pi", Settings.load()), "kilo")
 
+    def test_no_compact_stops_a_single_session_at_a_full_context(self):
+        (self.tmp / "script.json").write_text(json.dumps([{
+            "shell": ["echo hello > hello.txt"],
+            "events": [{"type": "step_finish", "part": {"tokens": {"total": 95000, "input": 94000,
+                                                                    "output": 1000}}},
+                       {"type": "step_finish", "part": {"tokens": {"total": 96000, "input": 95000,
+                                                                    "output": 1000}}}],
+        }]))
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single",
+                               profile_name="long", no_compact=True)
+        rdir = next((self.root / "runs").iterdir())
+        info = json.loads((rdir / "run.json").read_text())
+        self.assertEqual(info["status"], "stopped", out)
+        self.assertTrue(info["no_compact"])
+        self.assertIn("the context is nearly full", info["stop_reason"])
+        self.assertTrue(all(c["passed"] for c in info["checks"]))     # checked all the same
+        with self.assertRaises(evals.collection.EvalError):
+            evals.run.run(self.root, "hello", Settings.load(), mode="multi", no_compact=True)
+
     def test_a_task_run_the_loop_stopped_says_why_next_to_its_checks(self):
         from bonsai.evals import suitereport
 
@@ -726,6 +745,16 @@ class SuiteTests(_EvalBase):
         rc, out = self.capture(evals.collection.list_runs, self.root)
         self.assertIn("cost", out)
         self.assertIn("$3.00", out)                                     # what the cloud run cost
+
+    def test_no_compact_lines(self):
+        (self.root / "suites" / "nc.txt").write_text("hello --mode single -p lite --no-compact --max-minutes 240\n"
+                                                      "hello -p lite --no-compact\n")
+        suite = self.suites.parse(self.root, "nc", Settings.load())
+        one, two = suite.entries
+        self.assertTrue(one.no_compact)
+        self.assertEqual(one.key, "hello --mode single -p lite --max-minutes 240 --no-compact")
+        self.assertEqual(one.error, "")
+        self.assertIn("--no-compact is for --mode single", two.error)
 
     def test_bad_price_lines(self):
         for body, msg in (('{"input": 1}', "`output` is missing"), ('{"input": 1, "output": -2}', "must be a number"),

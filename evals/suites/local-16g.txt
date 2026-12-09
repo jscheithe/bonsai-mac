@@ -1,5 +1,5 @@
 # bonsai's defaults on a 16 GB Mac, in one night: the suite to run and share.
-# About 6-7 hours, at most 10 (each run has a time limit). Needs Pi, which
+# About 6-7 hours, at most 13 (each run has a time limit). Needs Pi, which
 # `bonsai setup` recommends; the lines name it because with Kilo's larger
 # prompt the task default is `long`, not `fast`.
 #
@@ -18,8 +18,10 @@ bench -p lite --sizes 4000,32000
 bench -p fast --sizes 4000,32000
 
 # 2. `bonsai code`'s default on the easy problem: one session on `lite`
-#    (q4_0 KV, 48K), as when you ask the agent for one function (~30 min).
-parson-array-find --mode single -p lite --harness pi --max-minutes 60
+#    (q4_0 KV, 48K), as when you ask the agent for one function (~30-60 min).
+#    It ends at a full context instead of compacting (status `stopped`), so the
+#    4-hour limit only stops a session that is stuck, on a slow Mac too.
+parson-array-find --mode single -p lite --harness pi --no-compact --max-minutes 240
 
 # 3. `bonsai task`'s default (f16 KV, 48K) on the same problem: what the plan
 #    and its fresh sessions cost on a job one session handles (~45 min).

@@ -508,7 +508,7 @@ def cmd_eval(a, s: Settings) -> int:
 
 
 PROBLEM_OPTIONS = (("mode", "--mode"), ("profile", "-p"), ("model", "-m"), ("variant", "--variant"),
-                   ("max_minutes", "--max-minutes"))
+                   ("max_minutes", "--max-minutes"), ("no_compact", "--no-compact"))
 
 
 def _eval_run(a, s: Settings, root: Path, unsafe: bool) -> int:
@@ -529,7 +529,8 @@ def _eval_run(a, s: Settings, root: Path, unsafe: bool) -> int:
         raise EvalError(f"--new and --pass are for suites; `{a.name}` is a problem")
     return run.run(root, a.name, s, mode=a.mode or "multi", profile_name=a.profile or "",
                    variant=a.variant or "high", dry_run=a.dry_run, model=a.model or "",
-                   max_minutes=a.max_minutes or 0, unsafe=unsafe, harness=a.harness or "", verbose=a.verbose)
+                   max_minutes=a.max_minutes or 0, unsafe=unsafe, harness=a.harness or "", verbose=a.verbose,
+                   no_compact=bool(a.no_compact))
 
 
 def cmd_completion(a, s: Settings) -> int:
@@ -740,6 +741,9 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--max-minutes", type=float,
                    help="problem: time limit for the whole run "
                         f"(default from problem.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
+    e.add_argument("--no-compact", action="store_true", default=None,
+                   help="problem, --mode single: end the session at a full context instead of compacting "
+                        "(status stopped), so a generous --max-minutes only stops a run that is stuck")
     e.add_argument("--new", action="store_true", help="suite: start a new pass, even if the last one is unfinished")
     e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="suite: continue this pass (an id or unique part)")
     e.add_argument("--harness", choices=cfg.HARNESSES, default=None,

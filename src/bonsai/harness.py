@@ -150,7 +150,11 @@ class Harness:
         raise NotImplementedError
 
     def single_session(self, project: Path, settings: cfg.Settings, target, *, variant: str,
-                       title: str, prompt: str, agent: str = "", unsafe: bool = False) -> Launch:
+                       title: str, prompt: str, agent: str = "", unsafe: bool = False,
+                       compact: bool = True) -> Launch:
+        """One eval session. `compact=False`: the harness doesn't compact (Pi), so the caller can
+        end the session at a full context instead (Kilo can't turn it off; ContextGuard ends a
+        Kilo session before it would compact)."""
         raise NotImplementedError
 
     def analysis_session(self, model: str, bundle: Path, folder: Path, title: str) -> Launch:
@@ -211,7 +215,7 @@ class Kilo(Harness):
         return Launch(argv + [message], daemon.env() if daemon else None)
 
     def single_session(self, project, settings, target, *, variant, title, prompt, agent="",
-                       unsafe=False) -> Launch:
+                       unsafe=False, compact=True) -> Launch:
         return Launch(self._run(target, variant, project, title, agent or "code") + [prompt])
 
     def analysis_session(self, model, bundle, folder, title) -> Launch:
@@ -273,11 +277,11 @@ class Pi(Harness):
         return Launch(argv, env, cwd, prompt=message, session_id=sid, steer_inbox=steer.inbox(project))
 
     def single_session(self, project, settings, target, *, variant, title, prompt, agent="",
-                       unsafe=False) -> Launch:
+                       unsafe=False, compact=True) -> Launch:
         from . import steer
         sid = session_id(1)
         argv, env, cwd, _ = build_argv(project, settings, target, variant, title, sid, prompt,
-                                       worker_prompt=False, unsafe=unsafe, rpc=True)
+                                       worker_prompt=False, unsafe=unsafe, rpc=True, compact=compact)
         return Launch(argv, env, cwd, prompt=prompt, session_id=sid, steer_inbox=steer.inbox(project))
 
     def analysis_session(self, model, bundle, folder, title) -> Launch:
@@ -473,7 +477,7 @@ def reset_agent_dir(project: Path, kind: str = "task") -> Path:
 
 
 def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_prompt: bool = True,
-                     kind: str = "task") -> Path:
+                     kind: str = "task", compact: bool = True) -> Path:
     """Rebuild Pi's agent directory for this project: one local model, lean settings and,
     for tasks, the worker prompt."""
     profile = target.profile
@@ -514,10 +518,11 @@ def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_promp
     if kind == "task":
         lean["defaultProjectTrust"] = "never"
     # Task sessions never compact: bonsai ends them first (Pi.context_limit) and the next
-    # resumes from the checkpoint. A single eval session and `bonsai code` compact where
+    # resumes from the checkpoint; so does a single eval session with --no-compact (it is ended
+    # at a full context instead). Other single eval sessions and `bonsai code` compact where
     # Kilo would, at the window less the output reserve; Pi's default (16K) would start
     # at 32K of a 48K window. The kept tail shrinks with the window.
-    lean["compaction"] = ({"enabled": False} if kind == "task" and worker_prompt else
+    lean["compaction"] = ({"enabled": False} if kind == "task" and (worker_prompt or not compact) else
                           {"enabled": True, "reserveTokens": profile.output + CONTEXT_MARGIN,
                            "keepRecentTokens": min(20_000, profile.context // 4)})
     _write(project, agent_dir(project, kind) / "models.json", json.dumps(models, indent=2) + "\n")
@@ -625,7 +630,7 @@ def require_pi_sandbox(project: Path, settings: cfg.Settings, unsafe: bool = Fal
 
 def build_argv(project: Path, settings: cfg.Settings, target, variant: str, title: str,
                sid: str, message: str, *, worker_prompt: bool = True, unsafe: bool = False,
-               rpc: bool = False) -> tuple[list[str], dict, Path, sandbox.Sandbox | None]:
+               rpc: bool = False, compact: bool = True) -> tuple[list[str], dict, Path, sandbox.Sandbox | None]:
     """(argv, env, cwd, sandbox) for one Pi session. `rpc`: RPC mode, where the message goes
     in on stdin (Launch.prompt) and steering messages can follow; else JSON mode with the
     message as the last argument."""
@@ -633,7 +638,7 @@ def build_argv(project: Path, settings: cfg.Settings, target, variant: str, titl
     profile = target.profile
     if profile is None:
         raise HarnessError("the pi harness currently supports bonsai's local profiles only")
-    ensure_pi_config(project, settings, target, worker_prompt=worker_prompt)
+    ensure_pi_config(project, settings, target, worker_prompt=worker_prompt, compact=compact)
     argv = [exe, "--mode", "rpc" if rpc else "json", "--offline", "--no-approve",
             "--no-extensions", "--no-mcp", "--no-skills", "--no-prompt-templates",
             "--no-context-files", "--tools", PI_TOOLS,

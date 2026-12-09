@@ -51,6 +51,8 @@ bonsai eval run local-16g                        # one night: the defaults, to s
 ```sh
 bonsai eval run parson-json-pointer                # multi-session: the bonsai task loop on `long`
 bonsai eval run parson-json-pointer --mode single  # one long agent session
+bonsai eval run parson-array-find --mode single --no-compact --max-minutes 240
+                                                   # one session that stops at a full context
 bonsai eval run parson-json-pointer -p max         # another profile
 bonsai eval run parson-json-pointer --harness kilo # the other harness (default: Pi if installed)
 bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b   # a cloud model, through Kilo
@@ -62,6 +64,10 @@ bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b   # a cloud mo
 - **Time limit.** 24 hours by default (`max_minutes` in `problem.json`, or
   `--max-minutes`). A session still running then is stopped, the run is recorded
   as `timeout`, and the checks run on what exists. Eval runs aren't resumed.
+- **Compaction.** A single session compacts like `bonsai code` when its context
+  fills. With `--no-compact` it ends there instead (status `stopped`): the
+  window, not the clock, ends it, so a generous `--max-minutes` stops only a
+  stuck run, on a slow Mac or a fast one. `local-16g` uses it.
 - **Status.** `complete`, `timeout`, `stopped` (the task loop gave up, for
   example on a task that kept filling its context; `run.json` has the
   `stop_reason`), `failed` (sessions failed, or bonsai did) or `interrupted`.
@@ -110,7 +116,7 @@ bonsai eval run local-16g --dry-run # what it would run
 
 | suite | what it compares |
 |---|---|
-| `local-16g` | **the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 10). |
+| `local-16g` | **the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 13). |
 | `hard-16g` | the hard problem on the task default and on f16 at 64K. 1–2 days. |
 | `next-16g` | open questions on the medium problem: `lite` as a task profile, a 1K reasoning budget, low effort. About 15 h. |
 | `debug-16g` | data to choose profiles from: benchmarks of every window and KV type (~7 h), then overnight runs of the candidates and a repeat of one. About 4 days. |

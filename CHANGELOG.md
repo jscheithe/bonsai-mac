@@ -48,6 +48,11 @@ problem, most likely together with a moving wallpaper's video buffers).
 
 ### Evals
 
+- `bonsai eval run … --mode single --no-compact` ends the session at a full
+  context instead of compacting (status `stopped`). `local-16g`'s single
+  session uses it with a 4-hour limit instead of 60 minutes: in its December
+  pass the session finished the work at 59 minutes, then compacted and hit the
+  limit during the summary, so it read `timeout` with every check passing.
 - A run the task loop stopped is `stopped`, not `failed`, with the loop's
   reason in `run.json` (`stop_reason`) and `report.md`. Pass reports show how a
   run ended next to its checks (`run stopped; pass`). The two runs that the

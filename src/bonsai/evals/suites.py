@@ -106,6 +106,7 @@ def _parser(default_harness: str = "") -> argparse.ArgumentParser:
     p.add_argument("--variant", default="high")
     p.add_argument("--max-minutes", type=float, default=0)
     p.add_argument("--harness", choices=harnesses.NAMES, default=None)
+    p.add_argument("--no-compact", action="store_true")
     return p
 
 
@@ -120,6 +121,7 @@ class Entry:
     variant: str = "high"
     max_minutes: float = 0
     harness: str = "kilo"
+    no_compact: bool = False                   # single mode: stop at a full context
     error: str = ""                            # why this line can't run
     kind: str = "run"                          # "run" (an eval run) or "bench"
     sizes: str = ""                            # bench: prompt sizes in tokens
@@ -143,6 +145,8 @@ class Entry:
             parts += ["--variant", self.variant]
         if self.max_minutes:
             parts += ["--max-minutes", f"{self.max_minutes:g}"]
+        if self.no_compact:
+            parts += ["--no-compact"]
         if self.harness != "kilo":
             parts += ["--harness", self.harness]
         return " ".join(parts)
@@ -440,7 +444,9 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
         try:
             a = parser.parse_args(shlex.split(text))
             e.problem, e.mode, e.profile, e.model = a.problem, a.mode, a.profile, a.model
-            e.variant, e.max_minutes = a.variant, a.max_minutes
+            e.variant, e.max_minutes, e.no_compact = a.variant, a.max_minutes, a.no_compact
+            if e.no_compact and e.mode != "single":
+                e.error = "--no-compact is for --mode single"
             local = not e.model or bool(suite.settings.profile_for_model(e.model))
             e.harness = a.harness or (suite.line_harness if local else "kilo")
             if e.profile and e.model:
@@ -1024,7 +1030,7 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
                     rc = eval_run.run(root, e.problem, suite.settings, mode=e.mode, profile_name=e.profile,
                                       variant=e.variant, model=e.model, max_minutes=e.max_minutes, suite=name,
                                       suite_entry=e.key, suite_run=target.id, unsafe=unsafe, harness=e.harness,
-                                      verbose=verbose)
+                                      verbose=verbose, no_compact=e.no_compact)
             except (EvalError, cfg.ConfigError) as exc:
                 ui.fail(str(exc))
                 rc = 1
