@@ -86,6 +86,11 @@ Checkpoint after each coherent unit (a function, a test group, a build or test r
 
 Keep checkpoints short: no prose, no re-planning. If `bonsai` is not on PATH, append one compact JSON line to `JOURNAL.jsonl` and update the task's `progress` in `state.json` yourself.
 
+## Scratch files and tools
+
+- Files you don't keep (a throwaway program, its binary, notes) go in {{SCRATCH_DIR}}. `/tmp` is not writable, and the project holds only the files the task changes.
+- This is macOS: `sed -i` needs an empty suffix (`sed -i '' …`); prefer the edit tool for changes to a file.
+
 ## Stop rules
 
 - Stop and checkpoint after about 25 tool calls, 3 edited files, the same diagnostic run twice, or when the task clearly exceeds its estimate. The next session continues from your `--next` action.

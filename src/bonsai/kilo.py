@@ -137,6 +137,7 @@ def provider_installed() -> bool:
 
 def install_agent_files(settings: Settings) -> list[tuple[Path, bool]]:
     """Write the agent and command files. Returns [(path, changed), …]."""
+    from .harness import SCRATCH_ANY
     from .plan import TARGET_PCT
 
     task_model = settings.profile(settings.task_profile_for("kilo")).model_ref
@@ -145,7 +146,8 @@ def install_agent_files(settings: Settings) -> list[tuple[Path, bool]]:
         target = cfg.kilo_config_dir() / rel
         text = (cfg.package_data(source).read_text()
                 .replace("{{TASK_MODEL}}", task_model)
-                .replace("{{TARGET_PCT}}", str(TARGET_PCT)))
+                .replace("{{TARGET_PCT}}", str(TARGET_PCT))
+                .replace("{{SCRATCH_DIR}}", SCRATCH_ANY))
         changed = not target.exists() or target.read_text() != text
         if changed:
             target.parent.mkdir(parents=True, exist_ok=True)

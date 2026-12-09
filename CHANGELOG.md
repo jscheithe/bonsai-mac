@@ -8,6 +8,14 @@ Pi, `lite` works as a task profile, a 1K reasoning budget and low effort save
 nothing, and `fast64` stays experimental (it crashed the Mac on the hard
 problem, most likely together with a moving wallpaper's video buffers).
 
+### The worker prompt
+
+- It names the folder for throwaway files: the session's private temp folder
+  (Pi; `$TMPDIR` with Kilo). The sandbox refuses `/tmp`, and the agent tried it
+  41 times in 33 of 121 Pi sessions, each time after generating the whole file,
+  then wrote the file again into the project, where three runs committed it.
+- One line on macOS: `sed -i` needs `''` (13 `sed` errors in the same sessions).
+
 ### Evals
 
 - Analyses of the `local-16g`, `next-16g` and `hard-16g` passes, with their

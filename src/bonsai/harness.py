@@ -524,7 +524,7 @@ def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_promp
     _write(project, agent_dir(project, kind) / "settings.json", json.dumps(lean, indent=2) + "\n")
     if kind == "task":
         _write(project, agent_dir(project, kind) / "APPEND_SYSTEM.md",
-               worker_system_prompt(target) if worker_prompt else "")
+               worker_system_prompt(target, scratch=str(tmp_dir(project, kind))) if worker_prompt else "")
     from .plan import ensure_dir
     ensure_dir(config_root(project), tmp_dir(project, kind))
     if kind == "task":
@@ -534,15 +534,22 @@ def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_promp
     return agent_dir(project, kind)
 
 
-def worker_system_prompt(target) -> str:
-    """The worker rules without the Markdown frontmatter, for Pi's APPEND_SYSTEM.md."""
+SCRATCH_ANY = "`$TMPDIR` (the write tool needs the full path: `echo $TMPDIR`)"
+
+
+def worker_system_prompt(target, scratch: str = "") -> str:
+    """The worker rules without the Markdown frontmatter, for Pi's APPEND_SYSTEM.md.
+    `scratch`: the folder for throwaway files, the session's private $TMPDIR (tmp_dir).
+    The sandbox refuses /tmp, and the agent's own write tool can't expand $TMPDIR, so
+    the prompt names the folder itself."""
     from .plan import TARGET_PCT
     text = cfg.package_data("kilo-agent.md").read_text()
     if text.startswith("---"):
         end = text.find("\n---", 3)
         if end != -1:
             text = text[end + 4:].lstrip("\n")
-    return text.replace("{{TASK_MODEL}}", target.model_ref).replace("{{TARGET_PCT}}", str(TARGET_PCT))
+    return (text.replace("{{TASK_MODEL}}", target.model_ref).replace("{{TARGET_PCT}}", str(TARGET_PCT))
+            .replace("{{SCRATCH_DIR}}", f"`{scratch}`" if scratch else SCRATCH_ANY))
 
 
 def session_id(n: int) -> str:

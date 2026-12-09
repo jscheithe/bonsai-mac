@@ -74,6 +74,16 @@ class HarnessNameTests(unittest.TestCase):
         self.assertFalse(text.startswith("---"))
         self.assertNotIn("{{", text)
         self.assertIn("bonsai-task", text)
+        self.assertIn("$TMPDIR", text)      # no folder given: the generic wording
+
+    def test_worker_prompt_names_the_scratch_folder(self):
+        # The sandbox refuses /tmp and the write tool can't expand $TMPDIR: the prompt
+        # names the session's own temp folder.
+        from types import SimpleNamespace
+        text = harness.worker_system_prompt(SimpleNamespace(model_ref="m"), scratch="/x/task/tmp")
+        self.assertIn("`/x/task/tmp`", text)
+        self.assertIn("/tmp` is not writable", text)
+        self.assertIn("sed -i ''", text)
 
 
 class PiPathsTests(unittest.TestCase):
@@ -341,6 +351,12 @@ class PiSecurityTests(IsolatedTest):
         self.assertEqual(secret.read_text(), "keep me")
         self.assertTrue((agent / "sessions" / "old.jsonl").exists())
         self.assertTrue((agent / "models.json").exists())
+
+    def test_the_worker_prompt_names_the_writable_temp_folder(self):
+        agent = harness.ensure_pi_config(self.project, self.settings, self.target)
+        tmp = harness.tmp_dir(self.project)
+        self.assertTrue(tmp.is_dir())
+        self.assertIn(f"`{tmp}`", (agent / "APPEND_SYSTEM.md").read_text())
 
     def test_a_linked_models_json_is_not_written_through(self):
         agent = harness.ensure_pi_config(self.project, self.settings, self.target)
