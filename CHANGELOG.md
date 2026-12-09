@@ -93,6 +93,21 @@ problem, most likely together with a moving wallpaper's video buffers).
   old rule stopped (hard-16g `fast`, next-16g low effort) are relabelled.
 - Analyses of the `local-16g`, `next-16g` and `hard-16g` passes, with their
   `report.md`.
+- A new problem that is not parson and not C: `orderdesk-refactor`. The
+  agent restructures a procedural Python module into a package of six modules
+  with one job each, keeps the old functions as a thin layer over it and adds
+  orders saved to a JSON file. 71 hidden tests check behaviour through the
+  interfaces the prompt names (with a pricing rule and a repository written in
+  the tests) and the structure from the source: one-way imports, files only in
+  storage, an injected clock, no logic left in the old module. Each test
+  imports what it needs, so half a package scores about half. `hard-16g` runs
+  it on `fast` with Pi.
+- A problem can ship its source as a plain folder (`"repo": "source"`): bonsai
+  commits it with fixed names and dates, so `commit` pins its content and a
+  changed file stops the run and names the new commit. Nothing is downloaded.
+  `allowed_files` takes glob patterns (`shop/*.py`, `tests/test_*.py`).
+- `evals/capabilities-draft.md`: the outline of "What Bonsai 2.5 can and
+  can't do with bonsai-mac", to be completed after runs of the new problems.
 
 ## 0.5.0 (2026-12-07)
 
