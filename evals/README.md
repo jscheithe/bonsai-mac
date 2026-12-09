@@ -117,7 +117,7 @@ bonsai eval run local-16g --dry-run # what it would run
 | suite | what it compares |
 |---|---|
 | `local-16g` | **the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 13). |
-| `hard-16g` | the hard problem on the task default and on f16 at 64K. 1–2 days. |
+| `hard-16g` | the hard problem on the task default, on `long` and on f16 at 64K, and the Python architecture problem on the default. 2–3 days. |
 | `next-16g` | open questions on the medium problem: `lite` as a task profile, a 1K reasoning budget, low effort. About 15 h. |
 | `debug-16g` | data to choose profiles from: benchmarks of every window and KV type (~7 h), then overnight runs of the candidates and a repeat of one. About 4 days. |
 | `harness-16g` | Kilo vs Pi on `long`, Pi on f16 48K, repeats, the easy problem on both, and benchmarks of `-ub 256`, f16 at 64K and mixed K/V cache types. About 2 days; chose the defaults (its pass's `analysis.md`). |
@@ -285,9 +285,10 @@ checks are shell commands: only run problems you trust.
 
 ## Problems
 
-All three use [kgabis/parson](https://github.com/kgabis/parson) at `ec53fb6`, so
-results compare across difficulty. The hidden checks build `parson.c` as strict
-C89 and count allocations to catch leaks and double frees. Every check was
+The three parson problems use [kgabis/parson](https://github.com/kgabis/parson) at
+`ec53fb6`, so results compare across difficulty. Their hidden checks build
+`parson.c` as strict C89 and count allocations to catch leaks and double frees.
+The others ship their source in the problem folder (`source/`). Every check was
 validated against the baseline, the reference and deliberately broken references.
 
 | problem | size | what it measures |
@@ -295,6 +296,7 @@ validated against the baseline, the reference and deliberately broken references
 | `parson-array-find` | small: one function | the overhead of the task setup on a job one session handles easily (15 checks) |
 | `parson-json-pointer` | medium: RFC 6901 get/set | the original benchmark; fits one 128K session with care (44 checks) |
 | `parson-json-patch` | large: RFC 6901 + all six RFC 6902 operations | where the task setup earns its keep (124 checks; 80 sessions, 24 hours) |
+| `orderdesk-refactor` | medium to large: a Python module becomes a package of six modules, plus JSON storage | design across sessions: one-way imports, abstract bases with the tests' own subclasses, injected clock and storage, the old API kept as a thin layer (71 checks; Python 3.9, standard library) |
 
 ## Runs
 

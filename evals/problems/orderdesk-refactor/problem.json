@@ -1,0 +1,13 @@
+{
+  "description": "medium-hard: restructure a procedural Python module into a layered package (six modules, abstract classes, injected dependencies) and add JSON storage",
+  "repo": "source",
+  "commit": "9080650",
+  "prompt": "PROMPT.md",
+  "profile": "long",
+  "allowed_files": ["orderdesk.py", "shop/*.py", "tests/test_*.py"],
+  "max_iter": 50,
+  "checks": [
+    {"name": "make test", "run": "make test", "timeout": 300},
+    {"name": "hidden shop tests", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 300}
+  ]
+}

@@ -1150,6 +1150,17 @@ class SuiteTests(_EvalBase):
             self.assertEqual(suite.errors, [], name)
             self.assertEqual([e.text for e in suite.entries if e.error], [], name)
 
+    def test_shipped_problem_sources_match_their_commit(self):
+        """A problem that ships its source folder pins it: editing a file needs a new commit."""
+        repo_evals = Path(__file__).resolve().parents[1] / "evals"
+        for pdir in sorted((repo_evals / "problems").iterdir()):
+            spec = json.loads((pdir / "problem.json").read_text())
+            source = pdir / spec["repo"]
+            if "://" in spec["repo"] or not source.is_dir() or (source / ".git").exists():
+                continue
+            sha = evals.run.source_commit(source, self.tmp / pdir.name)
+            self.assertTrue(sha.startswith(spec["commit"]), f"{pdir.name}: source is commit {sha[:7]}")
+
 
 class ReportSessionsTests(unittest.TestCase):
     def test_sessions_table_in_report(self):
