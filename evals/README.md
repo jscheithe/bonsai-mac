@@ -122,7 +122,7 @@ bonsai eval run 16g-defaults --dry-run # what it would run
 |---|---|
 | `16g-defaults` | **start here, the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 13). |
 | `16g-all` | every problem once on `bonsai task`'s default: one row per problem. About a day, up to two. |
-| `16g-hard` | the hard problem on the task default, on `long` and on f16 at 64K, and the Python architecture problem on the default. 2–3 days. |
+| `16g-hard` | the hard problem on the task default, the Python architecture problem on the default, and the hard problem on `long`. About 1–1.5 days; `fast64` is no longer a line (it crashed a 16 GB Mac). |
 | `16g-breadth` | beyond parson and C: SQL reports, an accessible page, a test suite and a data report, each on the task default and in one session. About 12–20 h. |
 | `16g-profiles` | benchmarks of every built-in profile, no agent: after a macOS or llama.cpp update, or for a profile of your own. 5–6 h. |
 | `16g-harness` | Kilo vs Pi on the same profile, with repeats, on the medium and the easy problem. 1–1.5 days. |

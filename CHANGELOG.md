@@ -77,6 +77,13 @@ how to contribute results from other Macs.
 
 ### The task loop
 
+- Kilo runs on any profile but `long` no longer reload the model over and
+  over. The Kilo agent file named the Kilo task default (`long`) as its model
+  while bonsai started sessions with `--model`; Kilo used both, and llama-swap
+  swapped models and processed the 15-18K prompt again at each switch
+  (2026-12-09-1647: 22 minutes, one step). The agent file has no model now, and
+  every Kilo run rewrites bonsai's agent files when this version's differ, so
+  prompt changes reach Kilo without `bonsai setup`.
 - With Pi, a session past 80% of its context limit gets one steering message
   from bonsai (`↪ bonsai:`): run the task's verify command and mark the task
   done if it passes, otherwise checkpoint the exact next step. The agent can't
@@ -165,7 +172,8 @@ how to contribute results from other Macs.
   `16g-` (bigger Macs get `24g-…`, `32g-…`), the cloud ones with `cloud-`.
   `bonsai eval list` shows `16g-defaults` first and marks it: one night of the
   defaults, the numbers to share (was `local-16g`, same lines). `16g-hard` (was
-  `hard-16g`) and `16g-breadth` (was `breadth-16g`) keep their lines. New:
+  `hard-16g`) no longer has the `fast64` line, which crashed the Mac, and runs
+  `long` last; `16g-breadth` (was `breadth-16g`) keeps its lines. New:
   `16g-all`, every problem once on the task default; `16g-profiles`, benchmarks
   of every built-in profile (from `debug-16g`); `16g-harness`, Kilo against Pi
   on the same profile, with `--harness` on every line so a new pass doesn't run

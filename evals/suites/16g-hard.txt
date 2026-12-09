@@ -11,11 +11,7 @@
 #    (one restart at full context in harness-16g); do a larger job's tasks?
 parson-json-patch -p fast --harness pi
 
-# 2. The same with long profile: is the longer context beneficial? Do we
-#    lose too much speed or quality?
-parson-json-patch -p long --harness pi
-
-# 3. Not parson, not C: restructure a procedural Python module into six
+# 2. Not parson, not C: restructure a procedural Python module into six
 #    modules with one job each (abstract bases, injected clock and repository,
 #    one-way imports), then add JSON storage. The plan has to follow the
 #    layers, and later tasks build on classes earlier sessions wrote; partial
@@ -23,8 +19,11 @@ parson-json-patch -p long --harness pi
 #    one: 3-6 h on `fast`.
 orderdesk-refactor -p fast --harness pi
 
-# 4. parson-json-patch on f16 at 64K (experimental): fewer restarts at full context, at
-#    13.3 GB wired in a benchmark. Its first run here crashed the Mac, most likely
-#    together with a moving wallpaper's video buffers (keep the desktop still). If it
-#    holds, it is the profile for jobs whose tasks outgrow 48K.
-parson-json-patch -p fast64 --harness pi
+# 3. The hard problem on `long`: 11.2 h and 123/124 in its first run, against
+#    5.4 h and 124/124 on `fast`. A second sample, last because it is the
+#    longest; stop the pass before it if you don't need it.
+parson-json-patch -p long --harness pi
+
+# Not a line any more: `fast64` (f16 at 64K) crashed a 16 GB Mac on this problem.
+# Run it by hand only on an idle Mac with a still desktop:
+#   bonsai eval run parson-json-patch -p fast64 --harness pi
