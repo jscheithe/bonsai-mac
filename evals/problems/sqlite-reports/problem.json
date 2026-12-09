@@ -1,0 +1,12 @@
+{
+  "description": "easy-medium: twelve SQLite reports (joins, gaps, window functions) and a migration for a bike rental; compared on two datasets",
+  "repo": "source",
+  "commit": "3f23894",
+  "prompt": "PROMPT.md",
+  "profile": "long",
+  "allowed_files": ["reports/*.sql", "migrations/*.sql"],
+  "max_iter": 40,
+  "checks": [
+    {"name": "hidden report tests", "run": "sh \"$PROBLEM_DIR/check/run.sh\"", "timeout": 300}
+  ]
+}

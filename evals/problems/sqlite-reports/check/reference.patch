@@ -1,0 +1,190 @@
+diff --git a/migrations/002_member_names.sql b/migrations/002_member_names.sql
+new file mode 100644
+index 0000000..1084293
+--- /dev/null
++++ b/migrations/002_member_names.sql
+@@ -0,0 +1,7 @@
++ALTER TABLE members ADD COLUMN first_name TEXT;
++ALTER TABLE members ADD COLUMN last_name TEXT;
++UPDATE members SET
++  first_name = CASE WHEN instr(full_name, ' ') > 0 THEN substr(full_name, 1, instr(full_name, ' ') - 1) ELSE full_name END,
++  last_name  = CASE WHEN instr(full_name, ' ') > 0 THEN substr(full_name, instr(full_name, ' ') + 1) ELSE '' END;
++CREATE INDEX idx_rentals_member ON rentals (member_id);
++CREATE INDEX idx_rentals_started ON rentals (started_at);
+diff --git a/reports/01_stations_by_district.sql b/reports/01_stations_by_district.sql
+new file mode 100644
+index 0000000..ec44730
+--- /dev/null
++++ b/reports/01_stations_by_district.sql
+@@ -0,0 +1,4 @@
++SELECT district, COUNT(*) AS stations
++FROM stations
++GROUP BY district
++ORDER BY stations DESC, district;
+diff --git a/reports/02_open_rentals.sql b/reports/02_open_rentals.sql
+new file mode 100644
+index 0000000..29f172a
+--- /dev/null
++++ b/reports/02_open_rentals.sql
+@@ -0,0 +1,6 @@
++SELECT r.id AS rental_id, m.full_name AS member_name, r.bike_id, s.name AS start_station, r.started_at
++FROM rentals r
++JOIN members m ON m.id = r.member_id
++JOIN stations s ON s.id = r.start_station_id
++WHERE r.ended_at IS NULL
++ORDER BY r.started_at, r.id;
+diff --git a/reports/03_revenue_by_month.sql b/reports/03_revenue_by_month.sql
+new file mode 100644
+index 0000000..6ea0692
+--- /dev/null
++++ b/reports/03_revenue_by_month.sql
+@@ -0,0 +1,15 @@
++WITH RECURSIVE
++  finished AS (
++    SELECT strftime('%Y-%m', ended_at) AS month, price_cents FROM rentals WHERE ended_at IS NOT NULL
++  ),
++  months(month) AS (
++    SELECT MIN(month) FROM finished
++    UNION ALL
++    SELECT strftime('%Y-%m', date(month || '-01', '+1 month')) FROM months
++    WHERE month < (SELECT MAX(month) FROM finished)
++  )
++SELECT months.month, COUNT(finished.month) AS rentals, COALESCE(SUM(finished.price_cents), 0) AS revenue_cents
++FROM months
++LEFT JOIN finished ON finished.month = months.month
++GROUP BY months.month
++ORDER BY months.month;
+diff --git a/reports/04_top_members.sql b/reports/04_top_members.sql
+new file mode 100644
+index 0000000..c366eee
+--- /dev/null
++++ b/reports/04_top_members.sql
+@@ -0,0 +1,7 @@
++SELECT m.id AS member_id, m.full_name AS member_name, COUNT(*) AS rentals, SUM(r.price_cents) AS spent_cents
++FROM rentals r
++JOIN members m ON m.id = r.member_id
++WHERE r.ended_at IS NOT NULL
++GROUP BY m.id
++ORDER BY spent_cents DESC, m.id
++LIMIT 5;
+diff --git a/reports/05_duration_by_kind.sql b/reports/05_duration_by_kind.sql
+new file mode 100644
+index 0000000..b9a7224
+--- /dev/null
++++ b/reports/05_duration_by_kind.sql
+@@ -0,0 +1,10 @@
++WITH finished AS (
++  SELECT b.kind, (strftime('%s', r.ended_at) - strftime('%s', r.started_at)) / 60 AS minutes
++  FROM rentals r JOIN bikes b ON b.id = r.bike_id
++  WHERE r.ended_at IS NOT NULL
++)
++SELECT k.kind, COUNT(f.minutes) AS rentals, round(AVG(f.minutes), 1) AS avg_minutes
++FROM (SELECT DISTINCT kind FROM bikes) k
++LEFT JOIN finished f ON f.kind = k.kind
++GROUP BY k.kind
++ORDER BY k.kind;
+diff --git a/reports/06_station_balance.sql b/reports/06_station_balance.sql
+new file mode 100644
+index 0000000..beede24
+--- /dev/null
++++ b/reports/06_station_balance.sql
+@@ -0,0 +1,7 @@
++SELECT s.name AS station,
++       (SELECT COUNT(*) FROM rentals r WHERE r.start_station_id = s.id) AS departures,
++       (SELECT COUNT(*) FROM rentals r WHERE r.end_station_id = s.id AND r.ended_at IS NOT NULL) AS arrivals,
++       (SELECT COUNT(*) FROM rentals r WHERE r.end_station_id = s.id AND r.ended_at IS NOT NULL)
++         - (SELECT COUNT(*) FROM rentals r WHERE r.start_station_id = s.id) AS net
++FROM stations s
++ORDER BY net, station;
+diff --git a/reports/07_members_without_rentals.sql b/reports/07_members_without_rentals.sql
+new file mode 100644
+index 0000000..20fac2a
+--- /dev/null
++++ b/reports/07_members_without_rentals.sql
+@@ -0,0 +1,4 @@
++SELECT m.id AS member_id, m.full_name AS member_name, m.plan, m.joined_on
++FROM members m
++WHERE NOT EXISTS (SELECT 1 FROM rentals r WHERE r.member_id = m.id)
++ORDER BY m.joined_on, m.id;
+diff --git a/reports/08_busiest_hours.sql b/reports/08_busiest_hours.sql
+new file mode 100644
+index 0000000..ed919d1
+--- /dev/null
++++ b/reports/08_busiest_hours.sql
+@@ -0,0 +1,13 @@
++WITH counts AS (
++  SELECT CAST(strftime('%w', started_at) AS INTEGER) AS weekday,
++         CAST(strftime('%H', started_at) AS INTEGER) AS hour,
++         COUNT(*) AS rentals
++  FROM rentals
++  GROUP BY weekday, hour
++),
++ranked AS (
++  SELECT weekday, hour, rentals,
++         ROW_NUMBER() OVER (PARTITION BY weekday ORDER BY rentals DESC, hour) AS n
++  FROM counts
++)
++SELECT weekday, hour, rentals FROM ranked WHERE n = 1 ORDER BY weekday;
+diff --git a/reports/09_daily_revenue.sql b/reports/09_daily_revenue.sql
+new file mode 100644
+index 0000000..37890d5
+--- /dev/null
++++ b/reports/09_daily_revenue.sql
+@@ -0,0 +1,9 @@
++WITH days AS (
++  SELECT date(ended_at) AS day, SUM(price_cents) AS revenue_cents
++  FROM rentals
++  WHERE ended_at IS NOT NULL
++  GROUP BY day
++)
++SELECT day, revenue_cents, SUM(revenue_cents) OVER (ORDER BY day) AS running_cents
++FROM days
++ORDER BY day;
+diff --git a/reports/10_frequent_routes.sql b/reports/10_frequent_routes.sql
+new file mode 100644
+index 0000000..0988bf1
+--- /dev/null
++++ b/reports/10_frequent_routes.sql
+@@ -0,0 +1,9 @@
++SELECT a.name AS from_station, b.name AS to_station, COUNT(*) AS trips,
++       CAST(round(AVG(r.price_cents)) AS INTEGER) AS avg_price_cents
++FROM rentals r
++JOIN stations a ON a.id = r.start_station_id
++JOIN stations b ON b.id = r.end_station_id
++WHERE r.ended_at IS NOT NULL AND r.start_station_id <> r.end_station_id
++GROUP BY r.start_station_id, r.end_station_id
++HAVING COUNT(*) >= 3
++ORDER BY trips DESC, from_station, to_station;
+diff --git a/reports/11_bike_usage.sql b/reports/11_bike_usage.sql
+new file mode 100644
+index 0000000..fd04a7a
+--- /dev/null
++++ b/reports/11_bike_usage.sql
+@@ -0,0 +1,10 @@
++SELECT b.id AS bike_id, b.kind,
++       (SELECT COUNT(*) FROM rentals r WHERE r.bike_id = b.id) AS rentals,
++       (SELECT COALESCE(SUM((strftime('%s', r.ended_at) - strftime('%s', r.started_at)) / 60), 0)
++          FROM rentals r WHERE r.bike_id = b.id AND r.ended_at IS NOT NULL) AS minutes,
++       (SELECT MAX(r.started_at) FROM rentals r WHERE r.bike_id = b.id) AS last_started_at,
++       (SELECT COUNT(*) FROM repairs p WHERE p.bike_id = b.id) AS repairs,
++       CASE WHEN EXISTS (SELECT 1 FROM repairs p WHERE p.bike_id = b.id AND p.fixed_at IS NULL)
++            THEN 'yes' ELSE 'no' END AS open_repair
++FROM bikes b
++ORDER BY minutes DESC, bike_id;
+diff --git a/reports/12_retention.sql b/reports/12_retention.sql
+new file mode 100644
+index 0000000..9846bce
+--- /dev/null
++++ b/reports/12_retention.sql
+@@ -0,0 +1,11 @@
++WITH flagged AS (
++  SELECT strftime('%Y-%m', m.joined_on) AS cohort,
++         EXISTS (SELECT 1 FROM rentals r WHERE r.member_id = m.id
++                 AND r.started_at < date(m.joined_on, '+30 days')) AS active
++  FROM members m
++)
++SELECT cohort, COUNT(*) AS members, SUM(active) AS active,
++       round(100.0 * SUM(active) / COUNT(*), 1) AS active_pct
++FROM flagged
++GROUP BY cohort
++ORDER BY cohort;
