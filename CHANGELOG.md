@@ -61,6 +61,13 @@ problem, most likely together with a moving wallpaper's video buffers).
   listed the failures, which return 0, and parson's own `JSON_Status` uses 0
   for success: next-16g's `fast64` run chose 0 and lost 4 hidden tests to that
   alone. Runs that returned 1 are unaffected.
+- `bonsai eval analyze` asks for less one-run advice: each proposed change
+  with its evidence, how sure the model is, what it could break, and whether it
+  is general or specific to the problem (the December analyses offered C89 tips
+  and pushed the reasoning budget and task size both ways). It asks what
+  filled each context-full session and whether its verify had passed, and the
+  bundle gets "Session facts" counted from the logs: checkpoints, refused tool
+  calls, files outside the allowed ones, budget cut-offs.
 - A run the task loop stopped is `stopped`, not `failed`, with the loop's
   reason in `run.json` (`stop_reason`) and `report.md`. Pass reports show how a
   run ended next to its checks (`run stopped; pass`). The two runs that the

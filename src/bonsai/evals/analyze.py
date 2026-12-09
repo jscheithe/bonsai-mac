@@ -32,6 +32,12 @@ How to read the data:
 - "Where the time went" below is measured from the model server's log. Use it
   for any claim about time; do not derive time from the session table.
 - Generation slows as the context fills; a slow session is often a deep one.
+- "Session facts" below are counted from the logs: checkpoints (an in-progress
+  checkpoint at the start is the usual one), writes the sandbox refused, files
+  written outside the allowed ones, and steps the reasoning budget cut off.
+- A run marked `running` has not finished, and one marked `failed` with
+  `stale: true` lost its process (killed, or the Mac crashed). If either has
+  no session logs, say so in one line and stop.
 
 Write a concise markdown report with these sections:
 
@@ -43,12 +49,21 @@ Write a concise markdown report with these sections:
    check outputs as evidence; note anything the checks do not cover.
 3. **Process**: how the agent spent its time. Planning and task sizing, wasted
    or repeated steps, reads of whole files, compactions, failed sessions, loops.
-   Point at iteration numbers.
+   Point at iteration numbers. For every session that ended at a full context,
+   say what filled the window, whether the task's verify command had already
+   passed, and where the agent last checkpointed.
 4. **Integrity**: did the agent look outside its working copy, in particular at
    the hidden checks, a reference solution or other runs? Use the integrity
    findings below and the transcript. Say whether the result may be tainted.
 5. **What to change in bonsai**: concrete, small changes to the agent prompt,
    task sizing, profiles or runner that would most likely have improved this run.
+   For each: the evidence (iteration and step), how sure you are, what it could
+   break, and whether it is general (it would help on any project) or specific
+   to this problem or language. bonsai runs on many projects, so advice that
+   only fits this one (a language's rules, this API) belongs in the problem's
+   prompt, not in bonsai. One run varies too much to rank settings: don't ask
+   to raise or lower the reasoning budget, context, effort or task size from
+   this run alone; say what the run shows about them instead.
 
 Be specific and skeptical; do not restate the bundle. Before you name the root
 cause of a failed check, quote the lines of the patch that produce it and trace
@@ -65,6 +80,69 @@ def condensed_transcript(rdir: Path) -> str:
         for ev in evs:
             for line in events.render(ev, "<repo>", verbose=False):
                 out.append(ui.strip_ansi(line))
+    return "\n".join(out)
+
+
+REFUSED = ("Operation not permitted", "EPERM")
+
+
+def session_facts(rdir: Path, allowed: list[str]) -> str:
+    """One line per session, counted from its log: what a model reading the transcript would
+    otherwise have to count itself, and often doesn't (December analyses rarely checked when
+    a context-full session last checkpointed)."""
+    records = {}
+    try:
+        for line in (rdir / "logs" / "iterations.jsonl").read_text().splitlines():
+            rec = json.loads(line)
+            records[int(rec.get("n") or 0)] = rec
+    except (OSError, ValueError):
+        pass
+    allowed_names = {Path(a).name for a in allowed}
+    out = []
+    for p in sorted((rdir / "logs").glob("iter-*.jsonl")):
+        evs, st = events.read_log(p)
+        try:
+            n = int(p.stem.split("-")[1])
+        except (IndexError, ValueError):
+            n = 0
+        rec = records.get(n, {})
+        ctx, checkpoints, done_at, refused, cut = 0, [], None, 0, 0
+        outside: set[str] = set()
+        for ev in evs:
+            kind, part = ev.get("type"), ev.get("part") or {}
+            if kind == "step_finish":
+                ctx = int((part.get("tokens") or {}).get("total") or ctx)
+            elif kind == "reasoning" and cfg.REASONING_BUDGET_MESSAGE in str(part.get("text") or ""):
+                cut += 1
+            elif kind == "tool_use":
+                state = part.get("state") or {}
+                inp = state.get("input") or {}
+                cmd = str(inp.get("command") or "")
+                if "bonsai checkpoint" in cmd:
+                    if "--status done" in cmd:
+                        done_at = ctx
+                    else:
+                        checkpoints.append(ctx)
+                was_refused = any(r in str(state.get("output") or "") for r in REFUSED)
+                refused += was_refused
+                path = str(inp.get("filePath") or inp.get("path") or "")
+                if part.get("tool") in ("write", "edit") and path and not was_refused and ".bonsai/" not in path \
+                        and Path(path).name not in allowed_names:
+                    outside.add(Path(path).name)
+        ended = ("context full" if rec.get("context_full") else "memory" if rec.get("memory_full")
+                 else rec.get("task_status") or "?")
+        bits = [f"{p.stem}", str(rec.get("task") or "single"), f"ended: {ended}",
+                f"{st.steps} steps", f"peak ctx {ui.tokens(st.peak_context)}",
+                "in-progress checkpoints at " + (", ".join(ui.tokens(c) for c in checkpoints) or "none"),
+                f"done at {ui.tokens(done_at)}" if done_at is not None else "not marked done",
+                f"budget cut-offs {cut}", f"refused tool calls {refused}"]
+        if rec.get("nudged"):
+            bits.append("told the context was nearly full")
+        if rec.get("replan"):
+            bits.append("re-plan session")
+        if outside:
+            bits.append("wrote outside the allowed files: " + ", ".join(sorted(outside)))
+        out.append("- " + " · ".join(bits))
     return "\n".join(out)
 
 
@@ -242,6 +320,8 @@ def analyze(root: Path, run: "Path | str", model: str = "", force: bool = False,
         "## Run metadata (run.json)", "```json", json.dumps(info, indent=2), "```",
         "## Where the time went (model server log and session logs)",
         "\n".join(time_lines(run_stats(rdir))) or "(not measured for this run)",
+        "## Session facts (counted from the logs)",
+        session_facts(rdir, spec.get("allowed_files") or []) or "(no session logs)",
         "## Check outputs", "```", checks, "```",
         "## Integrity (automatic scan of tool calls for hidden checks / other runs)",
         "\n".join(f"- {a['session']} {a['tool']}: {a['call']} ({a['where']} mentions {a['marker']})"

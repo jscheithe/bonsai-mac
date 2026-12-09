@@ -185,9 +185,12 @@ ids are `<date>-<time>-<machine>-<problem>-<mode>-<model>`, so the date and time
 usually name a run (`bonsai eval list` and `bonsai eval list <suite>`
 show the shortest one). With `--model` and several runs, bonsai asks once
 before sending them (`-y` skips that) and sends each run on its own. The analysis bundle holds the
-prompt, metrics, check output, integrity findings, patch, plan, journal and a
-condensed transcript, and asks for scores, a requirement-by-requirement review,
-a process review and concrete changes to bonsai. If the secret scanner finds
+prompt, metrics, per-session facts counted from the logs (checkpoints, refused
+tool calls, stray files, budget cut-offs), check output, integrity findings,
+patch, plan, journal and a condensed transcript, and asks for scores, a
+requirement-by-requirement review, a process review and concrete changes to
+bonsai, each with its evidence, how sure it is, and whether it is general or
+specific to the problem. If the secret scanner finds
 something, `--model` refuses to send it (`--allow-secrets` overrides).
 
 The hidden checks aren't tamper-proof: the agent's sandbox doesn't restrict reads

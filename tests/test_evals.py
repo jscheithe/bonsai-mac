@@ -114,6 +114,33 @@ class EvalTests(_EvalBase):
         bundle = (rdir / "analysis-prompt.md").read_text()
         self.assertIn("## Patch", bundle)
         self.assertIn("Write hello.txt", bundle)
+        self.assertIn("## Session facts", bundle)
+        self.assertIn("- iter-01 · single · ", bundle)
+        self.assertIn("general (it would help on any project)", bundle)
+
+    def test_session_facts_count_checkpoints_refusals_and_stray_files(self):
+        rdir = self.tmp / "run"
+        (rdir / "logs").mkdir(parents=True)
+        tool = lambda tool, inp, out="": {"type": "tool_use", "part": {"tool": tool, "state": {
+            "status": "completed", "input": inp, "output": out}}}
+        finish = lambda total: {"type": "step_finish", "part": {"tokens": {"total": total}}}
+        evs = [finish(9000), tool("bash", {"command": "bonsai checkpoint --task T1 --next go"}),
+               finish(20000), tool("write", {"path": "/tmp/x.c"}, "EPERM: operation not permitted"),
+               tool("write", {"path": "smoke.c"}), tool("edit", {"path": "parson.c"}),
+               {"type": "reasoning", "part": {"text": "draft … Enough planning. Produce the final answer now."}},
+               finish(43000)]
+        (rdir / "logs" / "iter-02.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs))
+        (rdir / "logs" / "iterations.jsonl").write_text(json.dumps(
+            {"n": 2, "task": "T1", "context_full": True, "nudged": True}) + "\n")
+        facts = evals.analyze.session_facts(rdir, ["parson.c", "tests.c"])
+        self.assertIn("iter-02 · T1 · ended: context full", facts)
+        self.assertIn("in-progress checkpoints at 9.0K", facts)
+        self.assertIn("not marked done", facts)
+        self.assertIn("budget cut-offs 1", facts)
+        self.assertIn("refused tool calls 1", facts)
+        self.assertIn("told the context was nearly full", facts)
+        self.assertIn("wrote outside the allowed files: smoke.c", facts)
+        self.assertNotIn("x.c", facts)
 
     def test_report_all_writes_missing_reports(self):
         rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
