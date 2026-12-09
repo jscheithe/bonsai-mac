@@ -25,8 +25,20 @@ problem, most likely together with a moving wallpaper's video buffers).
   had checkpointed in their last 13-35K tokens, and six had passed their verify
   command long before. `iterations.jsonl` records `nudged` per session.
 
+- A task that fills its context twice in a row gets a session that only
+  re-plans it: run its verify command, mark it done if that passes and add what
+  is left as new tasks, otherwise split it. The run stops (exit 2, was 1) only
+  if the task fills the context twice more after that. Before, the third
+  context-full session stopped the run as failed; in the December runs both
+  tasks that got there had passed their check or found the bug, and hard-16g's
+  `fast` run "failed" with all 124 hidden tests passing.
+
 ### Evals
 
+- A run the task loop stopped is `stopped`, not `failed`, with the loop's
+  reason in `run.json` (`stop_reason`) and `report.md`. Pass reports show how a
+  run ended next to its checks (`run stopped; pass`). The two runs that the
+  old rule stopped (hard-16g `fast`, next-16g low effort) are relabelled.
 - Analyses of the `local-16g`, `next-16g` and `hard-16g` passes, with their
   `report.md`.
 

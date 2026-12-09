@@ -126,6 +126,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             status = {0: "complete", 2: "stopped", 130: "interrupted"}.get(rc, "failed")
             if rc == 2 and time.monotonic() - start >= limit * 60:
                 status = "timeout"
+            if opts.stop_reason and status != "complete":
+                info["stop_reason"] = opts.stop_reason
         else:
             if not h.check_sandbox(repo, settings, unsafe, quiet=True):   # the clone's own kilo.json too
                 raise EvalError(f"{h.title}'s sandbox is required for auto-approved runs")

@@ -9,7 +9,7 @@
 
 | # | problem | mode | model | checks | wall | sessions | ctx-full | out | generating | t/s | prompts | budget hits | wired p50 / max | avail min | run |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 3 | parson-array-find | single | lite · pi · high | pass | 1h00m | 1 (1 failed) | 0 +1c | 15K | 50 min | 5.7 | 9 min | 1/24 | 10.0 / 10.1 | 2.4 | `2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite` |
+| 3 | parson-array-find | single | lite · pi · high | run timeout; pass | 1h00m | 1 (1 failed) | 0 +1c | 15K | 50 min | 5.7 | 9 min | 1/24 | 10.0 / 10.1 | 2.4 | `2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite` |
 | 4 | parson-array-find | multi | fast · pi · high | pass | 39m43s | 4 | 0 | 16K | 30 min | 8.5 | 9 min | 1/38 | 12.2 / 12.3 | 0.8 | `2026-12-08-1421-m1pro-16g-parson-array-find-multi-pi-fast` |
 | 5 | parson-json-pointer | multi | fast · pi · high | pass | 2h10m | 7 | 0 | 54K | 1.8 h | 8.2 | 21 min | 4/109 | 12.4 / 13.0 | 0.5 | `2026-12-08-1847-m1pro-16g-parson-json-pointer-multi-pi-fast` |
 

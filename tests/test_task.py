@@ -293,15 +293,37 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual([r["context_full"] for r in recs], [False, False, False])
         self.assertEqual(summary.session_result(recs[1]), "midnight")
 
-    def test_task_that_never_fits_stops_the_run(self):
+    def test_task_that_never_fits_is_replanned_then_stops_the_run(self):
         add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
         full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]
         self.script(step(f"{add} T1", "bonsai checkpoint --task T0 --status done"),
-                    *[step(f"bonsai checkpoint --task T1 --next 'try {i}'", events=full) for i in range(5)])
+                    *[step(f"bonsai checkpoint --task T1 --next 'try {i}'", events=full) for i in range(7)])
         rc, out = self.run_task("Build it")
-        self.assertEqual(rc, 1)
-        self.assertEqual(len(self.kilo_runs()), 4)          # T0 + three full sessions
-        self.assertIn("T1 filled the context 3 sessions in a row", out)
+        self.assertEqual(rc, 2)                              # stopped, not failed
+        runs = self.kilo_runs()
+        # T0, two full sessions, the re-plan (its own full context doesn't count), two more full ones
+        self.assertEqual(len(runs), 6)
+        self.assertIn("This session re-plans T1", runs[3][-1])
+        self.assertIn("Do not edit source files", runs[3][-1])
+        self.assertNotIn("re-plans", runs[4][-1])
+        self.assertNotIn("filled its context", runs[4][-1])   # the re-plan left a fresh checkpoint
+        self.assertIn("The previous session on T1 filled its context", runs[5][-1])
+        self.assertIn("T1 filled the context 2 sessions in a row after it was re-planned", out)
+        recs = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
+        self.assertEqual([r["replan"] for r in recs], [False, False, False, True, False, False])
+
+    def test_a_replan_that_finds_the_task_done_lets_the_run_go_on(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]
+        self.script(step(f"{add} T1 T2", "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --next 'a'", events=full),
+                    step("bonsai checkpoint --task T1 --next 'b'", events=full),
+                    step("bonsai checkpoint --task T1 --status done"),       # the re-plan: verify passes
+                    step("bonsai checkpoint --task T2 --status done"))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("this session only re-plans it", out)
+        self.assertIn("plan complete", out)
 
     def test_two_failures_stop_and_clean_up_sessions(self):
         err = [{"type": "error", "error": {"name": "APIError", "data": {"message": "Connection refused"}}}]

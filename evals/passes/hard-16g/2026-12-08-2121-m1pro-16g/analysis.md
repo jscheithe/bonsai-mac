@@ -11,7 +11,7 @@ operations, 124 hidden tests. First local runs.
 
 | line | profile | status | hidden | wall | tasks done (sessions) | out tokens | t/s | ctx-full | peak ctx | wired peak |
 |---|---|---|---|---:|---|---:|---:|---:|---:|---:|
-| 1 | `fast` (f16 48K) | failed | **124/124** | 5.4 h | 5/9 (9) | 132K | 7.8 | 4 | 44.5K | 15.1 (12.9 after T0) |
+| 1 | `fast` (f16 48K) | stopped (0.5.0 said failed) | **124/124** | 5.4 h | 5/9 (9) | 132K | 7.8 | 4 | 44.5K | 15.1 (12.9 after T0) |
 | 2 | `long` (q4_0 96K) | complete | 123/124 | 11.3 h | 9/9 (9) | 187K | 5.1 | 0 | 64.7K | 12.8 |
 | 3 | `fast64` (f16 64K) | crashed the Mac | – | – | – | – | – | – | – | – |
 
@@ -39,8 +39,9 @@ have had to find instead. T1 went the same way (#02: `make` passed at 37.5K, the
 five programs testing C's `const` rules and a pointer sanity check; #03 marked
 it done in 14 minutes).
 
-The run status says "failed" while the result passes everything: the run
-table can't tell a stopped loop from a broken result (decision list).
+The run status said "failed" while the result passes everything: the run
+table couldn't tell a stopped loop from a broken result. Since 0.5.1 such a run
+is `stopped`, with the reason, and this one is relabelled.
 
 ## Line 2: `long` finishes, at twice the time
 

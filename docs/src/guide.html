@@ -46,8 +46,8 @@ calls, peak context, speed and what comes next. At the end a table lists every s
     thought, command, output and diff) or <code>bonsai status</code>. It finds the running task or eval run from any
     folder. With Kilo, <code>bonsai watch --tui</code> opens the running session in Kilo's own view.</li>
   <li><strong>Limits.</strong> One call runs for at most 12 hours (<code>--max-minutes</code>). The run stops when the
-    plan is done or blocked, after repeated failures, when nothing changes, or when a task fills the context three
-    sessions in a row; the last lines say why. The Mac stays awake, but closing the lid still sleeps it.</li>
+    plan is done or blocked, after repeated failures, when nothing changes, or when a task keeps filling the context
+    (twice in a row gets it a session that only re-plans it; twice more stops the run); the last lines say why. The Mac stays awake, but closing the lid still sleeps it.</li>
   <li><strong>Commits.</strong> <code>--commit</code> commits after every session.</li>
   <li><strong>Cleaning up.</strong> bonsai's logs keep every event, so the agent's own copies of finished sessions are
     clutter: <code>bonsai clean</code> deletes them.</li>

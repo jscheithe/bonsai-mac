@@ -3,7 +3,7 @@
 - problem: `parson-json-patch` (multi-session), model `bonsai/bonsai-fast` (48K, f16 KV, variant high)
 - harness: pi
 - source: https://github.com/kgabis/parson.git @ `ec53fb6`
-- status: **failed**, 5h24m wall clock
+- status: **stopped** (T5 filled the context 3 sessions in a row: split it in .bonsai/state.json or use a profile with a larger window), 5h24m wall clock
 - bonsai 0.5.0, pi 1.8.0, Apple M1 Pro · 16 GB
 
 ## Checks

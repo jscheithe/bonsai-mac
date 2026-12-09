@@ -635,6 +635,23 @@ class SuiteTests(_EvalBase):
         legacy = self.suites.Pass(self.suites.LEGACY, "h")
         self.assertEqual(self.suites.pass_harness(legacy, "pi", Settings.load()), "kilo")
 
+    def test_a_task_run_the_loop_stopped_says_why_next_to_its_checks(self):
+        from bonsai.evals import suitereport
+
+        def stopped(opts, settings):
+            (opts.directory / "hello.txt").write_text("hello\n")
+            opts.stop_reason = "T5 filled the context 2 sessions in a row after it was re-planned"
+            return 2
+        with mock.patch.object(evals.run, "run_task", side_effect=stopped):
+            rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="multi")
+        rdir = next((self.root / "runs").iterdir())
+        info = json.loads((rdir / "run.json").read_text())
+        self.assertEqual(info["status"], "stopped", out)
+        self.assertIn("re-planned", info["stop_reason"])
+        self.assertIn("- status: **stopped** (T5 filled the context", (rdir / "report.md").read_text())
+        self.assertEqual(suitereport._run_and_checks(info), "run stopped; pass")
+        self.assertEqual(suitereport._run_and_checks({**info, "status": "complete"}), "pass")
+
     def test_report_of_a_pass(self):
         from bonsai.evals import suitereport
         (self.root / "suites" / "small.txt").write_text("# two lines\nhello --mode single -p long\n"

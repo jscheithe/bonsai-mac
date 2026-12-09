@@ -90,9 +90,14 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
     the cached share, speed, memory peaks), and after T0 warn if the plan looks too coarse ([[task.plan_quality_notes]]).</li>
   <li><strong>Commit</strong> (with <code>--commit</code>): [[task.git_commit]] adds and commits everything, through
     [[gitsafe.run]] so no hook or fsmonitor runs.</li>
-  <li><strong>Context full again?</strong> If the context guard ended the session and the task isn't done, count it;
-    the same task filling the context three times in a row ([[task.CONTEXT_FULL_STOP]]) stops the run so you can split
-    it.</li>
+  <li><strong>Context full again?</strong> If the context guard ended the session and the task isn't done, count it.
+    When the same task has filled the context [[task.CONTEXT_FULL_REPLAN]] times in a row, its next session only
+    re-plans it ([[task.replan_message]]): run its verify command, mark it done if that passes (the rest becomes new
+    tasks), otherwise split it, without editing source files. In the December runs every task that filled its
+    context twice had passed its check or found a bug, and filled it a third time. If the task fills the context as
+    often again after its re-plan, the run stops (exit 2) so you can split it by hand. The reason is kept in
+    <code>TaskOptions.stop_reason</code>; an eval run records it in <code>run.json</code> as <code>stop_reason</code>,
+    with the status <code>stopped</code>.</li>
   <li><strong>Stall detection.</strong> Same fingerprint as before the session → a warning; twice in a row → exit 1.</li>
 </ol>
 <p>When the loop ends, [[task._final]] first shows how the sessions compared. With two sessions or more,

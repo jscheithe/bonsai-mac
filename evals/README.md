@@ -62,6 +62,11 @@ bonsai eval run parson-json-pointer --model kilo/qwen/qwen3.8-27b   # a cloud mo
 - **Time limit.** 24 hours by default (`max_minutes` in `problem.json`, or
   `--max-minutes`). A session still running then is stopped, the run is recorded
   as `timeout`, and the checks run on what exists. Eval runs aren't resumed.
+- **Status.** `complete`, `timeout`, `stopped` (the task loop gave up, for
+  example on a task that kept filling its context; `run.json` has the
+  `stop_reason`), `failed` (sessions failed, or bonsai did) or `interrupted`.
+  The checks run either way, so a stopped run can still pass every one: the
+  pass report shows both, as in `run stopped; pass`.
 - **Afterwards** bonsai commits what's left, exports the patch, logs and plan,
   runs the checks, writes `report.md` and deletes the run's agent sessions (the
   logs keep every event). Machine-specific paths become `<repo>` and `~`, so

@@ -160,7 +160,8 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
         + f"variant {info.get('variant')})",
         f"- harness: {info.get('harness', 'kilo')}",
         f"- source: {info['repo']} @ `{info['commit']}`",
-        f"- status: **{info.get('status')}**" + (f", {ui.duration(seconds)} wall clock" if seconds else ""),
+        f"- status: **{info.get('status')}**" + (f" ({info['stop_reason']})" if info.get("stop_reason") else "")
+        + (f", {ui.duration(seconds)} wall clock" if seconds else ""),
     ]
     if versions:
         lines.append(f"- {versions}")
@@ -233,7 +234,7 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
     color = "leaf" if checks and passed == len(checks) else "warn"
     ui.say(ui.rule(ui.style(f"{info['id']}", color, "bold"),
                    ui.muted(f"{passed}/{len(checks)} checks pass") if checks else ""))
-    ui.kv([("status", info.get("status", "?")),
+    ui.kv([("status", info.get("status", "?") + (f" ({info['stop_reason']})" if info.get("stop_reason") else "")),
            ("time", (f"{ui.duration(seconds)} · " if seconds else "") +
                     f"{m.get('sessions') or 0} session{'' if m.get('sessions') == 1 else 's'} · {m.get('compactions', 0)} compactions"),
            ("changed", ", ".join(info.get("changed_files", [])) or "nothing"),

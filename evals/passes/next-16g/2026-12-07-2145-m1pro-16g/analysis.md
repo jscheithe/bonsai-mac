@@ -12,7 +12,7 @@ tokens in harness-16g and 2.2 h, 54K in local-16g, both 44/44.
 |---|---|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
 | 1 | `lite` (q4_0 48K) | 43/44 | 3.3 h | 63K | 121 | 524 | 6.2 | 6 (7) | 0 | 16% | 11.0 |
 | 2 | `fast`, 1K budget | 43/44 | 4.0 h | 99K | 188 | 523 | 7.9 | 4 (7) | 2 | 12% | 12.5 |
-| 3 | `fast`, effort low | 43/44, status `failed` | 4.7 h | 112K | 160 | 697 | 7.9 | 6 (9) | 3 | 8% | 13.1 |
+| 3 | `fast`, effort low | 43/44, stopped (0.5.0 said failed) | 4.7 h | 112K | 160 | 697 | 7.9 | 6 (9) | 3 | 8% | 13.1 |
 | 4 | `fast64` (f16 64K) | 40/44 | 2.9 h | 58K | 99 | 584 | 6.6 | 6 (7) | 0 | 6% | 13.5 |
 | ref | `fast` (local-16g) | 44/44 | 2.2 h | 54K | 109 | 492 | 8.2 | 6 (7) | 0 | 4% | 13.0 |
 
@@ -52,7 +52,7 @@ template's low-effort sentence ("Keep your thinking brief") did not shorten
 the reasoning, as `medium` did not in debug-16g. The server log does not record
 the request, so that Pi passed `low` through is assumed, not checked.
 
-The run "failed" because T6 (tests for set) filled the context three sessions
+The run stopped (0.5.0 recorded it as failed) because T6 (tests for set) filled the context three sessions
 in a row and the loop stops there. The tests T6 wrote exposed a real leak in
 set (an intermediate token never freed); the three sessions spent their windows
 finding it with debug programs (first suspecting their own test's counter

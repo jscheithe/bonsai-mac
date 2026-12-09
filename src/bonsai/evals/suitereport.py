@@ -57,6 +57,15 @@ def _checks(info: dict) -> str:
     return "FAIL: " + "; ".join(f"{c.get('name')} ({short(c.get('summary'))})" for c in bad)
 
 
+def _run_and_checks(info: dict) -> str:
+    """The checks, after how the run ended unless it completed: a run the loop stopped can
+    still pass every check (hard-16g: 124/124 after a task filled its context three times)."""
+    status = info.get("status")
+    if status in ("failed", "stopped", "timeout", "interrupted"):
+        return f"run {status}; {_checks(info)}"
+    return _checks(info)
+
+
 def _who(e) -> str:
     who = e.model or e.profile or "default"
     return f"{who} · {e.harness}" + (f" · {e.variant}" if getattr(e, "variant", "") else "")
@@ -102,7 +111,7 @@ def build(root: Path, suite) -> str:
             steps = m.get("steps") or 0
             rows.append([
                 str(i), e.problem, e.mode, _who(e),
-                _checks(info) if info.get("status") != "failed" else f"run failed; {_checks(info)}",
+                _run_and_checks(info),
                 ui.duration(info.get("seconds") or m.get("seconds") or 0),
                 f"{m.get('sessions', 0)}" + (f" ({m['failed_sessions']} failed)" if m.get("failed_sessions") else ""),
                 str(m.get("context_full", 0)) + (f" +{m['compactions']}c" if m.get("compactions") else ""),
