@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.1 (unreleased)
+
+The December passes of `local-16g`, `next-16g` and `hard-16g` analysed
+(`evals/passes/*/2026-12-0*/analysis.md`): `fast` stays the task default with
+Pi, `lite` works as a task profile, a 1K reasoning budget and low effort save
+nothing, and `fast64` stays experimental (it crashed the Mac on the hard
+problem, most likely together with a moving wallpaper's video buffers).
+
+### Evals
+
+- Analyses of the `local-16g`, `next-16g` and `hard-16g` passes, with their
+  `report.md`.
+
 ## 0.5.0 (2026-12-07)
 
 The `harness-16g` suite chose the defaults: with Pi, `bonsai task` runs on
