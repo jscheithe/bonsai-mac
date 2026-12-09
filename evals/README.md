@@ -276,8 +276,12 @@ notices.
 Checks run in the working copy with `$PROBLEM_DIR` set, pass on exit 0, and run
 in a sandbox: no network, no home folder except the working copy and the problem,
 writes only to the working copy and a temp folder. `repo` can also be a path
-relative to the problem folder. A problem's checks are shell commands: only run
-problems you trust.
+relative to the problem folder: a git repository, or a plain folder such as
+`source/`, which bonsai commits with fixed names and dates, so the same files
+always give the same commit and `commit` pins them (a changed file stops the
+run and names the new commit). Nothing is downloaded then. `allowed_files`
+takes paths or glob patterns (`shop/*.py`, `tests/test_*.py`). A problem's
+checks are shell commands: only run problems you trust.
 
 ## Problems
 

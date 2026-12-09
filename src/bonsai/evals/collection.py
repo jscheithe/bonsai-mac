@@ -9,11 +9,12 @@
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import subprocess
 import textwrap
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .. import gitsafe, ui
 from ..config import Settings
@@ -33,6 +34,7 @@ class NoSandbox(EvalError):
 # macOS compilers leave next to binaries built with -g. Kept out of commits and
 # out of the changed files, patch and commit log.
 BUILD_NOISE = ("*.dSYM/", ".DS_Store")
+BUILD_NOISE_FILES = ("*.dSYM", ".DS_Store", "__pycache__", "*.pyc")   # never copied from a source folder
 NOISE_PATHSPEC = [":(exclude).bonsai", ":(exclude,glob)**/*.dSYM/**", ":(exclude,glob)**/.DS_Store"]
 
 
@@ -51,6 +53,18 @@ def problem_names(root: Path) -> list[str]:
 
 
 PROBLEM_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def is_allowed(path: str, patterns: list[str]) -> bool:
+    """Is `path` one of a problem's `allowed_files`? Entries are paths in the working copy or
+    glob patterns (`shop/*.py`, `tests/test_*.py`); `path` may be absolute or relative, so each
+    entry is matched against as many trailing parts of it as the entry has."""
+    parts = Path(path).parts
+    for pattern in patterns:
+        n = len(PurePosixPath(pattern).parts)
+        if len(parts) >= n and fnmatch.fnmatchcase("/".join(parts[-n:]), pattern):
+            return True
+    return False
 
 
 def load_problem(root: Path, name: str) -> tuple[Path, dict]:

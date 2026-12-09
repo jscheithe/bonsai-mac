@@ -586,6 +586,35 @@ class AuthoringTests(_EvalBase):
         rc, out = self.capture(evals.authoring.check_problem, self.root, "hello", str(sol))
         self.assertEqual(rc, 1)
 
+    def test_a_plain_source_folder_is_pinned_by_its_commit(self):
+        pdir = self.root / "problems/hello"
+        (pdir / "source/pkg").mkdir(parents=True)
+        (pdir / "source/pkg/a.py").write_text("x = 1\n")
+        (pdir / "source/README").write_text("base\n")
+        (pdir / "source/pkg/__pycache__").mkdir()
+        (pdir / "source/pkg/__pycache__/a.cpython-39.pyc").write_bytes(b"\0")
+        spec = {"repo": "source", "commit": "0000000"}
+        with self.assertRaises(evals.collection.EvalError) as err:
+            evals.run.clone_problem(spec, pdir, self.tmp / "first")
+        sha = evals.collection.git(self.tmp / "first", "rev-parse", "HEAD").strip()
+        self.assertIn(f'"commit": "{sha[:7]}"', str(err.exception))
+        spec["commit"] = sha[:7]
+        self.assertEqual(evals.run.clone_problem(spec, pdir, self.tmp / "second"), sha)   # same files, same commit
+        files = evals.collection.git(self.tmp / "second", "ls-files").split()
+        self.assertEqual(files, ["README", "pkg/a.py"])                                 # no bytecode
+        self.assertEqual(evals.collection.git(self.tmp / "second", "branch", "--show-current").strip(), "eval")
+        (pdir / "source/pkg/a.py").write_text("x = 2\n")
+        with self.assertRaises(evals.collection.EvalError):
+            evals.run.clone_problem(spec, pdir, self.tmp / "third")
+
+    def test_allowed_files_take_glob_patterns(self):
+        allowed = ["parson.c", "shop/*.py", "tests/test_*.py"]
+        for path in ("parson.c", "/x/repo/parson.c", "shop/orders.py", "/x/repo/shop/orders.py",
+                     "tests/test_shop.py"):
+            self.assertTrue(evals.collection.is_allowed(path, allowed), path)
+        for path in ("parson.h", "smoke.c", "orders.py", "tests/helper.py", "shop/orders.pyc"):
+            self.assertFalse(evals.collection.is_allowed(path, allowed), path)
+
     def test_check_summary_shows_failures_before_passes(self):
         # parson prints the failures first, and its ./test exits 0 either way
         self.assertEqual(evals.checks._check_summary("a - FAILED\nTests failed: 8\nTests passed: 467\n"),

@@ -11,8 +11,8 @@ from ..plan import Plan
 from ..secretscan import scan_tree
 from ..summary import session_result, session_table
 from .checks import hidden_access, run_checks
-from .collection import (NOISE_PATHSPEC, EvalError, NoSandbox, _write_info, effective_info, git, load_problem,
-                         read_info, run_dirs, require_clean_git, resolve_run, scrub)
+from .collection import (NOISE_PATHSPEC, EvalError, NoSandbox, _write_info, effective_info, git, is_allowed,
+                         load_problem, read_info, run_dirs, require_clean_git, resolve_run, scrub)
 from .timing import run_stats, time_lines
 
 
@@ -134,7 +134,7 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
         info["checks"] = run_checks(rdir, root, info, unsafe=unsafe)
     _, spec = load_problem(root, info["problem"])
     allowed = spec.get("allowed_files")
-    outside = [f for f in info.get("changed_files", []) if allowed and f not in allowed]
+    outside = [f for f in info.get("changed_files", []) if allowed and not is_allowed(f, allowed)]
     info["outside_allowed"] = outside
     findings = [f for f in scan_tree(rdir) if f["file"] not in ("run.json", "report.md")]
     info["secret_findings"] = findings

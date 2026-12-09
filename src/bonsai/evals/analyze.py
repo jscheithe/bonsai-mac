@@ -13,7 +13,8 @@ from .. import events, harness as harnesses, kilo, ui
 from ..secretscan import scan_tree
 from ..session import run_session
 from .checks import hidden_access
-from .collection import EvalError, effective_info, load_problem, resolve_run, resolve_runs, run_dirs, short_ref
+from .collection import (EvalError, effective_info, is_allowed, load_problem, resolve_run, resolve_runs, run_dirs,
+                         short_ref)
 from .report import PATCH_LIMIT
 from .timing import run_stats, time_lines
 
@@ -97,7 +98,6 @@ def session_facts(rdir: Path, allowed: list[str]) -> str:
             records[int(rec.get("n") or 0)] = rec
     except (OSError, ValueError):
         pass
-    allowed_names = {Path(a).name for a in allowed}
     out = []
     for p in sorted((rdir / "logs").glob("iter-*.jsonl")):
         evs, st = events.read_log(p)
@@ -127,7 +127,7 @@ def session_facts(rdir: Path, allowed: list[str]) -> str:
                 refused += was_refused
                 path = str(inp.get("filePath") or inp.get("path") or "")
                 if part.get("tool") in ("write", "edit") and path and not was_refused and ".bonsai/" not in path \
-                        and Path(path).name not in allowed_names:
+                        and not is_allowed(path, allowed):
                     outside.add(Path(path).name)
         ended = ("context full" if rec.get("context_full") else "memory" if rec.get("memory_full")
                  else rec.get("task_status") or "?")

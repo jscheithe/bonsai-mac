@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from datetime import datetime
@@ -23,7 +24,7 @@ from ..proc import keep_awake
 from ..session import log_event, run_session, status_interval
 from ..summary import session_details, session_summary
 from ..task import ContextGuard, MemoryGuard, TaskOptions, run_task
-from .collection import BUILD_NOISE, EvalError, _write_info, git, load_problem
+from .collection import BUILD_NOISE, BUILD_NOISE_FILES, EvalError, _write_info, git, load_problem
 from .report import finalize
 
 
@@ -201,16 +202,48 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     return 0 if status == "complete" else 130 if status == "interrupted" else 1
 
 
+# A problem whose `repo` is a plain folder in the problem (no .git) is committed with these
+# fixed names and dates, so the same files always give the same commit and `commit` pins it.
+SOURCE_COMMIT_ENV = {"GIT_AUTHOR_NAME": "bonsai-eval", "GIT_AUTHOR_EMAIL": "bonsai-eval@localhost",
+                     "GIT_COMMITTER_NAME": "bonsai-eval", "GIT_COMMITTER_EMAIL": "bonsai-eval@localhost",
+                     "GIT_AUTHOR_DATE": "2026-01-01T00:00:00+0000",
+                     "GIT_COMMITTER_DATE": "2026-01-01T00:00:00+0000"}
+
+
+def source_commit(source: Path, dest: Path) -> str:
+    """Copy a plain source folder to `dest` and commit it as one deterministic commit
+    (no global git config, hooks or signing). Returns the full sha."""
+    shutil.copytree(source, dest, ignore=shutil.ignore_patterns(*BUILD_NOISE_FILES))
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", **SOURCE_COMMIT_ENV)
+    for args in (["init", "-q"], ["add", "-A"],
+                 ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-q",
+                  "--no-verify", "-m", "problem source"]):
+        res = subprocess.run(["git", "-C", str(dest), *args], capture_output=True, text=True, env=env)
+        if res.returncode != 0:
+            raise EvalError(f"git {args[-1] if args[0] != '-c' else 'commit'} in the problem source: "
+                            f"{res.stderr.strip()}")
+    return git(dest, "rev-parse", "HEAD").strip()
+
+
 def clone_problem(spec: dict, pdir: Path, dest: Path) -> str:
-    """Clone the problem's repo at its pinned commit into `dest`. Returns the full sha."""
+    """Clone the problem's repo at its pinned commit into `dest`. Returns the full sha.
+    `repo` is a git URL, a repository relative to the problem, or a plain folder there
+    (committed by source_commit: no network, and `commit` still pins its content)."""
     with ui.Spinner(f"cloning {spec['repo']} @ {spec['commit']}") as sp:
         source = spec["repo"]
         if not re.match(r"^[a-z]+://|^git@", source):
             source = str((pdir / source).resolve())
-        res = subprocess.run(["git", "clone", "-q", source, str(dest)], capture_output=True, text=True)
-        if res.returncode != 0:
-            sp.failed(f"clone failed: {res.stderr.strip()}")
-            raise EvalError(f"could not clone {spec['repo']}")
+        if Path(source).is_dir() and not (Path(source) / ".git").exists():
+            sha = source_commit(Path(source), dest)
+            if not sha.startswith(spec["commit"]):
+                sp.failed(f"{spec['repo']} is commit {sha[:7]}, problem.json pins {spec['commit']}")
+                raise EvalError(f"the files in {spec['repo']} changed: if that is intended, set "
+                                f"\"commit\": \"{sha[:7]}\" in problem.json")
+        else:
+            res = subprocess.run(["git", "clone", "-q", source, str(dest)], capture_output=True, text=True)
+            if res.returncode != 0:
+                sp.failed(f"clone failed: {res.stderr.strip()}")
+                raise EvalError(f"could not clone {spec['repo']}")
         git(dest, "checkout", "-q", "-B", "eval", spec["commit"])
         git(dest, "remote", "remove", "origin", check=False)
         git(dest, "config", "user.name", "bonsai-eval")
