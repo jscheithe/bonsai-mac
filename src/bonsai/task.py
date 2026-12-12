@@ -289,7 +289,7 @@ class ContextNudge:
     def _message(self, task: Task, total: int, later: bool) -> str:
         tid = self.task_id
         head = (f"{events.RUNNER_NOTE} Your context holds {ui.tokens(total)} tokens; this session ends at "
-                f"about {ui.tokens(self.limit)}. Finish the current step, then ")
+                f"about {ui.tokens(self.limit)}. As soon as possible, ")
         if tid == "T0":
             return head + "write the tasks to state.json and PLAN.md and mark T0 done."
         verify = str(task.raw.get("verify") or "").strip()
