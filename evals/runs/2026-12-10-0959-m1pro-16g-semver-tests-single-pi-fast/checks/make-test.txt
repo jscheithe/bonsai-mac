@@ -1,0 +1,51 @@
+$ make test
+(exit 2)
+
+python3 -m unittest discover -s tests -t .
+...................F...............F...FF...
+======================================================================
+FAIL: test_prerelease_and_build (tests.test_version_parse.TestVersionParse)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_version_parse.py", line 30, in test_prerelease_and_build
+    self.assertEqual(v.build, ("build", 1))
+AssertionError: Tuples differ: ('build', '1') != ('build', 1)
+
+First differing element 1:
+'1'
+1
+
+- ('build', '1')
+?           - -
+
++ ('build', 1)
+
+======================================================================
+FAIL: test_major_minor_patch (tests.test_version_precedence.TestPrecedence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_version_precedence.py", line 16, in test_major_minor_patch
+    self.assertLess(parse("10.0.0"), parse("9.9.9"))
+AssertionError: Version('10.0.0') not less than Version('9.9.9')
+
+======================================================================
+FAIL: test_prerelease_lower_than_release (tests.test_version_precedence.TestPrecedence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_version_precedence.py", line 21, in test_prerelease_lower_than_release
+    self.assertLess(parse("1.4.0"), parse("1.4.0-beta.2"))
+AssertionError: Version('1.4.0') not less than Version('1.4.0-beta.2')
+
+======================================================================
+FAIL: test_readme_chain (tests.test_version_precedence.TestPrecedence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_version_precedence.py", line 36, in test_readme_chain
+    self.assertLess(parse(b), parse(a), "%s should be > %s" % (b, a))
+AssertionError: Version('1.0.0-alpha.1') not less than Version('1.0.0-alpha') : 1.0.0-alpha.1 should be > 1.0.0-alpha
+
+----------------------------------------------------------------------
+Ran 44 tests in 0.002s
+
+FAILED (failures=4)
+make: *** [test] Error 1

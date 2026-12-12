@@ -1,0 +1,9 @@
+$ make test >/dev/null && out=$(./test); printf '%s\n' "$out"; printf '%s\n' "$out" | grep -q '^Tests failed: 0$'
+(exit 0)
+
+################################################################################
+Running parson tests
+Testing failing allocations: OK (tested 536 failing allocations)
+Tests failed: 0
+Tests passed: 413
+################################################################################

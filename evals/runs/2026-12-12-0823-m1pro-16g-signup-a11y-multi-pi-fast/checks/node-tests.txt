@@ -1,0 +1,48 @@
+$ node --test
+(exit 0)
+
+✔ an empty form has errors (1.756334ms)
+✔ isValidEmail accepts valid addresses (0.141958ms)
+✔ isValidEmail trims spaces at both ends (0.043667ms)
+✔ isValidEmail rejects whitespace inside the address (0.04725ms)
+✔ isValidEmail requires exactly one @ (0.056292ms)
+✔ isValidEmail requires a non-empty part before @ (0.076667ms)
+✔ isValidEmail requires two or more non-empty labels after @ (0.054792ms)
+✔ isValidEmail rejects empty input (0.038667ms)
+✔ validateSignup: name empty after trimming (0.05925ms)
+✔ validateSignup: name over 80 characters after trimming (0.299875ms)
+✔ validateSignup: name of exactly 80 characters is ok (0.127875ms)
+✔ validateSignup: email empty after trimming (0.057459ms)
+✔ validateSignup: email not valid (0.031792ms)
+✔ validateSignup: valid email has no error (0.026833ms)
+✔ validateSignup: password empty (0.018625ms)
+✔ validateSignup: password shorter than 12 characters (0.024416ms)
+✔ validateSignup: password without a digit (0.042458ms)
+✔ validateSignup: password without a letter (0.036791ms)
+✔ validateSignup: password containing the email name (0.041792ms)
+✔ validateSignup: password containing the email name (case insensitive) (0.020542ms)
+✔ validateSignup: short email name part is not checked (0.021208ms)
+✔ validateSignup: password shorter than 12 beats the email name rule (0.018625ms)
+✔ validateSignup: valid password has no error (0.017709ms)
+✔ validateSignup: confirm empty (0.018583ms)
+✔ validateSignup: confirm does not match password (0.019375ms)
+✔ validateSignup: confirm equal to password has no error (0.017042ms)
+✔ validateSignup: plot not small/medium/large (0.065542ms)
+✔ validateSignup: plot accepts small, medium and large (0.038792ms)
+✔ validateSignup: terms not true (0.021291ms)
+✔ validateSignup: missing fields count as empty string or false (0.025875ms)
+✔ validateSignup: newsletter is not validated (0.019916ms)
+✔ validateSignup: valid form has no errors (0.52ms)
+✔ validateSignup: each field gets at most one message (first failing rule) (0.032667ms)
+✔ firstInvalidField: returns null when there are no errors (0.027666ms)
+✔ firstInvalidField: returns the only invalid field (0.029791ms)
+✔ firstInvalidField: follows form order (name, email, password, confirm, plot, terms) (0.038292ms)
+✔ firstInvalidField: works with real validateSignup results (0.034209ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 100.417083

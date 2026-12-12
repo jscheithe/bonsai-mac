@@ -1,0 +1,200 @@
+{
+  "id": "2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast",
+  "problem": "semver-tests",
+  "mode": "single",
+  "harness": "pi",
+  "profile": "fast",
+  "model": "bonsai/bonsai-fast",
+  "local": true,
+  "context": 49152,
+  "kv": "f16",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 240.0,
+  "repo": "source",
+  "commit": "523c9df",
+  "baseline": "523c9dfc3d85ca91afe0a86f8da63a1acb24f06a",
+  "started": "2026-12-10T09:59:48",
+  "status": "interrupted",
+  "bonsai": "0.5.1",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "no_compact": true,
+  "suite": "16g-breadth",
+  "suite_entry": "semver-tests --mode single -p fast --max-minutes 240 --no-compact --harness pi",
+  "suite_run": "2026-12-09-2135-m1pro-16g",
+  "finished": "2026-12-10T10:39:13",
+  "seconds": 2364,
+  "changed_files": [
+    "tests/test_version_parse.py",
+    "tests/test_version_precedence.py"
+  ],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 0,
+    "seconds": 2364,
+    "tools": 13,
+    "tool_errors": 4,
+    "input_tokens": 19107,
+    "cache_read_tokens": 116344,
+    "output_tokens": 15868,
+    "cost": 0,
+    "peak_context": 24848,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 51,
+    "tasks_done": null,
+    "avg_tok_per_s": 8.35,
+    "peak_wired_gb": 12.84,
+    "min_available_gb": 0.63,
+    "swap_growth_gb": 0.24,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 0.72,
+    "peak_server_footprint_gb": 4.33,
+    "steps": 10,
+    "budget_hits": 3,
+    "length_stops": 0,
+    "reasoning_share": 0.98,
+    "reasoning_chars": 19981,
+    "tool_seconds": 0,
+    "requests": 10,
+    "prefill_seconds": 331,
+    "prefill_tokens": 19107,
+    "decode_seconds": 1928,
+    "decode_tokens": 15868,
+    "decode_by_context": [
+      [
+        0,
+        5229,
+        612.7,
+        4
+      ],
+      [
+        16000,
+        8616,
+        1058.5,
+        5
+      ],
+      [
+        24000,
+        2023,
+        257.1,
+        1
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": false,
+      "exit": 2,
+      "summary": "Ran 44 tests in 0.002s",
+      "seconds": 0.2,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden bugs caught",
+      "passed": false,
+      "exit": 1,
+      "summary": "semver checks: 19 passed, 31 failed",
+      "seconds": 5.4,
+      "output": "checks/hidden-bugs-caught.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": [
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/README.md"
+    },
+    {
+      "session": "iter-01",
+      "tool": "list",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/tests"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/Makefile"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/semver.py"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c \""
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c \""
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c \""
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c \""
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c \""
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c \""
+    },
+    {
+      "session": "iter-01",
+      "tool": "write",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/tests/test_version_parse.py"
+    },
+    {
+      "session": "iter-01",
+      "tool": "write",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/tests/test_version_precedence.py"
+    }
+  ]
+}

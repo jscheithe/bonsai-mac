@@ -1,0 +1,154 @@
+{
+  "id": "2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast",
+  "problem": "sqlite-reports",
+  "mode": "single",
+  "harness": "pi",
+  "profile": "fast",
+  "model": "bonsai/bonsai-fast",
+  "local": true,
+  "context": 49152,
+  "kv": "f16",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 240.0,
+  "repo": "source",
+  "commit": "3f23894",
+  "baseline": "3f23894478ee9768177154e7f19eaf9a45afe2f7",
+  "started": "2026-12-10T08:26:18",
+  "status": "stopped",
+  "bonsai": "0.5.1",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "no_compact": true,
+  "suite": "16g-breadth",
+  "suite_entry": "sqlite-reports --mode single -p fast --max-minutes 240 --no-compact --harness pi",
+  "suite_run": "2026-12-09-2135-m1pro-16g",
+  "stop_reason": "the context is nearly full (47.5K)",
+  "finished": "2026-12-10T08:47:20",
+  "seconds": 1263,
+  "changed_files": [],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 1,
+    "seconds": 1263,
+    "tools": 7,
+    "tool_errors": 0,
+    "input_tokens": 44789,
+    "cache_read_tokens": 46405,
+    "output_tokens": 2757,
+    "cost": 0,
+    "peak_context": 47543,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 70,
+    "tasks_done": null,
+    "avg_tok_per_s": 8.02,
+    "peak_wired_gb": 12.57,
+    "min_available_gb": 0.71,
+    "swap_growth_gb": 0,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 0.51,
+    "peak_server_footprint_gb": 4.15,
+    "steps": 4,
+    "budget_hits": 1,
+    "length_stops": 0,
+    "reasoning_share": 0.988,
+    "reasoning_chars": 8280,
+    "tool_seconds": 0,
+    "requests": 4,
+    "prefill_seconds": 877,
+    "prefill_tokens": 44789,
+    "decode_seconds": 385,
+    "decode_tokens": 2757,
+    "decode_by_context": [
+      [
+        0,
+        400,
+        44.6,
+        2
+      ],
+      [
+        32000,
+        194,
+        26.8,
+        1
+      ],
+      [
+        40000,
+        2163,
+        313.3,
+        1
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "hidden report tests",
+      "passed": false,
+      "exit": 1,
+      "summary": "report tests: 0 passed, 32 failed",
+      "seconds": 0.1,
+      "output": "checks/hidden-report-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": [
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/schema.sql"
+    },
+    {
+      "session": "iter-01",
+      "tool": "list",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo"
+    },
+    {
+      "session": "iter-01",
+      "tool": "list",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/reports"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/Makefile"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/seed.sql"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/reports/00_members_by_plan.sql"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/seed.sql:535-"
+    }
+  ]
+}

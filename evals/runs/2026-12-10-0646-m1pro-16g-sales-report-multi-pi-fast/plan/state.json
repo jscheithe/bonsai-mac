@@ -1,0 +1,171 @@
+{
+  "goal": "Work in this repository: last year's sales export of a small online shop,\ndata/orders.csv, described in README.md (read its list of known problems with\nthe export). The owner wants a sales report for 2025. Deliver two files in\nthe repository root: answers.json with the figures below, and report.md, the\nreport itself. Any scripts you write for the analysis go in analysis/. Don't\nchange the data.\n\nRules for every figure:\n- Clean the data as README.md says: identical lines count once, region names\n  are trimmed and capitalised (East, North, South, West), a leading \"€\" is\n  not part of the price, a blank discount is 0.\n- A line's revenue is quantity * unit_price * (100 - discount_pct) / 100.\n  Revenue means the revenue of completed lines only; returned and cancelled\n  lines bring none. Don't round lines: round only the final figure.\n- Money: euros rounded to cents (a number like 1234.57). Percentages: rounded\n  to one decimal (a number like 12.3, not a string, no % sign). Round half up.\n- An order \"with revenue\" is an order with at least one completed line.\n\nanswers.json is one JSON object with exactly these keys:\n  orders                      number of distinct order_ids, any status\n  revenue                     total revenue\n  revenue_by_month            object: \"2025-01\" ... \"2025-12\" (all twelve) to\n                              the revenue of lines ordered in that month\n  best_month                  the \"YYYY-MM\" with the highest revenue\n  revenue_by_region           object: region to revenue, for the four regions\n  top_products                the five products with the highest revenue, as\n                              [[product, revenue], ...], highest first\n  return_rate_pct             returned lines / (completed + returned lines) * 100\n  highest_return_category     {\"category\": ..., \"return_rate_pct\": ...}: the\n                              category with the highest return rate (same formula)\n  average_order_value         revenue / number of orders with revenue\n  median_order_value          the median of the orders with revenue, each\n                              order's value being the revenue of its lines (with\n                              an even count, the mean of the middle two)\n  customers                   customers with at least one order with revenue\n  repeat_customers            of those, customers with two or more orders with revenue\n  repeat_customer_pct         repeat_customers / customers * 100\n  q4_vs_q3_growth_pct         (revenue of Oct-Dec - revenue of Jul-Sep) / revenue\n                              of Jul-Sep * 100\n  discounted_revenue_share_pct  revenue of lines with a discount above 0 /\n                              revenue * 100\n  average_discount_pct        the mean discount_pct of completed lines with a\n                              discount above 0\n  busiest_weekday             the weekday (\"Monday\" ... \"Sunday\") on which the\n                              most orders with revenue were placed\n\nreport.md is for the owner, in Markdown, and has these headings, in this\norder: \"# Sales report 2025\", then \"## Summary\", \"## Revenue by month\",\n\"## Regions\", \"## Products\", \"## Returns\", \"## Customers\",\n\"## Recommendations\". Its figures must be the true ones (the same as in\nanswers.json), written as plain numbers with a decimal point (thousands\nseparators \",\" and a \"€\" or \"EUR\" are fine; percentages with a \"%\"):\n- Summary: total revenue, the number of orders and the average order value.\n- Revenue by month: a Markdown table with columns Month and Revenue, one row\n  per month, 2025-01 to 2025-12 in that order, months written as YYYY-MM.\n- Regions: a Markdown table with columns Region and Revenue, highest first.\n- Products: the top five products, highest first.\n- Returns: the return rate, and the category that is returned most with its\n  rate.\n- Customers: the number of customers and the share of repeat customers.\n- Recommendations: at least three bullet points, each a full sentence, based\n  on the figures.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-10T05:46:39Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "6 tasks: T1 clean, T2 revenue, T3 orders, T4 returns/discounts, T5 answers.json, T6 report.md",
+        "time": "2026-12-10T06:00:55Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "load and clean the export (analysis/analyze.py)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "clean() + round_money/round_pct helpers, ~50 lines",
+      "files": [
+        "analysis/analyze.py"
+      ],
+      "read_files": [
+        "README.md",
+        "data/orders.csv"
+      ],
+      "read_ranges": [
+        "README.md:1-30",
+        "data/orders.csv:1-15"
+      ],
+      "verify": "python3 analysis/analyze.py clean",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/analyze.py clean",
+        "result": "1138 rows -> 1114 after dedup; regions East 253/North 310/South 311/West 240; completed 932, returned 110, cancelled 72",
+        "time": "2026-12-10T06:11:24Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "revenue aggregates: total, by month, by region, top products",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "line_revenue + 4 aggregations, ~60 lines",
+      "files": [
+        "analysis/analyze.py"
+      ],
+      "read_files": [
+        "analysis/analyze.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/analyze.py revenue",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/analyze.py revenue",
+        "result": "total 28816.89; best_month 2025-12 (5065.75); regions East 7337.42/North 7542.67/South 6536.03/West 7400.78; top products Kettle gooseneck 4714.20, Hand grinder 4153.60, Pour-over kit 3127.80, Matcha 30g 2052.58, Scale 0.1g 1936.13; independent cross-check matches",
+        "time": "2026-12-10T06:22:05Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "order-level metrics: order count, AOV, median, busiest weekday",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "5 functions, ~50 lines",
+      "files": [
+        "analysis/analyze.py"
+      ],
+      "read_files": [
+        "analysis/analyze.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/analyze.py orders",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/analyze.py orders",
+        "result": "orders 660; orders with revenue 562; AOV 51.28; median 29.59; busiest_weekday Saturday (163, no tie); independent cross-check matches",
+        "time": "2026-12-10T06:34:40Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "returns and discount metrics",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "5 functions, ~50 lines",
+      "files": [
+        "analysis/analyze.py"
+      ],
+      "read_files": [
+        "analysis/analyze.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/analyze.py returns",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/analyze.py returns",
+        "result": "return_rate 10.6; by category Coffee 4.4/Equipment 19.8/Snacks 10.4/Tea 7.6; highest Equipment 19.8; discounted share 37.4; avg discount 13.7; independent cross-check matches",
+        "time": "2026-12-10T06:46:35Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "write answers.json with all 17 keys (round half up)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 7,
+      "estimate": "write answers.json, ~40 lines",
+      "files": [
+        "analysis/analyze.py",
+        "answers.json"
+      ],
+      "read_files": [
+        "analysis/analyze.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/analyze.py answers && python3 -m json.tool answers.json",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/analyze.py answers && python3 -m json.tool answers.json",
+        "result": "answers.json written: 17 keys, revenue 28816.89, best_month 2025-12, customers 239, repeat 148 (61.9%), q4_vs_q3 94.4%, busiest Saturday; independent cross-check matches",
+        "time": "2026-12-10T07:05:31Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "write report.md and run full final check on both deliverables",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "report generation + verify answers.json and report.md match",
+      "files": [
+        "analysis/analyze.py",
+        "report.md"
+      ],
+      "read_files": [
+        "analysis/analyze.py",
+        "answers.json"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/analyze.py report && grep -n '^##' report.md && python3 -m json.tool answers.json",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/analyze.py report && grep -n '^##' report.md && python3 -m json.tool answers.json",
+        "result": "report.md written; 7 H2 headings in order; all 32 figures match answers.json; data/orders.csv unchanged",
+        "time": "2026-12-10T07:25:29Z"
+      }
+    }
+  ],
+  "last_result": "report.md written; 7 H2 headings in order; all 32 figures match answers.json; data/orders.csv unchanged"
+}

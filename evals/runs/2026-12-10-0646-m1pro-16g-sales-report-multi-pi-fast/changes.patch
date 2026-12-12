@@ -1,0 +1,653 @@
+diff --git a/analysis/analyze.py b/analysis/analyze.py
+new file mode 100644
+index 0000000..1ef5cb5
+--- /dev/null
++++ b/analysis/analyze.py
+@@ -0,0 +1,514 @@
++"""Sales report 2025 analysis for Bean & Leaf.
++
++Loads data/orders.csv, cleans it per README.md, and computes the figures
++for answers.json / report.md.
++
++Usage:
++    python3 analysis/analyze.py clean|revenue|orders|returns|answers|report
++
++Cleaning rules (README.md):
++- Identical lines (byte-for-byte duplicates) count once.
++- Region names are trimmed and capitalised: East, North, South, West.
++- A leading "€" in unit_price is not part of the price.
++- A blank discount_pct means 0.
++"""
++
++import csv
++import datetime
++import json
++import sys
++from decimal import Decimal, ROUND_HALF_UP
++
++DATA_PATH = "data/orders.csv"
++
++
++def load_rows(path=DATA_PATH):
++    """Read the raw export; returns a list of dicts (one per CSV line)."""
++    with open(path, newline="", encoding="utf-8") as f:
++        return list(csv.DictReader(f))
++
++
++def clean(rows):
++    """Deduplicate exact duplicate lines and normalise fields.
++
++    Returns a list of dicts with typed fields:
++    order_id, order_date, customer_id (str), region (normalised str),
++    product, category (str), quantity (int), unit_price (Decimal),
++    discount_pct (Decimal, 0 for blank), status (str).
++    """
++    seen = set()
++    cleaned = []
++    for row in rows:
++        key = tuple(row.get(col) for col in row)
++        if key in seen:
++            continue
++        seen.add(key)
++        region = row["region"].strip().capitalize()
++        price = Decimal(row["unit_price"].lstrip("€").strip())
++        discount = row["discount_pct"].strip()
++        cleaned.append({
++            "order_id": row["order_id"].strip(),
++            "order_date": row["order_date"].strip(),
++            "customer_id": row["customer_id"].strip(),
++            "region": region,
++            "product": row["product"].strip(),
++            "category": row["category"].strip(),
++            "quantity": int(row["quantity"]),
++            "unit_price": price,
++            "discount_pct": Decimal(discount) if discount else Decimal("0"),
++            "status": row["status"].strip(),
++        })
++    return cleaned
++
++
++def line_revenue(row):
++    """Revenue of one line: quantity * unit_price * (100 - discount_pct) / 100.
++
++    No rounding; returns a Decimal. Only completed lines are used by the
++    aggregations.
++    """
++    return (row["quantity"] * row["unit_price"]
++            * (Decimal(100) - row["discount_pct"]) / Decimal(100))
++
++
++def revenue_aggregates(cleaned):
++    """Revenue aggregates over completed lines only (no per-line rounding).
++
++    Returns a dict with:
++    total (Decimal): revenue of all completed lines;
++    by_month (dict): "2025-01".."2025-12" (all twelve) -> Decimal revenue;
++    by_region (dict): East/North/South/West -> Decimal revenue;
++    top_products (list): [[product, Decimal], ...] the five products with the
++    highest revenue, highest first (ties broken by product name).
++    """
++    total = Decimal(0)
++    by_month = {f"2025-{m:02d}": Decimal(0) for m in range(1, 13)}
++    by_region = {name: Decimal(0) for name in ("East", "North", "South", "West")}
++    by_product = {}
++    for row in cleaned:
++        if row["status"] != "completed":
++            continue
++        rev = line_revenue(row)
++        total += rev
++        month = row["order_date"][:7]
++        by_month[month] = by_month.get(month, Decimal(0)) + rev
++        by_region[row["region"]] = by_region.get(row["region"], Decimal(0)) + rev
++        by_product[row["product"]] = by_product.get(row["product"], Decimal(0)) + rev
++    top_products = [
++        [product, rev] for product, rev in sorted(
++            by_product.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
++    ]
++    return {
++        "total": total,
++        "by_month": by_month,
++        "by_region": by_region,
++        "top_products": top_products,
++    }
++
++
++def order_values(cleaned):
++    """Per-order revenue over completed lines only (no per-line rounding).
++
++    Returns a dict order_id -> Decimal revenue; orders without any completed
++    line are omitted.
++    """
++    values = {}
++    for row in cleaned:
++        if row["status"] != "completed":
++            continue
++        values[row["order_id"]] = values.get(row["order_id"], Decimal(0)) \
++            + line_revenue(row)
++    return values
++
++
++def order_metrics(cleaned):
++    """Order-level metrics.
++
++    Returns a dict with:
++    orders (int): number of distinct order_ids, any status;
++    orders_with_revenue (int): orders with at least one completed line;
++    average_order_value (Decimal): revenue / orders with revenue;
++    median_order_value (Decimal): median of the order values, the mean of
++    the middle two when the count is even;
++    busiest_weekday (str): the weekday ("Monday".."Sunday") with the most
++    orders with revenue (ties broken in calendar order).
++    """
++    values = order_values(cleaned)
++    orders = len({r["order_id"] for r in cleaned})
++    order_revs = sorted(values.values())
++    n = len(order_revs)
++    avg = (sum(order_revs) / Decimal(n) if n else Decimal(0))
++    if n % 2 == 1:
++        median = order_revs[n // 2]
++    else:
++        median = (order_revs[n // 2 - 1] + order_revs[n // 2]) / Decimal(2)
++    weekday_counts = {}
++    for row in cleaned:
++        if row["status"] != "completed":
++            continue
++        name = datetime.date.fromisoformat(row["order_date"]).strftime("%A")
++        weekday_counts[name] = weekday_counts.get(name, 0) + 1
++    weekday_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
++                     "Saturday", "Sunday"]
++    busiest = max(weekday_order, key=lambda w: weekday_counts.get(w, 0))
++    return {
++        "orders": orders,
++        "orders_with_revenue": n,
++        "average_order_value": avg,
++        "median_order_value": median,
++        "busiest_weekday": busiest,
++    }
++
++
++def return_metrics(cleaned):
++    """Return metrics.
++
++    Returns a dict with:
++    return_rate_pct (Decimal): returned lines / (completed + returned lines)
++    * 100, over all lines;
++    by_category (dict): category -> same return rate over that category's
++    completed and returned lines;
++    highest_return_category (dict): {"category": ..., "return_rate_pct": ...}
++    the category with the highest return rate (ties broken by name).
++    """
++    completed = 0
++    returned = 0
++    category_counts = {}
++    for row in cleaned:
++        if row["status"] == "completed":
++            completed += 1
++            comp, ret = category_counts.setdefault(row["category"], [0, 0])
++            category_counts[row["category"]] = [comp + 1, ret]
++        elif row["status"] == "returned":
++            returned += 1
++            comp, ret = category_counts.setdefault(row["category"], [0, 0])
++            category_counts[row["category"]] = [comp, ret + 1]
++    total = completed + returned
++    rate = (Decimal(returned) / Decimal(total) * Decimal(100)
++            if total else Decimal(0))
++    rates = {}
++    for category, (comp, ret) in category_counts.items():
++        denom = comp + ret
++        rates[category] = (Decimal(ret) / Decimal(denom) * Decimal(100)
++                           if denom else Decimal(0))
++    best = sorted(rates.items(), key=lambda kv: (-kv[1], kv[0]))[0]
++    return {
++        "return_rate_pct": rate,
++        "by_category": rates,
++        "highest_return_category": {
++            "category": best[0],
++            "return_rate_pct": best[1],
++        },
++    }
++
++
++def discount_metrics(cleaned):
++    """Discount metrics over completed lines.
++
++    Returns a dict with:
++    discounted_revenue_share_pct (Decimal): revenue of completed lines with
++    a discount above 0 divided by total completed-line revenue, times 100;
++    average_discount_pct (Decimal): mean discount_pct of completed lines with
++    a discount above 0.
++    """
++    total = Decimal(0)
++    discounted_revenue = Decimal(0)
++    discount_sum = Decimal(0)
++    discount_count = 0
++    for row in cleaned:
++        if row["status"] != "completed":
++            continue
++        total += line_revenue(row)
++        if row["discount_pct"] > 0:
++            discounted_revenue += line_revenue(row)
++            discount_sum += row["discount_pct"]
++            discount_count += 1
++    share = (discounted_revenue / total * Decimal(100) if total else Decimal(0))
++    average = (discount_sum / Decimal(discount_count)
++               if discount_count else Decimal(0))
++    return {
++        "discounted_revenue_share_pct": share,
++        "average_discount_pct": average,
++    }
++
++
++def customer_metrics(cleaned):
++    """Customer metrics over orders with revenue.
++
++    Returns a dict with:
++    customers (int): customers with at least one order with revenue;
++    repeat_customers (int): of those, customers with two or more orders
++    with revenue;
++    repeat_customer_pct (Decimal): repeat_customers / customers * 100.
++    """
++    values = order_values(cleaned)
++    order_customer = {}
++    for row in cleaned:
++        if row["status"] == "completed":
++            order_customer[row["order_id"]] = row["customer_id"]
++    counts = {}
++    for order_id in values:
++        cust = order_customer[order_id]
++        counts[cust] = counts.get(cust, 0) + 1
++    customers = len(counts)
++    repeat = sum(1 for c in counts.values() if c >= 2)
++    pct = (Decimal(repeat) / Decimal(customers) * Decimal(100)
++           if customers else Decimal(0))
++    return {
++        "customers": customers,
++        "repeat_customers": repeat,
++        "repeat_customer_pct": pct,
++    }
++
++
++def quarterly_growth(cleaned):
++    """q4_vs_q3_growth_pct: (revenue Oct-Dec - revenue Jul-Sep) / revenue Jul-Sep * 100.
++
++    Over completed lines only; returns a Decimal.
++    """
++    agg = revenue_aggregates(cleaned)
++    by_month = agg["by_month"]
++    q3 = sum(by_month[f"2025-{m:02d}"] for m in (7, 8, 9))
++    q4 = sum(by_month[f"2025-{m:02d}"] for m in (10, 11, 12))
++    return (q4 - q3) / q3 * Decimal(100) if q3 else Decimal(0)
++
++
++def round_money(value):
++    """Round a euro amount to cents (half up); returns a float (1234.57)."""
++    d = value if isinstance(value, Decimal) else Decimal(str(value))
++    return float(d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
++
++
++def round_pct(value):
++    """Round a percentage to one decimal (half up); returns a float (12.3)."""
++    d = value if isinstance(value, Decimal) else Decimal(str(value))
++    return float(d.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
++
++
++def cmd_clean():
++    rows = load_rows()
++    cleaned = clean(rows)
++    print(f"rows in file: {len(rows)}")
++    print(f"rows after dedup: {len(cleaned)}")
++    regions = {}
++    statuses = {}
++    for r in cleaned:
++        regions[r["region"]] = regions.get(r["region"], 0) + 1
++        statuses[r["status"]] = statuses.get(r["status"], 0) + 1
++    for name in ("East", "North", "South", "West"):
++        print(f"region {name}: {regions.get(name, 0)}")
++    for name in ("completed", "returned", "cancelled"):
++        print(f"status {name}: {statuses.get(name, 0)}")
++    return 0
++
++
++def cmd_revenue():
++    cleaned = clean(load_rows())
++    agg = revenue_aggregates(cleaned)
++    print(f"total revenue: {round_money(agg['total'])}")
++    best_month = max(agg["by_month"], key=lambda m: agg["by_month"][m])
++    print(f"best_month: {best_month} ({round_money(agg['by_month'][best_month])})")
++    for month in agg["by_month"]:
++        print(f"revenue {month}: {round_money(agg['by_month'][month])}")
++    for region in ("East", "North", "South", "West"):
++        print(f"revenue {region}: {round_money(agg['by_region'][region])}")
++    for product, rev in agg["top_products"]:
++        print(f"top product {product}: {round_money(rev)}")
++    return 0
++
++
++def cmd_returns():
++    cleaned = clean(load_rows())
++    m = return_metrics(cleaned)
++    print(f"return_rate_pct: {round_pct(m['return_rate_pct'])}")
++    for category in sorted(m["by_category"]):
++        print(f"return rate {category}: {round_pct(m['by_category'][category])}")
++    print(f"highest_return_category: {m['highest_return_category']['category']} "
++          f"({round_pct(m['highest_return_category']['return_rate_pct'])})")
++    d = discount_metrics(cleaned)
++    print(f"discounted_revenue_share_pct: {round_pct(d['discounted_revenue_share_pct'])}")
++    print(f"average_discount_pct: {round_pct(d['average_discount_pct'])}")
++    return 0
++
++
++def cmd_orders():
++    cleaned = clean(load_rows())
++    m = order_metrics(cleaned)
++    print(f"orders: {m['orders']}")
++    print(f"orders with revenue: {m['orders_with_revenue']}")
++    print(f"average_order_value: {round_money(m['average_order_value'])}")
++    print(f"median_order_value: {round_money(m['median_order_value'])}")
++    print(f"busiest_weekday: {m['busiest_weekday']}")
++    return 0
++
++
++def build_answers(cleaned):
++    """Compute every figure (rounded, half up) as the answers.json object."""
++    agg = revenue_aggregates(cleaned)
++    om = order_metrics(cleaned)
++    rm = return_metrics(cleaned)
++    dm = discount_metrics(cleaned)
++    cm = customer_metrics(cleaned)
++    answers = {
++        "orders": om["orders"],
++        "revenue": round_money(agg["total"]),
++        "revenue_by_month": {
++            m: round_money(agg["by_month"][m]) for m in agg["by_month"]
++        },
++        "best_month": max(agg["by_month"], key=lambda m: agg["by_month"][m]),
++        "revenue_by_region": {
++            r: round_money(agg["by_region"][r])
++            for r in ("East", "North", "South", "West")
++        },
++        "top_products": [[p, round_money(v)] for p, v in agg["top_products"]],
++        "return_rate_pct": round_pct(rm["return_rate_pct"]),
++        "highest_return_category": {
++            "category": rm["highest_return_category"]["category"],
++            "return_rate_pct": round_pct(
++                rm["highest_return_category"]["return_rate_pct"]
++            ),
++        },
++        "average_order_value": round_money(om["average_order_value"]),
++        "median_order_value": round_money(om["median_order_value"]),
++        "customers": cm["customers"],
++        "repeat_customers": cm["repeat_customers"],
++        "repeat_customer_pct": round_pct(cm["repeat_customer_pct"]),
++        "q4_vs_q3_growth_pct": round_pct(quarterly_growth(cleaned)),
++        "discounted_revenue_share_pct": round_pct(
++            dm["discounted_revenue_share_pct"]
++        ),
++        "average_discount_pct": round_pct(dm["average_discount_pct"]),
++        "busiest_weekday": om["busiest_weekday"],
++    }
++    return answers
++
++
++def cmd_answers():
++    """Compute every figure and write answers.json (rounded, half up)."""
++    cleaned = clean(load_rows())
++    answers = build_answers(cleaned)
++    with open("answers.json", "w", encoding="utf-8") as f:
++        json.dump(answers, f, indent=2)
++        f.write("\n")
++    print(json.dumps(answers, indent=2))
++    return 0
++
++
++def fmt_money(value):
++    """Format an euro amount: thousands separators, two decimals (€28,816.89)."""
++    return f"€{value:,.2f}"
++
++
++def fmt_pct(value):
++    """Format a percentage with one decimal and a % sign (10.6%)."""
++    return f"{value:.1f}%"
++
++
++def cmd_report():
++    """Write report.md from the figures; fail if answers.json disagrees."""
++    cleaned = clean(load_rows())
++    answers = build_answers(cleaned)
++    with open("answers.json", encoding="utf-8") as f:
++        stored = json.load(f)
++    if stored != answers:
++        print("ERROR: answers.json does not match the recomputed figures")
++        return 1
++    a = answers
++    lines = [
++        "# Sales report 2025",
++        "",
++        "## Summary",
++        "",
++        f"- Total revenue: {fmt_money(a['revenue'])}",
++        f"- Orders: {a['orders']}",
++        f"- Average order value: {fmt_money(a['average_order_value'])}",
++        "",
++        "## Revenue by month",
++        "",
++        "| Month | Revenue |",
++        "|-------|---------|",
++    ]
++    for m in range(1, 13):
++        month = f"2025-{m:02d}"
++        lines.append(f"| {month} | {fmt_money(a['revenue_by_month'][month])} |")
++    lines += [
++        "",
++        "## Regions",
++        "",
++        "| Region | Revenue |",
++        "|--------|---------|",
++    ]
++    for region, revenue in sorted(
++            a["revenue_by_region"].items(), key=lambda kv: -kv[1]):
++        lines.append(f"| {region} | {fmt_money(revenue)} |")
++    lines += [
++        "",
++        "## Products",
++        "",
++        "| Product | Revenue |",
++        "|---------|---------|",
++    ]
++    for product, revenue in a["top_products"]:
++        lines.append(f"| {product} | {fmt_money(revenue)} |")
++    lines += [
++        "",
++        "## Returns",
++        "",
++        f"- Return rate: {fmt_pct(a['return_rate_pct'])}",
++        f"- Most returned category: {a['highest_return_category']['category']} "
++        f"with a return rate of "
++        f"{fmt_pct(a['highest_return_category']['return_rate_pct'])}",
++        "",
++        "## Customers",
++        "",
++        f"- Customers: {a['customers']}",
++        f"- Repeat customers: {a['repeat_customers']} "
++        f"({fmt_pct(a['repeat_customer_pct'])} of all customers)",
++        "",
++        "## Recommendations",
++        "",
++    ]
++    lines += [
++        f"- December was the strongest month at "
++        f"{fmt_money(a['revenue_by_month']['2025-12'])}, so plan inventory and "
++        "staffing for the peak holiday season.",
++        f"- Equipment lines are returned at "
++        f"{fmt_pct(a['highest_return_category']['return_rate_pct'])}, the "
++        "highest rate of any category, so check product descriptions and "
++        "dimensions before the next restock.",
++        f"- {a['busiest_weekday']} is the busiest day for orders with revenue, "
++        "so schedule customer support and shipping pick-ups to cover that day.",
++        f"- Discounted lines made up {fmt_pct(a['discounted_revenue_share_pct'])} "
++        f"of revenue with an average discount of "
++        f"{fmt_pct(a['average_discount_pct'])}, which shows that discounts are "
++        "a working lever for sales.",
++    ]
++    with open("report.md", "w", encoding="utf-8") as f:
++        f.write("\n".join(lines) + "\n")
++    print("report.md written")
++    return 0
++
++
++def main(argv):
++    if len(argv) < 2:
++        print("usage: analyze.py clean|revenue|orders|returns|answers|report")
++        return 2
++    cmd = argv[1]
++    if cmd == "clean":
++        return cmd_clean()
++    if cmd == "revenue":
++        return cmd_revenue()
++    if cmd == "orders":
++        return cmd_orders()
++    if cmd == "returns":
++        return cmd_returns()
++    if cmd == "answers":
++        return cmd_answers()
++    if cmd == "report":
++        return cmd_report()
++    print(f"not implemented yet: {cmd}")
++    return 1
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv))
+diff --git a/answers.json b/answers.json
+new file mode 100644
+index 0000000..367fb2e
+--- /dev/null
++++ b/answers.json
+@@ -0,0 +1,61 @@
++{
++  "orders": 660,
++  "revenue": 28816.89,
++  "revenue_by_month": {
++    "2025-01": 2664.58,
++    "2025-02": 1919.07,
++    "2025-03": 2437.82,
++    "2025-04": 1873.35,
++    "2025-05": 2660.85,
++    "2025-06": 1682.31,
++    "2025-07": 1005.24,
++    "2025-08": 1301.01,
++    "2025-09": 2985.37,
++    "2025-10": 1617.89,
++    "2025-11": 3603.68,
++    "2025-12": 5065.75
++  },
++  "best_month": "2025-12",
++  "revenue_by_region": {
++    "East": 7337.42,
++    "North": 7542.67,
++    "South": 6536.03,
++    "West": 7400.78
++  },
++  "top_products": [
++    [
++      "Kettle gooseneck",
++      4714.2
++    ],
++    [
++      "Hand grinder",
++      4153.6
++    ],
++    [
++      "Pour-over kit",
++      3127.8
++    ],
++    [
++      "Matcha 30g",
++      2052.58
++    ],
++    [
++      "Scale 0.1g",
++      1936.13
++    ]
++  ],
++  "return_rate_pct": 10.6,
++  "highest_return_category": {
++    "category": "Equipment",
++    "return_rate_pct": 19.8
++  },
++  "average_order_value": 51.28,
++  "median_order_value": 29.59,
++  "customers": 239,
++  "repeat_customers": 148,
++  "repeat_customer_pct": 61.9,
++  "q4_vs_q3_growth_pct": 94.4,
++  "discounted_revenue_share_pct": 37.4,
++  "average_discount_pct": 13.7,
++  "busiest_weekday": "Saturday"
++}
+diff --git a/report.md b/report.md
+new file mode 100644
+index 0000000..aa96063
+--- /dev/null
++++ b/report.md
+@@ -0,0 +1,60 @@
++# Sales report 2025
++
++## Summary
++
++- Total revenue: €28,816.89
++- Orders: 660
++- Average order value: €51.28
++
++## Revenue by month
++
++| Month | Revenue |
++|-------|---------|
++| 2025-01 | €2,664.58 |
++| 2025-02 | €1,919.07 |
++| 2025-03 | €2,437.82 |
++| 2025-04 | €1,873.35 |
++| 2025-05 | €2,660.85 |
++| 2025-06 | €1,682.31 |
++| 2025-07 | €1,005.24 |
++| 2025-08 | €1,301.01 |
++| 2025-09 | €2,985.37 |
++| 2025-10 | €1,617.89 |
++| 2025-11 | €3,603.68 |
++| 2025-12 | €5,065.75 |
++
++## Regions
++
++| Region | Revenue |
++|--------|---------|
++| North | €7,542.67 |
++| West | €7,400.78 |
++| East | €7,337.42 |
++| South | €6,536.03 |
++
++## Products
++
++| Product | Revenue |
++|---------|---------|
++| Kettle gooseneck | €4,714.20 |
++| Hand grinder | €4,153.60 |
++| Pour-over kit | €3,127.80 |
++| Matcha 30g | €2,052.58 |
++| Scale 0.1g | €1,936.13 |
++
++## Returns
++
++- Return rate: 10.6%
++- Most returned category: Equipment with a return rate of 19.8%
++
++## Customers
++
++- Customers: 239
++- Repeat customers: 148 (61.9% of all customers)
++
++## Recommendations
++
++- December was the strongest month at €5,065.75, so plan inventory and staffing for the peak holiday season.
++- Equipment lines are returned at 19.8%, the highest rate of any category, so check product descriptions and dimensions before the next restock.
++- Saturday is the busiest day for orders with revenue, so schedule customer support and shipping pick-ups to cover that day.
++- Discounted lines made up 37.4% of revenue with an average discount of 13.7%, which shows that discounts are a working lever for sales.

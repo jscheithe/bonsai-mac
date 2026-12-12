@@ -1,0 +1,841 @@
+diff --git a/parson.c b/parson.c
+index d0bbee0..5707636 100644
+--- a/parson.c
++++ b/parson.c
+@@ -43,6 +43,7 @@
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <stdint.h>
+ #include <string.h>
+ #include <ctype.h>
+ #include <math.h>
+@@ -175,6 +176,14 @@ static JSON_Status   json_object_remove_internal(JSON_Object *object, const char
+ static JSON_Status   json_object_dotremove_internal(JSON_Object *object, const char *name, parson_bool_t free_value);
+ static void          json_object_free(JSON_Object *object);
+ 
++/* JSON Patch (RFC 6902) operation helpers used by json_value_patch. */
++static JSON_Status   json_value_patch_add(JSON_Value **doc, const char *path, const JSON_Value *value);
++static JSON_Status   json_value_patch_remove(JSON_Value *doc, const char *path);
++static JSON_Status   json_value_patch_replace(JSON_Value **doc, const char *path, const JSON_Value *value);
++static JSON_Status   json_value_patch_move(JSON_Value **doc, const char *path, const char *from);
++static JSON_Status   json_value_patch_copy(JSON_Value *doc, const char *path, const char *from);
++static JSON_Status   json_value_patch_test(JSON_Value *doc, const char *path, const JSON_Value *value);
++
+ /* JSON Array */
+ static JSON_Array * json_array_make(JSON_Value *wrapping_value);
+ static JSON_Status  json_array_add(JSON_Array *array, JSON_Value *value);
+@@ -1804,6 +1813,688 @@ JSON_Value * json_value_deep_copy(const JSON_Value *value) {
+     }
+ }
+ 
++static int json_pointer_parse_index(const char *token, size_t *out) {
++    size_t i = 0;
++    size_t index = 0;
++
++    if (token == NULL || token[0] == '\0' || token[0] == '-') {
++        return -1;
++    }
++    for (i = 0; token[i] != '\0'; i++) {
++        if (token[i] < '0' || token[i] > '9') {
++            return -1;
++        }
++    }
++    if (token[0] == '0' && token[1] != '\0') {
++        return -1;
++    }
++    for (i = 0; token[i] != '\0'; i++) {
++        size_t digit = (size_t)(token[i] - '0');
++        if (index > (SIZE_MAX - digit) / 10) {
++            return -1;
++        }
++        index = index * 10 + digit;
++    }
++    *out = index;
++    return 0;
++}
++
++JSON_Value * json_value_get_pointer(const JSON_Value *root, const char *pointer) {
++    const char *slash = NULL;
++    size_t token_len = 0;
++    size_t index = 0;
++    JSON_Value *current = NULL;
++    JSON_Object *object = NULL;
++    JSON_Array *array = NULL;
++
++    if (root == NULL || pointer == NULL) {
++        return NULL;
++    }
++
++    current = (JSON_Value *)root;
++    if (*pointer == '\0') {
++        return current;
++    }
++    if (*pointer != '/') {
++        return NULL;
++    }
++    pointer++;
++
++    while (1) {
++        char *decoded = NULL;
++        size_t i = 0;
++        size_t decoded_len = 0;
++
++        slash = strchr(pointer, '/');
++        if (slash != NULL) {
++            token_len = (size_t)(slash - pointer);
++        } else {
++            token_len = strlen(pointer);
++        }
++        decoded = (char *)parson_malloc(token_len + 1);
++        if (decoded == NULL) {
++            return NULL;
++        }
++        for (i = 0; i < token_len; i++) {
++            if (pointer[i] == '~') {
++                if (i + 1 >= token_len) {
++                    parson_free(decoded);
++                    return NULL;
++                }
++                if (pointer[i + 1] == '1') {
++                    decoded[decoded_len++] = '/';
++                    i++;
++                } else if (pointer[i + 1] == '0') {
++                    decoded[decoded_len++] = '~';
++                    i++;
++                } else {
++                    parson_free(decoded);
++                    return NULL;
++                }
++            } else {
++                decoded[decoded_len++] = pointer[i];
++            }
++        }
++        decoded[decoded_len] = '\0';
++
++        if (json_value_get_type(current) == JSONObject) {
++            object = json_value_get_object(current);
++            current = json_object_getn_value(object, decoded, decoded_len);
++        } else if (json_value_get_type(current) == JSONArray) {
++            array = json_value_get_array(current);
++            if (json_pointer_parse_index(decoded, &index) != 0) {
++                parson_free(decoded);
++                return NULL;
++            }
++            current = json_array_get_value(array, index);
++        } else {
++            parson_free(decoded);
++            return NULL;
++        }
++
++        if (current == NULL) {
++            parson_free(decoded);
++            return NULL;
++        }
++        parson_free(decoded);
++
++        if (slash == NULL) {
++            return current;
++        }
++        pointer = slash + 1;
++    }
++}
++
++JSON_Value * json_value_patch(const JSON_Value *document, const JSON_Value *patch) {
++    JSON_Value *result = NULL;
++    JSON_Array *patch_array = NULL;
++    JSON_Object *operation = NULL;
++    const char *op = NULL;
++    const char *path = NULL;
++    const char *from = NULL;
++    JSON_Value *value = NULL;
++    size_t i = 0;
++    size_t count = 0;
++    JSON_Status status = JSONFailure;
++
++    if (document == NULL || patch == NULL) {
++        return NULL;
++    }
++    if (json_value_get_type(patch) != JSONArray) {
++        return NULL;
++    }
++
++    patch_array = json_value_get_array(patch);
++    count = json_array_get_count(patch_array);
++
++    result = json_value_deep_copy(document);
++    if (result == NULL) {
++        return NULL;
++    }
++
++    for (i = 0; i < count; i++) {
++        operation = json_value_get_object(json_array_get_value(patch_array, i));
++        if (operation == NULL) {
++            goto fail;
++        }
++        op = json_object_get_string(operation, "op");
++        path = json_object_get_string(operation, "path");
++        if (op == NULL || path == NULL) {
++            goto fail;
++        }
++        if (strcmp(op, "add") == 0) {
++            if (!json_object_has_value(operation, "value")) {
++                goto fail;
++            }
++            value = json_object_get_value(operation, "value");
++            status = json_value_patch_add(&result, path, value);
++        } else if (strcmp(op, "replace") == 0) {
++            if (!json_object_has_value(operation, "value")) {
++                goto fail;
++            }
++            value = json_object_get_value(operation, "value");
++            status = json_value_patch_replace(&result, path, value);
++        } else if (strcmp(op, "test") == 0) {
++            if (!json_object_has_value(operation, "value")) {
++                goto fail;
++            }
++            value = json_object_get_value(operation, "value");
++            status = json_value_patch_test(result, path, value);
++        } else if (strcmp(op, "remove") == 0) {
++            status = json_value_patch_remove(result, path);
++        } else if (strcmp(op, "move") == 0) {
++            from = json_object_get_string(operation, "from");
++            if (from == NULL) {
++                goto fail;
++            }
++            status = json_value_patch_move(&result, path, from);
++        } else if (strcmp(op, "copy") == 0) {
++            from = json_object_get_string(operation, "from");
++            if (from == NULL) {
++                goto fail;
++            }
++            status = json_value_patch_copy(result, path, from);
++        } else {
++            goto fail;
++        }
++        if (status != JSONSuccess) {
++            goto fail;
++        }
++    }
++    return result;
++
++fail:
++    json_value_free(result);
++    return NULL;
++}
++
++/* JSON Patch operation helpers (implemented in the following tasks). */
++static JSON_Status json_value_patch_add(JSON_Value **doc, const char *path, const JSON_Value *value) {
++    JSON_Value *new_value = NULL;
++    JSON_Value *current = NULL;
++    JSON_Object *object = NULL;
++    JSON_Array *array = NULL;
++    size_t index = 0;
++    size_t count = 0;
++    size_t i = 0;
++    size_t decoded_len = 0;
++
++    if (doc == NULL || *doc == NULL || path == NULL || value == NULL) {
++        return JSONFailure;
++    }
++
++    if (*path == '\0') {
++        /* The whole document becomes a copy of the value. */
++        new_value = json_value_deep_copy(value);
++        if (new_value == NULL) {
++            return JSONFailure;
++        }
++        json_value_free(*doc);
++        *doc = new_value;
++        return JSONSuccess;
++    }
++    if (*path != '/') {
++        return JSONFailure;
++    }
++    path++;
++
++    current = *doc;
++    for (;;) {
++        char *decoded = NULL;
++        size_t token_len = 0;
++        const char *slash = NULL;
++
++        slash = strchr(path, '/');
++        if (slash != NULL) {
++            token_len = (size_t)(slash - path);
++        } else {
++            token_len = strlen(path);
++        }
++        decoded = (char *)parson_malloc(token_len + 1);
++        if (decoded == NULL) {
++            return JSONFailure;
++        }
++        decoded_len = 0;
++        for (i = 0; i < token_len; i++) {
++            if (path[i] == '~') {
++                if (i + 1 >= token_len) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                if (path[i + 1] == '1') {
++                    decoded[decoded_len++] = '/';
++                    i++;
++                } else if (path[i + 1] == '0') {
++                    decoded[decoded_len++] = '~';
++                    i++;
++                } else {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++            } else {
++                decoded[decoded_len++] = path[i];
++            }
++        }
++        decoded[decoded_len] = '\0';
++
++        if (slash == NULL) {
++            /* Last token: current is the parent of the target. */
++            if (json_value_get_type(current) == JSONObject) {
++                object = json_value_get_object(current);
++                new_value = json_value_deep_copy(value);
++                if (new_value == NULL) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                if (json_object_set_value(object, decoded, new_value) != JSONSuccess) {
++                    json_value_free(new_value);
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++            } else if (json_value_get_type(current) == JSONArray) {
++                array = json_value_get_array(current);
++                count = json_array_get_count(array);
++                if (strcmp(decoded, "-") == 0) {
++                    index = count;
++                } else if (json_pointer_parse_index(decoded, &index) != 0 || index > count) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                new_value = json_value_deep_copy(value);
++                if (new_value == NULL) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                if (json_array_resize(array, count + 1) != JSONSuccess) {
++                    json_value_free(new_value);
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                memmove(array->items + index + 1, array->items + index, (count - index) * sizeof(JSON_Value*));
++                array->items[index] = new_value;
++                array->count = count + 1;
++                new_value->parent = json_array_get_wrapping_value(array);
++            } else {
++                /* Parent is a scalar: cannot add a child. */
++                parson_free(decoded);
++                return JSONFailure;
++            }
++            parson_free(decoded);
++            return JSONSuccess;
++        }
++
++        /* Non-last token: walk one level down to the parent. */
++        if (json_value_get_type(current) == JSONObject) {
++            object = json_value_get_object(current);
++            current = json_object_getn_value(object, decoded, decoded_len);
++        } else if (json_value_get_type(current) == JSONArray) {
++            array = json_value_get_array(current);
++            if (json_pointer_parse_index(decoded, &index) != 0) {
++                parson_free(decoded);
++                return JSONFailure;
++            }
++            current = json_array_get_value(array, index);
++        } else {
++            parson_free(decoded);
++            return JSONFailure;
++        }
++
++        if (current == NULL) {
++            parson_free(decoded);
++            return JSONFailure;
++        }
++        parson_free(decoded);
++        path = slash + 1;
++    }
++}
++
++static JSON_Status json_value_patch_remove(JSON_Value *doc, const char *path) {
++    JSON_Value *current = NULL;
++    JSON_Object *object = NULL;
++    JSON_Array *array = NULL;
++    size_t index = 0;
++    size_t count = 0;
++    size_t i = 0;
++    size_t decoded_len = 0;
++
++    if (doc == NULL || path == NULL) {
++        return JSONFailure;
++    }
++    if (*path == '\0') {
++        /* Removing the whole document is not allowed. */
++        return JSONFailure;
++    }
++    if (*path != '/') {
++        return JSONFailure;
++    }
++    path++;
++
++    current = doc;
++    for (;;) {
++        char *decoded = NULL;
++        size_t token_len = 0;
++        const char *slash = NULL;
++
++        slash = strchr(path, '/');
++        if (slash != NULL) {
++            token_len = (size_t)(slash - path);
++        } else {
++            token_len = strlen(path);
++        }
++        decoded = (char *)parson_malloc(token_len + 1);
++        if (decoded == NULL) {
++            return JSONFailure;
++        }
++        decoded_len = 0;
++        for (i = 0; i < token_len; i++) {
++            if (path[i] == '~') {
++                if (i + 1 >= token_len) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                if (path[i + 1] == '1') {
++                    decoded[decoded_len++] = '/';
++                    i++;
++                } else if (path[i + 1] == '0') {
++                    decoded[decoded_len++] = '~';
++                    i++;
++                } else {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++            } else {
++                decoded[decoded_len++] = path[i];
++            }
++        }
++        decoded[decoded_len] = '\0';
++
++        if (slash == NULL) {
++            /* Last token: the target must exist and is removed. */
++            if (json_value_get_type(current) == JSONObject) {
++                object = json_value_get_object(current);
++                if (json_object_remove_internal(object, decoded, PARSON_TRUE) != JSONSuccess) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++            } else if (json_value_get_type(current) == JSONArray) {
++                array = json_value_get_array(current);
++                count = json_array_get_count(array);
++                if (strcmp(decoded, "-") == 0 || json_pointer_parse_index(decoded, &index) != 0 || index >= count) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                if (json_array_remove(array, index) != JSONSuccess) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++            } else {
++                /* Target is a scalar: cannot remove a member of a scalar. */
++                parson_free(decoded);
++                return JSONFailure;
++            }
++            parson_free(decoded);
++            return JSONSuccess;
++        }
++
++        /* Non-last token: walk one level down to the parent. */
++        if (json_value_get_type(current) == JSONObject) {
++            object = json_value_get_object(current);
++            current = json_object_getn_value(object, decoded, decoded_len);
++        } else if (json_value_get_type(current) == JSONArray) {
++            array = json_value_get_array(current);
++            if (json_pointer_parse_index(decoded, &index) != 0) {
++                parson_free(decoded);
++                return JSONFailure;
++            }
++            current = json_array_get_value(array, index);
++        } else {
++            parson_free(decoded);
++            return JSONFailure;
++        }
++
++        if (current == NULL) {
++            parson_free(decoded);
++            return JSONFailure;
++        }
++        parson_free(decoded);
++        path = slash + 1;
++    }
++}
++
++static JSON_Status json_value_patch_replace(JSON_Value **doc, const char *path, const JSON_Value *value) {
++    JSON_Value *current = NULL;
++    JSON_Object *object = NULL;
++    JSON_Array *array = NULL;
++    size_t index = 0;
++    size_t count = 0;
++    size_t i = 0;
++    size_t decoded_len = 0;
++
++    if (doc == NULL || *doc == NULL || path == NULL || value == NULL) {
++        return JSONFailure;
++    }
++
++    if (*path == '\0') {
++        /* The whole document is replaced by a copy of the value. */
++        JSON_Value *new_value = json_value_deep_copy(value);
++        if (new_value == NULL) {
++            return JSONFailure;
++        }
++        json_value_free(*doc);
++        *doc = new_value;
++        return JSONSuccess;
++    }
++    if (*path != '/') {
++        return JSONFailure;
++    }
++    path++;
++
++    current = *doc;
++    for (;;) {
++        char *decoded = NULL;
++        size_t token_len = 0;
++        const char *slash = NULL;
++
++        slash = strchr(path, '/');
++        if (slash != NULL) {
++            token_len = (size_t)(slash - path);
++        } else {
++            token_len = strlen(path);
++        }
++        decoded = (char *)parson_malloc(token_len + 1);
++        if (decoded == NULL) {
++            return JSONFailure;
++        }
++        decoded_len = 0;
++        for (i = 0; i < token_len; i++) {
++            if (path[i] == '~') {
++                if (i + 1 >= token_len) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                if (path[i + 1] == '1') {
++                    decoded[decoded_len++] = '/';
++                    i++;
++                } else if (path[i + 1] == '0') {
++                    decoded[decoded_len++] = '~';
++                    i++;
++                } else {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++            } else {
++                decoded[decoded_len++] = path[i];
++            }
++        }
++        decoded[decoded_len] = '\0';
++
++        if (slash == NULL) {
++            /* Last token: the target must exist and is replaced. */
++            JSON_Value *new_value = NULL;
++            if (json_value_get_type(current) == JSONObject) {
++                object = json_value_get_object(current);
++                if (json_object_getn_value(object, decoded, decoded_len) == NULL) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                new_value = json_value_deep_copy(value);
++                if (new_value == NULL) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                if (json_object_set_value(object, decoded, new_value) != JSONSuccess) {
++                    json_value_free(new_value);
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++            } else if (json_value_get_type(current) == JSONArray) {
++                array = json_value_get_array(current);
++                count = json_array_get_count(array);
++                if (strcmp(decoded, "-") == 0 || json_pointer_parse_index(decoded, &index) != 0 || index >= count) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                new_value = json_value_deep_copy(value);
++                if (new_value == NULL) {
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++                if (json_array_replace_value(array, index, new_value) != JSONSuccess) {
++                    json_value_free(new_value);
++                    parson_free(decoded);
++                    return JSONFailure;
++                }
++            } else {
++                /* Target is a scalar: there is no member to replace. */
++                parson_free(decoded);
++                return JSONFailure;
++            }
++            parson_free(decoded);
++            return JSONSuccess;
++        }
++
++        /* Non-last token: walk one level down to the parent. */
++        if (json_value_get_type(current) == JSONObject) {
++            object = json_value_get_object(current);
++            current = json_object_getn_value(object, decoded, decoded_len);
++        } else if (json_value_get_type(current) == JSONArray) {
++            array = json_value_get_array(current);
++            if (json_pointer_parse_index(decoded, &index) != 0) {
++                parson_free(decoded);
++                return JSONFailure;
++            }
++            current = json_array_get_value(array, index);
++        } else {
++            parson_free(decoded);
++            return JSONFailure;
++        }
++
++        if (current == NULL) {
++            parson_free(decoded);
++            return JSONFailure;
++        }
++        parson_free(decoded);
++        path = slash + 1;
++    }
++}
++
++/* Returns 1 if prefix is a proper token-by-token prefix of suffix. */
++static int json_pointer_is_proper_prefix(const char *prefix, const char *suffix) {
++    const char *p = NULL;
++    const char *s = NULL;
++    const char *p_slash = NULL;
++    const char *s_slash = NULL;
++    size_t p_len = 0;
++    size_t s_len = 0;
++
++    if (prefix == NULL || suffix == NULL) {
++        return 0;
++    }
++    if (*prefix == '\0' && *suffix == '\0') {
++        return 0; /* equal, not a proper prefix */
++    }
++    if (*prefix == '\0') {
++        return 1; /* the empty pointer is a proper prefix of any non-empty pointer */
++    }
++    if (*suffix == '\0' || *prefix != '/' || *suffix != '/') {
++        return 0;
++    }
++    p = prefix + 1;
++    s = suffix + 1;
++    for (;;) {
++        p_slash = strchr(p, '/');
++        s_slash = strchr(s, '/');
++        p_len = (p_slash != NULL) ? (size_t)(p_slash - p) : strlen(p);
++        s_len = (s_slash != NULL) ? (size_t)(s_slash - s) : strlen(s);
++        if (p_len != s_len || memcmp(p, s, p_len) != 0) {
++            return 0;
++        }
++        if (p_slash == NULL) {
++            /* All of prefix's tokens matched; it is a proper prefix only
++               when suffix still has more tokens. */
++            return (s_slash != NULL) ? 1 : 0;
++        }
++        if (s_slash == NULL) {
++            /* Suffix ended while prefix continues: prefix is longer. */
++            return 0;
++        }
++        p = p_slash + 1;
++        s = s_slash + 1;
++    }
++}
++
++static JSON_Status json_value_patch_move(JSON_Value **doc, const char *path, const char *from) {
++    JSON_Value *source = NULL;
++    JSON_Value *value = NULL;
++    JSON_Status status = JSONFailure;
++
++    if (doc == NULL || *doc == NULL || path == NULL || from == NULL) {
++        return JSONFailure;
++    }
++
++    source = json_value_get_pointer(*doc, from);
++    if (source == NULL) {
++        /* The value at "from" must exist. */
++        return JSONFailure;
++    }
++
++    if (strcmp(path, from) == 0) {
++        /* Moving a value to itself is a no-op. */
++        return JSONSuccess;
++    }
++    if (json_pointer_is_proper_prefix(from, path)) {
++        /* A value cannot be moved into one of its own children. */
++        return JSONFailure;
++    }
++
++    value = json_value_deep_copy(source);
++    if (value == NULL) {
++        return JSONFailure;
++    }
++
++    if (json_value_patch_remove(*doc, from) != JSONSuccess) {
++        json_value_free(value);
++        return JSONFailure;
++    }
++    status = json_value_patch_add(doc, path, value);
++    json_value_free(value);
++    return status;
++}
++
++static JSON_Status json_value_patch_copy(JSON_Value *doc, const char *path, const char *from) {
++    (void)doc;
++    (void)path;
++    (void)from;
++    return JSONFailure;
++}
++
++static JSON_Status json_value_patch_test(JSON_Value *doc, const char *path, const JSON_Value *value) {
++    (void)doc;
++    (void)path;
++    (void)value;
++    return JSONFailure;
++}
++
+ size_t json_serialization_size(const JSON_Value *value) {
+     char num_buf[PARSON_NUM_BUF_SIZE]; /* recursively allocating buffer on stack is a bad idea, so let's do it only once */
+     int res = json_serialize_to_buffer_r(value, NULL, 0, PARSON_FALSE, num_buf);
+diff --git a/parson.h b/parson.h
+index ee92be0..b679ddc 100644
+--- a/parson.h
++++ b/parson.h
+@@ -247,6 +247,8 @@ JSON_Value * json_value_init_number (double number);
+ JSON_Value * json_value_init_boolean(int boolean);
+ JSON_Value * json_value_init_null   (void);
+ JSON_Value * json_value_deep_copy   (const JSON_Value *value);
++JSON_Value * json_value_get_pointer (const JSON_Value *root, const char *pointer);
++JSON_Value * json_value_patch       (const JSON_Value *document, const JSON_Value *patch);
+ void         json_value_free        (JSON_Value *value);
+ 
+ JSON_Value_Type json_value_get_type   (const JSON_Value *value);
+diff --git a/tests.c b/tests.c
+index 2dcfc4c..ab0d583 100644
+--- a/tests.c
++++ b/tests.c
+@@ -65,6 +65,7 @@ void test_suite_9(void); /* Test serialization (pretty) */
+ void test_suite_10(void); /* Testing for memory leaks */
+ void test_suite_11(void); /* Additional things that require testing */
+ void test_suite_12(void); /* Reading past string's end */
++void test_suite_13(void); /* JSON pointer (RFC 6901) lookup */
+ void test_memory_leaks(void);
+ void test_failing_allocations(void);
+ void test_custom_number_format(void);
+@@ -137,6 +138,7 @@ int tests_main(int argc, char *argv[]) {
+     test_suite_10();
+     test_suite_11();
+     test_suite_12();
++    test_suite_13();
+     test_memory_leaks();
+     test_failing_allocations();
+     test_custom_number_format();
+@@ -658,6 +660,91 @@ void test_suite_12(void) {
+     json_value_free(value);
+ }
+ 
++void test_suite_13(void) {
++    JSON_Value *root = NULL;
++    JSON_Value *scalar = NULL;
++    JSON_Value *arr_val = NULL;
++    JSON_Object *obj = NULL;
++    JSON_Array *arr = NULL;
++
++    root = json_value_init_object();
++    TEST(root != NULL);
++    obj = json_value_get_object(root);
++    TEST(obj != NULL);
++
++    TEST(json_object_set_string(obj, "first", "John") == JSONSuccess);
++    TEST(json_object_set_string(obj, "last", "Doe") == JSONSuccess);
++    TEST(json_object_set_number(obj, "age", 25) == JSONSuccess);
++    TEST(json_object_set_string(obj, "a/b", "with slash") == JSONSuccess);
++    TEST(json_object_set_string(obj, "a~b", "with tilde") == JSONSuccess);
++    TEST(json_object_set_string(obj, "", "empty key") == JSONSuccess);
++
++    arr_val = json_value_init_array();
++    TEST(arr_val != NULL);
++    TEST(json_object_set_value(obj, "numbers", arr_val) == JSONSuccess);
++    arr = json_object_get_array(obj, "numbers");
++    TEST(arr != NULL);
++    TEST(json_array_append_number(arr, 1) == JSONSuccess);
++    TEST(json_array_append_number(arr, 2) == JSONSuccess);
++    TEST(json_array_append_number(arr, 3) == JSONSuccess);
++    TEST(json_object_set_value(obj, "empty", json_value_init_array()) == JSONSuccess);
++
++    /* NULL arguments */
++    TEST(json_value_get_pointer(NULL, "/first") == NULL);
++    TEST(json_value_get_pointer(root, NULL) == NULL);
++    TEST(json_value_get_pointer(NULL, "") == NULL);
++
++    /* empty pointer resolves to root */
++    TEST(json_value_get_pointer(root, "") == root);
++    scalar = json_value_init_number(42);
++    TEST(json_value_get_pointer(scalar, "") == scalar);
++
++    /* non-empty pointer must start with '/' */
++    TEST(json_value_get_pointer(root, "first") == NULL);
++
++    /* object lookup by exact key; returned pointer is borrowed */
++    TEST(json_value_get_pointer(root, "/first") == json_object_get_value(obj, "first"));
++    TEST(json_value_get_pointer(root, "/last") == json_object_get_value(obj, "last"));
++    TEST(json_value_get_pointer(root, "/age") == json_object_get_value(obj, "age"));
++    TEST(json_value_get_pointer(root, "/missing") == NULL);
++    /* empty token addresses the empty key */
++    TEST(json_value_get_pointer(root, "/") == json_object_get_value(obj, ""));
++    /* escapes: ~1 -> '/', ~0 -> '~', other escapes invalid */
++    TEST(json_value_get_pointer(root, "/a~1b") == json_object_get_value(obj, "a/b"));
++    TEST(json_value_get_pointer(root, "/a~0b") == json_object_get_value(obj, "a~b"));
++    TEST(json_value_get_pointer(root, "/a~2b") == NULL);
++    TEST(json_value_get_pointer(root, "/a~") == NULL);
++    TEST(json_value_get_pointer(root, "/a~1") == NULL);
++    TEST(json_value_get_pointer(root, "/a~1~1b") == NULL);
++
++    /* array lookup by index; decimal only, no leading zeros, '-' invalid */
++    TEST(json_value_get_pointer(root, "/numbers") == arr_val);
++    TEST(json_value_get_pointer(root, "/numbers/0") == json_array_get_value(arr, 0));
++    TEST(json_value_get_pointer(root, "/numbers/1") == json_array_get_value(arr, 1));
++    TEST(json_value_get_pointer(root, "/numbers/2") == json_array_get_value(arr, 2));
++    TEST(json_value_get_pointer(root, "/numbers/3") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/00") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/01") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/-") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/-1") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/1.5") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/abc") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/99999999999999999999999") == NULL);
++    /* empty array */
++    TEST(json_value_get_pointer(root, "/empty") == json_object_get_value(obj, "empty"));
++    TEST(json_value_get_pointer(root, "/empty/0") == NULL);
++
++    /* traversal through a scalar fails */
++    TEST(json_value_get_pointer(root, "/first/0") == NULL);
++    TEST(json_value_get_pointer(root, "/age/0") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/0/0") == NULL);
++    TEST(json_value_get_pointer(root, "/numbers/0/first") == NULL);
++
++    json_value_free(root);
++    json_value_free(scalar);
++}
++
+ void test_memory_leaks(void) {
+     g_malloc_count = 0;
+ 

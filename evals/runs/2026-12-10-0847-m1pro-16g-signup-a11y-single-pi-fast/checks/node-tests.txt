@@ -1,0 +1,36 @@
+$ node --test
+(exit 0)
+
+✔ an empty form has errors (1.091167ms)
+✔ an empty form has every expected message (0.855083ms)
+✔ a valid form has no errors (0.614209ms)
+✔ name: empty after trimming is an error (0.193209ms)
+✔ name: exactly 80 characters is fine (0.084916ms)
+✔ name: more than 80 characters is an error (0.051291ms)
+✔ name: whitespace around a valid name is trimmed (0.050167ms)
+✔ email: empty after trimming is an error (0.041375ms)
+✔ email: valid addresses pass (0.099916ms)
+✔ email: invalid addresses are rejected (0.270792ms)
+✔ isValidEmail: valid cases (0.066417ms)
+✔ isValidEmail: invalid cases (0.069375ms)
+✔ password: empty is an error (0.055042ms)
+✔ password: fewer than 12 characters is an error (0.031708ms)
+✔ password: a letter and a number are required (0.042708ms)
+✔ password: containing the email name (3+ chars) is an error (0.036958ms)
+✔ password: email name shorter than 3 chars is allowed (0.028208ms)
+✔ password: the short rule wins over the email-name rule (0.020791ms)
+✔ confirm: empty is an error (0.021ms)
+✔ confirm: mismatch is an error (0.019459ms)
+✔ confirm: matching password passes (0.018334ms)
+✔ plot: only small, medium, large are allowed (0.04025ms)
+✔ terms: must be true (0.026875ms)
+✔ missing values are treated as empty strings and false booleans (0.041334ms)
+✔ firstInvalidField: returns the first field in form order (0.046625ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 104.628833

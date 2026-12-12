@@ -1,0 +1,127 @@
+{
+  "id": "2026-12-11-1919-m1pro-16g-parson-json-patch-multi-pi-fast",
+  "problem": "parson-json-patch",
+  "mode": "multi",
+  "harness": "pi",
+  "profile": "fast",
+  "model": "bonsai/bonsai-fast",
+  "local": true,
+  "context": 49152,
+  "kv": "f16",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 720.0,
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-11T19:19:04",
+  "status": "complete",
+  "bonsai": "0.5.1",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "suite": "16g-all",
+  "suite_entry": "parson-json-patch --mode multi -p fast --max-minutes 720 --harness pi",
+  "suite_run": "2026-12-10-2241-m1pro-16g",
+  "finished": "2026-12-12T02:30:24",
+  "seconds": 25879,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 10,
+    "failed_sessions": 0,
+    "seconds": 25869,
+    "tools": 258,
+    "tool_errors": 17,
+    "input_tokens": 313886,
+    "cache_read_tokens": 4935718,
+    "output_tokens": 154914,
+    "cost": 0,
+    "peak_context": 43116,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 2,
+    "startup_seconds": 359,
+    "tasks_done": "8/8",
+    "avg_tok_per_s": 8.05,
+    "peak_wired_gb": 12.89,
+    "min_available_gb": 0.54,
+    "swap_growth_gb": 0.8,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 1.47,
+    "peak_server_footprint_gb": 4.32,
+    "steps": 219,
+    "budget_hits": 20,
+    "length_stops": 0,
+    "reasoning_share": 0.937,
+    "reasoning_chars": 312870,
+    "tool_seconds": 0,
+    "requests": 219,
+    "prefill_seconds": 5815,
+    "prefill_tokens": 313886,
+    "decode_seconds": 19991,
+    "decode_tokens": 154914,
+    "decode_by_context": [
+      [
+        0,
+        12775,
+        1490.0,
+        57
+      ],
+      [
+        16000,
+        40497,
+        5019.4,
+        44
+      ],
+      [
+        24000,
+        44737,
+        5795.7,
+        52
+      ],
+      [
+        32000,
+        50267,
+        6755.8,
+        53
+      ],
+      [
+        40000,
+        6638,
+        929.7,
+        13
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 576",
+      "seconds": 0.9,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden patch tests",
+      "passed": false,
+      "exit": 1,
+      "summary": "patch tests: 123 passed, 1 failed",
+      "seconds": 0.5,
+      "output": "checks/hidden-patch-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
+}

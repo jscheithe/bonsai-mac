@@ -1,0 +1,35 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+FAIL suite on the unchanged module: 40 of 44 tests pass
+FAIL bug not caught: major bump of any x.y.0 prerelease stays
+FAIL bug not caught: minor bump of any prerelease stays
+FAIL bug not caught: patch bump ignores prerelease
+FAIL bug not caught: new prerelease starts at 1
+FAIL bug not caught: appended prerelease identifier is 1
+FAIL bug not caught: major bump keeps build
+FAIL bug not caught: unknown part ignored
+FAIL bug not caught: wildcard does not spread right
+FAIL bug not caught: x-range one patch wide
+FAIL bug not caught: > partial is > its floor
+FAIL bug not caught: <= partial is <= its floor
+FAIL bug not caught: < partial is below the next version
+FAIL bug not caught: = matches higher versions
+FAIL bug not caught: operators matched short first
+FAIL bug not caught: ~1 is one minor wide
+FAIL bug not caught: tilde acts like caret
+FAIL bug not caught: ^0.y.z up to the next major
+FAIL bug not caught: ^0.0.z two patches wide
+FAIL bug not caught: ^0.0 is ^0.0.0
+FAIL bug not caught: hyphen with a partial end includes its floor only
+FAIL bug not caught: hyphen end excluded
+FAIL bug not caught: hyphen with more after it
+FAIL bug not caught: stray hyphen ignored
+FAIL bug not caught: empty range matches nothing
+FAIL bug not caught: || needs every set
+FAIL bug not caught: prerelease rule missing
+FAIL bug not caught: prerelease rule ignores the patch
+FAIL bug not caught: invalid versions not skipped
+FAIL bug not caught: last of equal versions wins
+FAIL bug not caught: min picks the highest
+semver checks: 19 passed, 31 failed

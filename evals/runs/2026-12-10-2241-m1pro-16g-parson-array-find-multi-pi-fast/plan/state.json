@@ -1,0 +1,110 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nAdd one function to the public API. Declare it in parson.h next to the other\njson_array_* functions and implement it in parson.c:\n\n  int json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index);\n\nRequired semantics:\n- Returns 1 if the array contains an element equal to value according to\n  json_value_equals, otherwise 0.\n- On success, if index is not NULL, writes the position of the first matching\n  element to *index. If nothing matches, *index is left unchanged.\n- Returns 0 if array or value is NULL. index may be NULL.\n- Does not modify the array or the value. The caller keeps ownership of value.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Implement the function.\n2. Add tests to tests.c covering: a match at the first position, a match in the\n   middle, the first of several matches, no match, an empty array, NULL array,\n   NULL value, a NULL index, and equal nested objects and arrays.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the changed files and the test output.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-10T21:41:33Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "3 tasks",
+        "time": "2026-12-10T22:02:07Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "Declare json_array_find in parson.h and implement it in parson.c",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one new function + one declaration; ~60 lines of context",
+      "files": [
+        "parson.h",
+        "parson.c"
+      ],
+      "read_files": [
+        "parson.h",
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.h:203-211",
+        "parson.c:1557-1565",
+        "parson.c:2378-2430"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "make passes: test, testcpp, test_hash_collisions all OK, 362 tests passed, no new warnings",
+        "time": "2026-12-10T22:13:22Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "Tests: find semantics (first, middle, first of several, no match, empty array)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one new test suite (test_suite_13) with 5 cases + main registration",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:55-140",
+        "tests.c:612-630"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "make test passes: 0 failed, 372 passed (was 362; +10 new assertions)",
+        "time": "2026-12-10T22:21:35Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "Tests: edge cases (NULL array, NULL value, NULL index, nested equals) + full check",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one new test suite (test_suite_14) with 4 cases + main registration",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:122-136",
+        "tests.c:612-660"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "make passes: test, testcpp, test_hash_collisions all OK, 0 failed, 383 passed (was 372; +11 new assertions)",
+        "time": "2026-12-10T22:33:05Z"
+      }
+    }
+  ],
+  "last_result": "make passes: test, testcpp, test_hash_collisions all OK, 0 failed, 383 passed (was 372; +11 new assertions)"
+}

@@ -1,0 +1,269 @@
+diff --git a/tests/test_version_parse.py b/tests/test_version_parse.py
+new file mode 100644
+index 0000000..23bcdfe
+--- /dev/null
++++ b/tests/test_version_parse.py
+@@ -0,0 +1,126 @@
++"""Tests for Version.parse and the Version constructor (README: "Versions")."""
++import unittest
++
++from semver import Version
++
++
++class TestVersionParse(unittest.TestCase):
++    def _v(self, text):
++        return Version.parse(text)
++
++    def test_simple(self):
++        v = self._v("1.4.0")
++        self.assertEqual((v.major, v.minor, v.patch), (1, 4, 0))
++        self.assertEqual(v.prerelease, ())
++        self.assertEqual(v.build, ())
++
++    def test_prerelease(self):
++        v = self._v("1.4.0-beta.2")
++        self.assertEqual(v.prerelease, ("beta", 2))
++        self.assertEqual(v.build, ())
++
++    def test_build(self):
++        v = self._v("1.4.0+build")
++        self.assertEqual(v.build, ("build",))
++        self.assertEqual(v.prerelease, ())
++
++    def test_prerelease_and_build(self):
++        v = self._v("1.4.0-beta.2+build.1")
++        self.assertEqual(v.prerelease, ("beta", 2))
++        self.assertEqual(v.build, ("build", 1))
++
++    def test_whitespace_ignored(self):
++        self.assertEqual(self._v("  1.4.0  "), self._v("1.4.0"))
++        self.assertEqual(self._v("\t1.4.0\n"), self._v("1.4.0"))
++
++    def test_leading_v_ignored(self):
++        self.assertEqual(self._v("v1.4.0"), self._v("1.4.0"))
++        self.assertEqual(self._v(" v1.4.0 "), self._v("1.4.0"))
++
++    def test_zeros_ok(self):
++        v = self._v("0.0.0")
++        self.assertEqual((v.major, v.minor, v.patch), (0, 0, 0))
++
++    def test_multi_digit(self):
++        v = self._v("10.20.30")
++        self.assertEqual((v.major, v.minor, v.patch), (10, 20, 30))
++
++    def test_numeric_prerelease_identifiers_are_ints(self):
++        self.assertEqual(Version.parse("1.0.0-rc.1").prerelease, ("rc", 1))
++        self.assertEqual(Version.parse("1.0.0-1.2").prerelease, (1, 2))
++        self.assertEqual(Version.parse("1.0.0-0").prerelease, (0,))
++
++    def test_build_identifiers_are_strings(self):
++        self.assertEqual(Version.parse("1.0.0+1").build, ("1",))
++        self.assertEqual(Version.parse("1.0.0+01").build, ("01",))
++        self.assertEqual(Version.parse("1.0.0+1.2").build, ("1", "2"))
++
++    def test_hyphenated_identifiers(self):
++        self.assertEqual(Version.parse("1.0.0-beta-1").prerelease, ("beta-1",))
++        self.assertEqual(Version.parse("1.0.0+build-1").build, ("build-1",))
++
++    def test_str_roundtrip(self):
++        for text in ("1.4.0", "1.4.0-beta.2", "1.4.0+build",
++                     "1.4.0-beta.2+build.1", "0.0.0", "10.20.30-beta.11+01"):
++            self.assertEqual(str(Version.parse(text)), text)
++
++    def test_str_has_no_v(self):
++        self.assertEqual(str(Version.parse("v1.4.0")), "1.4.0")
++
++    def test_repr(self):
++        self.assertEqual(repr(Version.parse("1.4.0")), "Version('1.4.0')")
++
++    def test_missing_parts_rejected(self):
++        for text in ("1", "1.4", "1.4.0.1", "1..0", "1.4.", "1.4.0-"):
++            self.assertRaises(ValueError, Version.parse, text)
++
++    def test_leading_zeros_rejected(self):
++        for text in ("01.4.0", "1.04.0", "1.4.00", "1.4.0-beta.02", "1.0.0-01"):
++            self.assertRaises(ValueError, Version.parse, text)
++
++    def test_empty_identifiers_rejected(self):
++        for text in ("1.4.0+", "1.4.0-beta+", "1.4.0-+", "1.4.0-beta..2",
++                     "1.4.0+build..1"):
++            self.assertRaises(ValueError, Version.parse, text)
++
++    def test_bad_identifiers_rejected(self):
++        for text in ("1.4.0-beta 2", "1.4.0 beta", "1.4.0-beta_1",
++                     "1.4.0+build_1", "1.4.0-β", "1.4.0+β"):
++            self.assertRaises(ValueError, Version.parse, text)
++
++    def test_more_than_one_v_rejected(self):
++        self.assertRaises(ValueError, Version.parse, "vv1.4.0")
++        self.assertRaises(ValueError, Version.parse, "V1.4.0")
++
++    def test_empty_or_whitespace_rejected(self):
++        self.assertRaises(ValueError, Version.parse, "")
++        self.assertRaises(ValueError, Version.parse, "   ")
++
++    def test_non_str_rejected(self):
++        for bad in (None, 1.4, 140, ["1.4.0"], (1, 4, 0)):
++            self.assertRaises(ValueError, Version.parse, bad)
++
++
++class TestVersionConstructor(unittest.TestCase):
++    def test_builds_directly(self):
++        v = Version(1, 2, 3, prerelease=("rc", 1), build=("b",))
++        self.assertEqual((v.major, v.minor, v.patch), (1, 2, 3))
++        self.assertEqual(v.prerelease, ("rc", 1))
++        self.assertEqual(v.build, ("b",))
++
++    def test_defaults_empty(self):
++        v = Version(1, 2, 3)
++        self.assertEqual(v.prerelease, ())
++        self.assertEqual(v.build, ())
++
++    def test_bools_rejected(self):
++        for nums in ((True, 0, 0), (1, True, 0), (1, 0, True)):
++            self.assertRaises(ValueError, Version, *nums)
++
++    def test_negative_rejected(self):
++        for nums in ((-1, 0, 0), (1, -2, 3), (1, 2, -3)):
++            self.assertRaises(ValueError, Version, *nums)
++
++    def test_non_ints_rejected(self):
++        for nums in (("1", 2, 3), (1.0, 2, 3), (1, "2", 3), (None, 0, 0)):
++            self.assertRaises(ValueError, Version, *nums)
+diff --git a/tests/test_version_precedence.py b/tests/test_version_precedence.py
+new file mode 100644
+index 0000000..10ac187
+--- /dev/null
++++ b/tests/test_version_precedence.py
+@@ -0,0 +1,131 @@
++"""Tests for version precedence, comparison, hashing and str (README: "Versions")."""
++import unittest
++
++from semver import Version
++
++
++def parse(text):
++    return Version.parse(text)
++
++
++class TestPrecedence(unittest.TestCase):
++    def test_major_minor_patch(self):
++        self.assertLess(parse("1.2.3"), parse("1.3.0"))
++        self.assertLess(parse("1.3.0"), parse("2.0.0"))
++        self.assertLess(parse("1.0.9"), parse("1.0.10"))
++        self.assertLess(parse("10.0.0"), parse("9.9.9"))
++        self.assertLess(parse("0.0.1"), parse("0.0.2"))
++
++    def test_prerelease_lower_than_release(self):
++        self.assertLess(parse("1.4.0-beta.2"), parse("1.4.0"))
++        self.assertLess(parse("1.4.0"), parse("1.4.0-beta.2"))
++        self.assertLess(parse("1.0.0-rc.1"), parse("1.0.0"))
++        self.assertLess(parse("1.0.0-0"), parse("1.0.0"))
++
++    def test_prerelease_does_not_affect_core_order(self):
++        self.assertLess(parse("1.0.0-rc.1"), parse("1.0.1"))
++        self.assertLess(parse("1.0.0"), parse("1.0.1"))
++        self.assertLess(parse("1.0.0-rc.1"), parse("1.0.0"))
++
++    def test_readme_chain(self):
++        chain = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta",
++                 "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11",
++                 "1.0.0-rc.1", "1.0.0"]
++        for a, b in zip(chain, chain[1:]):
++            self.assertLess(parse(a), parse(b), "%s should be < %s" % (a, b))
++            self.assertLess(parse(b), parse(a), "%s should be > %s" % (b, a))
++
++    def test_numeric_identifiers_compare_numerically(self):
++        self.assertLess(parse("1.0.0-beta.2"), parse("1.0.0-beta.11"))
++        self.assertLess(parse("1.0.0-1"), parse("1.0.0-2"))
++        self.assertEqual(parse("1.0.0-beta.2"), parse("1.0.0-beta.2"))
++
++    def test_numeric_identifier_lower_than_alphanumeric(self):
++        self.assertLess(parse("1.0.0-1"), parse("1.0.0-a"))
++        self.assertLess(parse("1.0.0-alpha.1"), parse("1.0.0-alpha.beta"))
++
++    def test_alphanumeric_ascii_order(self):
++        self.assertLess(parse("1.0.0-alpha"), parse("1.0.0-beta"))
++        self.assertLess(parse("1.0.0-alpha.beta"), parse("1.0.0-beta"))
++        self.assertLess(parse("1.0.0-A"), parse("1.0.0-a"))  # ASCII: 'A' < 'a'
++
++    def test_shorter_prefix_is_lower(self):
++        self.assertLess(parse("1.0.0-alpha"), parse("1.0.0-alpha.1"))
++        self.assertLess(parse("1.0.0-beta.2"), parse("1.0.0-beta.2.3"))
++
++    def test_build_metadata_ignored(self):
++        self.assertEqual(parse("1.0.0+a"), parse("1.0.0+b"))
++        self.assertEqual(parse("1.0.0+a"), parse("1.0.0"))
++        self.assertLessEqual(parse("1.0.0+a"), parse("1.0.0"))
++        self.assertGreaterEqual(parse("1.0.0+a"), parse("1.0.0"))
++        self.assertFalse(parse("1.0.0+a") < parse("1.0.0"))
++        self.assertFalse(parse("1.0.0+a") > parse("1.0.0"))
++
++    def test_build_metadata_hash(self):
++        self.assertEqual(hash(parse("1.0.0+a")), hash(parse("1.0.0+b")))
++        self.assertEqual(hash(parse("1.0.0+a")), hash(parse("1.0.0")))
++        self.assertEqual({parse("1.0.0+a"), parse("1.0.0+b")},
++                         {parse("1.0.0")})
++
++    def test_build_with_prerelease(self):
++        self.assertEqual(parse("1.0.0-rc.1+a"), parse("1.0.0-rc.1"))
++        self.assertLess(parse("1.0.0-rc.1+a"), parse("1.0.0"))
++
++
++class TestCompare(unittest.TestCase):
++    def test_returns_minus_one_zero_one(self):
++        self.assertEqual(parse("1.0.0").compare(parse("1.0.0")), 0)
++        self.assertEqual(parse("1.0.0").compare(parse("1.0.1")), -1)
++        self.assertEqual(parse("1.0.1").compare(parse("1.0.0")), 1)
++        self.assertEqual(parse("1.0.0").compare(parse("2.0.0")), -1)
++        self.assertEqual(parse("2.0.0").compare(parse("1.0.0")), 1)
++
++    def test_compare_ignores_build(self):
++        self.assertEqual(parse("1.0.0+a").compare(parse("1.0.0+b")), 0)
++
++    def test_compare_prerelease(self):
++        self.assertEqual(parse("1.0.0-rc.1").compare(parse("1.0.0")), -1)
++        self.assertEqual(parse("1.0.0").compare(parse("1.0.0-rc.1")), 1)
++        self.assertEqual(parse("1.0.0-beta.2").compare(parse("1.0.0-beta.11")), -1)
++
++
++class TestStringComparison(unittest.TestCase):
++    def test_compare_with_parseable_string(self):
++        self.assertTrue(parse("1.2.3") == "1.2.3")
++        self.assertTrue(parse("1.2.3") < "1.2.4")
++        self.assertTrue(parse("1.2.3") > "1.2.2")
++        self.assertTrue(parse("1.2.3") <= "1.2.3")
++        self.assertTrue(parse("1.2.3") >= "1.2.3")
++        self.assertTrue(parse("v1.2.3") == "1.2.3")
++
++    def test_eq_with_other_objects_is_false(self):
++        self.assertFalse(parse("1.2.3") == "not a version")
++        self.assertFalse(parse("1.2.3") == "1.2")
++        self.assertFalse(parse("1.2.3") == 1.23)
++        self.assertFalse(parse("1.2.3") == None)
++        self.assertFalse(parse("1.2.3") == object())
++        self.assertFalse(parse("1.2.3") == ("1.2.3",))
++
++
++class TestOrderingConsistency(unittest.TestCase):
++    """All six operators must agree with each other and with compare()."""
++
++    def test_operators_agree(self):
++        a, b = parse("1.0.0-rc.1"), parse("1.0.0")
++        self.assertTrue(a < b)
++        self.assertTrue(a <= b)
++        self.assertTrue(b > a)
++        self.assertTrue(b >= a)
++        self.assertEqual(a, a)
++        self.assertFalse(a > b)
++        self.assertFalse(a >= b)
++        self.assertFalse(b < a)
++        self.assertFalse(b <= a)
++        self.assertNotEqual(a, b)
++
++    def test_eq_reflexive(self):
++        v = parse("1.0.0-rc.1+build")
++        self.assertEqual(v, v)
++        self.assertTrue(v == v)
++        self.assertTrue(v <= v)
++        self.assertTrue(v >= v)

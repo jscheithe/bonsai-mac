@@ -1,0 +1,45 @@
+89f09f2 02:59 bonsai: #02 T1 shop package skeleton + errors.py (6 exception classes) w
+
+ shop/__init__.py     |  4 +++
+ shop/errors.py       | 25 ++++++++++++++++++
+ tests/test_errors.py | 74 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 103 insertions(+)
+171e5ea 03:13 bonsai: #03 T2 shop/catalog.py: Product frozen dataclass + Catalog with
+
+ shop/catalog.py       |  47 +++++++++++++++++++
+ tests/test_catalog.py | 123 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 170 insertions(+)
+3a6c38b 03:33 bonsai: #04 T3 shop/pricing.py part 1: QuoteLine, Quote, PricingRule, Pe
+
+ shop/pricing.py       | 144 +++++++++++++++++++++++++++++++++
+ tests/test_pricing.py | 217 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 361 insertions(+)
+a3b454a 03:53 bonsai: #05 T4 shop/pricing.py part 2: PriceCalculator (quote, add_rule,
+
+ shop/pricing.py       |  67 ++++++++++++++++++++-
+ tests/test_pricing.py | 160 +++++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 224 insertions(+), 3 deletions(-)
+a75b0c1 04:14 bonsai: #06 T5 shop/inventory.py: Inventory (add_stock, on_hand, reserve
+
+ shop/inventory.py       |  97 +++++++++++++++++++
+ tests/test_inventory.py | 242 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 339 insertions(+)
+7bcb683 04:30 bonsai: #07 T6 shop/orders.py part 1: OrderStatus, Order, OrderRepositor
+
+ shop/orders.py       |  57 ++++++++++++++++++++++
+ tests/test_orders.py | 131 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 188 insertions(+)
+a5beae3 05:04 bonsai: #08 T7 shop/orders.py part 2: OrderService (place, pay, ship, ca
+
+ shop/orders.py       |  96 ++++++++++++++++++++-
+ tests/test_orders.py | 234 ++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 324 insertions(+), 6 deletions(-)
+734aa31 05:27 bonsai: #09 T8 shop/storage.py: InMemoryOrderRepository + JsonFileOrderR
+
+ shop/storage.py       | 136 ++++++++++++++++++++++++++++++++++++++
+ tests/test_storage.py | 177 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 313 insertions(+)
+cb44fbf 06:06 bonsai: #10 T9 Rewrite orderdesk.py as thin layer over shop package
+
+ orderdesk.py | 253 +++++++++++++++++++++++------------------------------------
+ 1 file changed, 98 insertions(+), 155 deletions(-)

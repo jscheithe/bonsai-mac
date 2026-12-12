@@ -1,0 +1,243 @@
+{
+  "goal": "Work in this repository. semver.py (semantic versions and npm-style ranges,\ndescribed in README.md) is used in production but has no tests at all.\nWrite its test suite.\n\n- Put the tests in tests/, as unittest test files named tests/test_*.py;\n  `make test` runs them. Python 3.9, standard library only.\n- Test the behaviour README.md describes, through the module's public API\n  (Version, Range, max_satisfying, min_satisfying): parsing and what it\n  rejects, precedence, bump, every kind of range and comparator, the\n  prerelease rule, and picking versions.\n- The suite must pass on semver.py as it is now. Do not change semver.py or\n  README.md. If you think the code disagrees with README.md, note it in\n  your report and leave the test out.\n- Don't read semver.py's source from the tests (no inspect, no opening the\n  file): test what the code does.\n\nHow good the suite is will be measured by how many deliberately introduced\nbugs in semver.py it catches: small changes such as a wrong comparison, an\noff-by-one bound or a missing rule, each of which breaks a rule written in\nREADME.md. Tests that fail on the unchanged module don't count.",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-10T02:41:52Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [
+        "README.md",
+        "semver.py",
+        "Makefile"
+      ],
+      "read_ranges": [
+        "README.md:1-108",
+        "semver.py:1-250",
+        "semver.py:251-316"
+      ],
+      "verify": "true",
+      "progress": null
+    },
+    {
+      "id": "T1",
+      "title": "test Version.parse: valid parses and what it rejects",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "new file tests/test_parse.py, ~25 assertions",
+      "files": [
+        "tests/test_parse.py"
+      ],
+      "read_files": [
+        "README.md",
+        "semver.py"
+      ],
+      "read_ranges": [
+        "README.md:14-32",
+        "semver.py:21-62"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 29 tests passed",
+        "time": "2026-12-10T03:07:09Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "test Version precedence: compare, operators, strings, hash",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "new file tests/test_compare.py, ~25 assertions",
+      "files": [
+        "tests/test_compare.py"
+      ],
+      "read_files": [
+        "README.md",
+        "semver.py"
+      ],
+      "read_ranges": [
+        "README.md:34-50",
+        "semver.py:64-120"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 47 tests passed (29 before + 18 new)",
+        "time": "2026-12-10T03:20:59Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "test Version.bump: major, minor, patch, prerelease, invalid part",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "new file tests/test_bump.py, ~15 assertions",
+      "files": [
+        "tests/test_bump.py"
+      ],
+      "read_files": [
+        "README.md",
+        "semver.py"
+      ],
+      "read_ranges": [
+        "README.md:52-68",
+        "semver.py:123-148"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 64 tests passed (47 before + 17 new)",
+        "time": "2026-12-10T03:34:57Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "test Range basics: operators, partials, wildcards, ||, empty set",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "new file tests/test_range.py, ~30 assertions",
+      "files": [
+        "tests/test_range.py"
+      ],
+      "read_files": [
+        "README.md",
+        "semver.py"
+      ],
+      "read_ranges": [
+        "README.md:78-98",
+        "semver.py:153-250"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 93 tests passed (64 before + 29 new)",
+        "time": "2026-12-10T04:05:51Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "test Range tilde and caret, all forms from README",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "new file tests/test_range_tilde_caret.py, ~30 assertions",
+      "files": [
+        "tests/test_range_tilde_caret.py"
+      ],
+      "read_files": [
+        "README.md",
+        "semver.py"
+      ],
+      "read_ranges": [
+        "README.md:99-103",
+        "semver.py:218-245"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 112 tests passed (93 before + 19 new)",
+        "time": "2026-12-10T04:22:40Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "test Range hyphen ranges and malformed ranges",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "new file tests/test_range_hyphen.py, ~25 assertions",
+      "files": [
+        "tests/test_range_hyphen.py"
+      ],
+      "read_files": [
+        "README.md",
+        "semver.py"
+      ],
+      "read_ranges": [
+        "README.md:104-108",
+        "semver.py:246-275"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 133 tests passed (112 before + 21 new)",
+        "time": "2026-12-10T04:56:40Z"
+      }
+    },
+    {
+      "id": "T7",
+      "title": "test Range prerelease rule",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "new file tests/test_range_prerelease.py, ~15 assertions",
+      "files": [
+        "tests/test_range_prerelease.py"
+      ],
+      "read_files": [
+        "README.md",
+        "semver.py"
+      ],
+      "read_ranges": [
+        "README.md:108-110",
+        "semver.py:296-310"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 150 tests passed (133 before + 17 new)",
+        "time": "2026-12-10T05:31:57Z"
+      }
+    },
+    {
+      "id": "T8",
+      "title": "test max_satisfying and min_satisfying",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "new file tests/test_satisfying.py, ~15 assertions",
+      "files": [
+        "tests/test_satisfying.py"
+      ],
+      "read_files": [
+        "README.md",
+        "semver.py"
+      ],
+      "read_ranges": [
+        "README.md:108-113",
+        "semver.py:312-331"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "OK: 166 tests passed (150 before + 16 new)",
+        "time": "2026-12-10T05:46:04Z"
+      }
+    }
+  ],
+  "last_result": "OK: 166 tests passed (150 before + 16 new)"
+}

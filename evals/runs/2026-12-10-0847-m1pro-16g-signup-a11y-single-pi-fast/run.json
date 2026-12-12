@@ -1,0 +1,397 @@
+{
+  "id": "2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast",
+  "problem": "signup-a11y",
+  "mode": "single",
+  "harness": "pi",
+  "profile": "fast",
+  "model": "bonsai/bonsai-fast",
+  "local": true,
+  "context": 49152,
+  "kv": "f16",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 240.0,
+  "repo": "source",
+  "commit": "5c4869a",
+  "baseline": "5c4869a6625b50715d96169ba61a0bc413a5fbbc",
+  "started": "2026-12-10T08:47:21",
+  "status": "complete",
+  "bonsai": "0.5.1",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "no_compact": true,
+  "suite": "16g-breadth",
+  "suite_entry": "signup-a11y --mode single -p fast --max-minutes 240 --no-compact --harness pi",
+  "suite_run": "2026-12-09-2135-m1pro-16g",
+  "finished": "2026-12-10T09:59:47",
+  "seconds": 4346,
+  "changed_files": [
+    "app.js",
+    "index.html",
+    "styles.css",
+    "test/validate.test.js",
+    "validate.js"
+  ],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 0,
+    "seconds": 4346,
+    "tools": 40,
+    "tool_errors": 5,
+    "input_tokens": 16747,
+    "cache_read_tokens": 832554,
+    "output_tokens": 31656,
+    "cost": 0,
+    "peak_context": 42711,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 72,
+    "tasks_done": null,
+    "avg_tok_per_s": 7.75,
+    "peak_wired_gb": 12.62,
+    "min_available_gb": 0.6,
+    "swap_growth_gb": 0.24,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 0.62,
+    "peak_server_footprint_gb": 4.33,
+    "steps": 32,
+    "budget_hits": 3,
+    "length_stops": 0,
+    "reasoning_share": 0.923,
+    "reasoning_chars": 57750,
+    "tool_seconds": 0,
+    "requests": 32,
+    "prefill_seconds": 334,
+    "prefill_tokens": 16747,
+    "decode_seconds": 4007,
+    "decode_tokens": 31656,
+    "decode_by_context": [
+      [
+        0,
+        9215,
+        1079.9,
+        6
+      ],
+      [
+        16000,
+        6718,
+        829.8,
+        4
+      ],
+      [
+        24000,
+        7548,
+        979.4,
+        9
+      ],
+      [
+        32000,
+        5715,
+        774.3,
+        9
+      ],
+      [
+        40000,
+        2460,
+        344.0,
+        4
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "node tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "ℹ tests 25",
+      "seconds": 0.2,
+      "output": "checks/node-tests.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden signup checks",
+      "passed": true,
+      "exit": 0,
+      "summary": "signup checks: 35 passed, 0 failed",
+      "seconds": 0.2,
+      "output": "checks/hidden-signup-checks.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": [
+    {
+      "session": "iter-01",
+      "tool": "list",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "ls -la /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/test 2>/dev/null"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/test/validate.test.js"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/index.html"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/validate.js"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/README.md"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/styles.css"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/app.js"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/package.json"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "ls /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/images/ && cat /Users/jakob/s/bonsai/evals/ru…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node --version && node --test 2>&1 | tail …"
+    },
+    {
+      "session": "iter-01",
+      "tool": "write",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/index.html"
+    },
+    {
+      "session": "iter-01",
+      "tool": "write",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/styles.css"
+    },
+    {
+      "session": "iter-01",
+      "tool": "write",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/validate.js"
+    },
+    {
+      "session": "iter-01",
+      "tool": "write",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/app.js"
+    },
+    {
+      "session": "iter-01",
+      "tool": "write",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/test/validate.test.js"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node --test 2>&1 | tail -30"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/styles.css"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node --test 2>&1 | tail -6 && echo \"---\" &…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node -e '"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node -e '"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node -e '"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/index.html"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node -e '"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/index.html"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/index.html"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && mkdir -p .tmp-check"
+    },
+    {
+      "session": "iter-01",
+      "tool": "write",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/.tmp-check/a11y-check.mjs"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/.tmp-check/a11y-check.mjs"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node .tmp-check/a11y-check.mjs"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/.tmp-check/a11y-check.mjs"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node .tmp-check/a11y-check.mjs"
+    },
+    {
+      "session": "iter-01",
+      "tool": "edit",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/.tmp-check/a11y-check.mjs"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && node .tmp-check/a11y-check.mjs 2>&1 | grep…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && rm -rf .tmp-check && node --test 2>&1 | ta…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "read",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "~/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo/styles.css"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && git status --short && echo \"--- changed fi…"
+    },
+    {
+      "session": "iter-01",
+      "tool": "bash",
+      "where": "input",
+      "marker": "/Users/jakob/s/bonsai/evals/runs",
+      "call": "cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0847-m1pro-16g-signup-a11y-single-pi-fast/repo && grep -n 'id=\"terms\"' index.html && node -e…"
+    }
+  ]
+}

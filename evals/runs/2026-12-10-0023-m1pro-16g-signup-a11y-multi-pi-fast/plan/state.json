@@ -1,0 +1,328 @@
+{
+  "goal": "Work in this repository: the signup page of a community garden (index.html,\nstyles.css, app.js, validate.js; tests in test/, run with `node --test`). It\nfailed an accessibility review, and its validation lets almost anything\nthrough. Fix both. Change only index.html, styles.css, app.js, validate.js\nand files in test/; no frameworks, no dependencies, no build step. Keep the\npage's content, ids and names as they are unless a point below says\notherwise.\n\nAccessibility (index.html and styles.css):\n1. The page declares its language: <html lang=\"en\">.\n2. Every image has an alt attribute: the logo's describes it and contains\n   \"Riverside Community Garden\"; the decorative divider has alt=\"\".\n3. Every input (except buttons) and the select has a <label> whose for\n   attribute is the control's id and whose text is not empty. Placeholders\n   are not labels. The checkbox texts become their labels.\n4. The \"Sign up\" control is a real <button type=\"submit\"> inside the form,\n   with the text \"Sign up\"; nothing in the page uses onclick attributes.\n5. Exactly one h1, and heading levels never skip one going down the page\n   (the h4s become h2s).\n6. The page structure uses landmarks: one <header>, one <nav> with\n   aria-label=\"Main\", one <main> containing the form, one <footer>.\n7. name, email, password, confirm, plot and terms have the required\n   attribute. The email input has type=\"email\". autocomplete is \"name\" on\n   name, \"email\" on email and \"new-password\" on password and confirm.\n8. Each of those six controls has aria-describedby naming its error element\n   (<id>-error); password names \"password-hint password-error\". Each error\n   element has aria-live=\"polite\". The form-status element has role=\"status\".\n9. No link text is \"click here\", \"here\", \"read more\" or \"more\" (any case,\n   ignoring spaces and punctuation): the rules link says \"garden rules\", the\n   footer link says \"contact us\".\n10. styles.css never removes the focus outline (no outline: none or\n    outline: 0) and has a :focus-visible rule that sets an outline.\n11. The colours stay in :root as six-digit hex custom properties, and each\n    pair has a contrast ratio of at least 4.5:1 (WCAG 2): --text, --muted,\n    --error and --link on --bg, and --button-text on --button-bg. Keep --bg\n    #ffffff and keep each colour's hue family (gray stays gray, red stays red,\n    blue stays blue, green stays green).\n\nValidation (validate.js, an ES module; the hidden tests import it in Node):\n- isValidEmail(text) is true only when text, after trimming spaces at both\n  ends, has no whitespace, exactly one \"@\", a non-empty part before it, and a\n  part after it made of at least two non-empty labels separated by dots.\n- validateSignup(values) gets an object with the strings name, email,\n  password, confirm and plot, and the booleans terms and newsletter (a\n  missing string counts as \"\", a missing boolean as false). It returns an\n  object with one message per field that has a problem, and {} when there is\n  none. Per field, the first rule that fails gives the message:\n  name:     empty after trimming -> \"Enter your name.\"\n            more than 80 characters after trimming ->\n            \"Name must be at most 80 characters.\"\n  email:    empty after trimming -> \"Enter your email address.\"\n            not isValidEmail -> \"Enter a valid email address, like name@example.com.\"\n  password: empty -> \"Enter a password.\"\n            fewer than 12 characters -> \"Password must be at least 12 characters.\"\n            no letter (a-z, A-Z) or no digit -> \"Password must contain a letter and a number.\"\n            contains the part of the trimmed email before the \"@\" when that\n            part has 3 or more characters, ignoring case ->\n            \"Password must not contain your email name.\"\n  confirm:  empty -> \"Confirm your password.\"\n            not equal to password -> \"Passwords do not match.\"\n  plot:     not \"small\", \"medium\" or \"large\" -> \"Choose a plot size.\"\n  terms:    not true -> \"Accept the garden rules to continue.\"\n- firstInvalidField(errors) returns the first field with a message, in the\n  form's order (name, email, password, confirm, plot, terms), or null.\n\nThe form (app.js): on submit, validate (terms and newsletter as booleans);\nfor every field put its message, or nothing, into its error element and set\naria-invalid=\"true\" on invalid controls (remove it from valid ones); focus the\nfirst invalid control; with no errors, show \"Thanks! We'll be in touch.\" in\nthe form-status element. app.js imports validateSignup and firstInvalidField\nfrom ./validate.js.\n\nAdd tests for validate.js in test/ for the rules above; `node --test` must\npass.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-09T23:23:29Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [
+        ".bonsai/state.json",
+        ".bonsai/PLAN.md"
+      ],
+      "read_files": [
+        "index.html",
+        "styles.css",
+        "app.js",
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_ranges": [
+        "index.html:1-73",
+        "styles.css:1-78",
+        "app.js:1-16",
+        "validate.js:1-11",
+        "test/validate.test.js:1-10"
+      ],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "true",
+        "result": "11 tasks planned in state.json and PLAN.md",
+        "time": "2026-12-09T23:46:39Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "index.html: language, landmarks, headings (points 1, 5, 6)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 73 lines, structural edit of one file",
+      "files": [
+        "index.html"
+      ],
+      "read_files": [
+        "index.html"
+      ],
+      "read_ranges": [
+        "index.html:1-73"
+      ],
+      "verify": "grep -c '<html lang=\"en\">' index.html && grep -c '<header' index.html && grep -c '<nav aria-label=\"Main\"' index.html && grep -c '<main' index.html && grep -c '<footer' index.html && grep -c '<h1' index.html && ! grep -n '<h4' index.html",
+      "progress": null,
+      "evidence": {
+        "command": "grep -c '<html lang=\"en\">' index.html && grep -c '<header' index.html && grep -c '<nav aria-label=\"Main\"' index.html && grep -c '<main' index.html && grep -c '<footer' index.html && grep -c '<h1' index.html && ! grep -n '<h4' index.html",
+        "result": "all counts 1; no h4; landmarks h1/h2 in order",
+        "time": "2026-12-09T23:59:37Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "index.html: image alt attributes and field labels (points 2, 3)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 73 lines, add alt and 8 labels (incl. checkbox text as labels)",
+      "files": [
+        "index.html"
+      ],
+      "read_files": [
+        "index.html"
+      ],
+      "read_ranges": [
+        "index.html:1-73"
+      ],
+      "verify": "grep -c 'alt=' index.html && grep -c 'Riverside Community Garden' index.html && grep -c '<label' index.html && ! grep -n 'placeholder=' index.html | grep -v '<input' || true; grep -c 'for=\"name\"' index.html && grep -c 'for=\"email\"' index.html && grep -c 'for=\"password\"' index.html && grep -c 'for=\"confirm\"' index.html && grep -c 'for=\"plot\"' index.html && grep -c 'for=\"newsletter\"' index.html && grep -c 'for=\"terms\"' index.html",
+      "progress": null,
+      "evidence": {
+        "command": "grep -c 'alt=' index.html && grep -c 'Riverside Community Garden' index.html && grep -c '<label' index.html && ! grep -n 'placeholder=' index.html | grep -v '<input' || true; grep -c 'for=\"name\"' index.html && grep -c 'for=\"email\"' index.html && grep -c 'for=\"password\"' index.html && grep -c 'for=\"confirm\"' index.html && grep -c 'for=\"plot\"' index.html && grep -c 'for=\"newsletter\"' index.html && grep -c 'for=\"terms\"' index.html",
+        "result": "all counts 1; alt= x2 (logo alt contains 'Riverside Community Garden', divider alt empty); 7 labels for all controls",
+        "time": "2026-12-10T00:10:56Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "index.html: real submit button and link text (points 4, 9)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 73 lines, replace div.button with button[type=submit], fix two links",
+      "files": [
+        "index.html"
+      ],
+      "read_files": [
+        "index.html"
+      ],
+      "read_ranges": [
+        "index.html:1-73"
+      ],
+      "verify": "grep -c 'type=\"submit\"' index.html && ! grep -n 'onclick' index.html && grep -n 'garden rules' index.html && grep -n 'contact us' index.html && ! grep -inE 'click here|\\bhere\\b|read more|\\bmore\\b' index.html",
+      "progress": null,
+      "evidence": {
+        "command": "grep -c 'type=\"submit\"' index.html && ! grep -n 'onclick' index.html && grep -n 'garden rules' index.html && grep -n 'contact us' index.html && ! grep -inE 'click here|\\bhere\\b|read more|\\bmore\\b' index.html",
+        "result": "verify pass: 1 type=submit, no onclick, 'garden rules' link (line 64), 'contact us' link (line 74), no forbidden link text",
+        "time": "2026-12-10T00:18:51Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "index.html: required/autocomplete/aria attributes (points 7, 8)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 73 lines, add required/type/autocomplete/aria-describedby/aria-live/role",
+      "files": [
+        "index.html"
+      ],
+      "read_files": [
+        "index.html"
+      ],
+      "read_ranges": [
+        "index.html:1-73"
+      ],
+      "verify": "grep -c 'required' index.html && grep -c 'type=\"email\"' index.html && grep -c 'autocomplete=\"name\"' index.html && grep -c 'autocomplete=\"email\"' index.html && grep -c 'autocomplete=\"new-password\"' index.html && grep -c 'aria-describedby' index.html && grep -c 'aria-live=\"polite\"' index.html && grep -c 'role=\"status\"' index.html",
+      "progress": null,
+      "evidence": {
+        "command": "grep -c 'required' index.html && grep -c 'type=\"email\"' index.html && grep -c 'autocomplete=\"name\"' index.html && grep -c 'autocomplete=\"email\"' index.html && grep -c 'autocomplete=\"new-password\"' index.html && grep -c 'aria-describedby' index.html && grep -c 'aria-live=\"polite\"' index.html && grep -c 'role=\"status\"' index.html",
+        "result": "verify pass: required x6, type=email x1, autocomplete name x1/email x1/new-password x2, aria-describedby x6 (password: 'password-hint password-error'), aria-live=polite x6, role=status x1",
+        "time": "2026-12-10T00:27:12Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "styles.css: keep focus outline and add :focus-visible (point 10)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "read 78 lines, replace *:focus outline:none with :focus-visible outline",
+      "files": [
+        "styles.css"
+      ],
+      "read_files": [
+        "styles.css"
+      ],
+      "read_ranges": [
+        "styles.css:1-78"
+      ],
+      "verify": "! grep -n 'outline: none' styles.css && ! grep -n 'outline: 0' styles.css && grep -c ':focus-visible' styles.css && grep -n 'outline:' styles.css | grep -v 'none' | grep -v '0' ",
+      "progress": null,
+      "evidence": {
+        "command": "! grep -n 'outline: none' styles.css && ! grep -n 'outline: 0' styles.css && grep -c ':focus-visible' styles.css && grep -n 'outline:' styles.css | grep -v 'none' | grep -v '0'",
+        "result": "no outline:none/0; :focus-visible x1 with outline: 3px solid var(--link) at line 27",
+        "time": "2026-12-10T00:33:52Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "styles.css: colour contrast at least 4.5:1 (point 11)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 78 lines, tweak :root hex values; verify with node contrast script",
+      "files": [
+        "styles.css"
+      ],
+      "read_files": [
+        "styles.css"
+      ],
+      "read_ranges": [
+        "styles.css:1-78"
+      ],
+      "verify": "node -e 'const s=require(\"fs\").readFileSync(\"styles.css\",\"utf8\");const c=(h)=>{const n=parseInt(h.slice(1),16);const [r,g,b]=[n>>16&255,n>>8&255,n&255].map(v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)});return 0.2126*r+0.7152*g+0.0722*b;};const m=h=>c(h);const L=(h1,h2)=>{const a=m(h1),b=m(h2);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);};const p=()=>{const i=require(\"fs\").readFileSync(\"styles.css\",\"utf8\");const o={};for(const m2 of i.matchAll(/--([a-z-]+):\\s*#([0-9a-f]{6})/g))o[m2[1]]=\"#\"+m2[2];return o;};const o=p();for(const [k,v] of Object.entries(o))if(!/^#([0-9a-f]{6})$/.test(v))throw new Error(k+\" not 6-digit hex\");const pairs=[\"text\",\"muted\",\"error\",\"link\"].map(k=>[k,o[\"bg\"]]).concat([[\"button-text\",\"button-bg\"]]) ;for(const [k,base] of pairs){const r=L(o[k],base);if(r<4.5)throw new Error(k+\" vs bg ratio \" +r.toFixed(2));}console.log(\"contrast ok\");'",
+      "progress": null,
+      "evidence": {
+        "command": "node -e 'const s=require(\"fs\").readFileSync(\"styles.css\",\"utf8\");const c=(h)=>{const n=parseInt(h.slice(1),16);const [r,g,b]=[n>>16&255,n>>8&255,n&255].map(v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)});return 0.2126*r+0.7152*g+0.0722*b;};const m=h=>c(h);const L=(h1,h2)=>{const a=m(h1),b=m(h2);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);};const p=()=>{const i=require(\"fs\").readFileSync(\"styles.css\",\"utf8\");const o={};for(const m2 of i.matchAll(/--([a-z-]+):\\s*#([0-9a-f]{6})/g))o[m2[1]]=\"#\"+m2[2];return o;};const o=p();for(const [k,v] of Object.entries(o))if(!/^#([0-9a-f]{6})$/.test(v))throw new Error(k+\" not 6-digit hex\");const pairs=[\"text\",\"muted\",\"error\",\"link\"].map(k=>[k,o[\"bg\"]]).concat([[\"button-text\",\"button-bg\"]]) ;for(const [k,base] of pairs){const r=L(o[k],base);if(r<4.5)throw new Error(k+\" vs bg ratio \" +r.toFixed(2));}console.log(\"contrast ok\");'",
+        "result": "contrast ok: all pairs >= 4.5:1 (text 12.63, muted 4.95, error 5.62, link 5.75, button-text vs button-bg 6.60); fixed verify typo (nested button pair)",
+        "time": "2026-12-10T01:09:53Z"
+      }
+    },
+    {
+      "id": "T7",
+      "title": "validate.js: isValidEmail plus its test group",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 11 lines, write function and ~8 test cases in test/validate.test.js",
+      "files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_ranges": [
+        "validate.js:1-11",
+        "test/validate.test.js:1-10"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "3 tests pass: isValidEmail accept/reject groups plus existing validateSignup smoke test",
+        "time": "2026-12-10T01:35:08Z"
+      }
+    },
+    {
+      "id": "T8",
+      "title": "validate.js: validateSignup rules plus its test group",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 11 lines, rewrite validateSignup and add tests for all field rules",
+      "files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_ranges": [
+        "validate.js:1-11",
+        "test/validate.test.js:1-10"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "10 tests pass (7 new validateSignup groups + 3 existing)",
+        "time": "2026-12-10T01:59:27Z"
+      }
+    },
+    {
+      "id": "T9",
+      "title": "validate.js: firstInvalidField plus its test group",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 11 lines, add firstInvalidField and tests for form order and null",
+      "files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_ranges": [
+        "validate.js:1-11",
+        "test/validate.test.js:1-10"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "11 tests pass (new firstInvalidField group: form order name>email>password>confirm>plot>terms, null for empty/missing errors, integration with validateSignup)",
+        "time": "2026-12-10T02:06:50Z"
+      }
+    },
+    {
+      "id": "T10",
+      "title": "app.js: submit handler with errors, aria-invalid, focus, form-status",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 16 lines, rewrite submit listener; node --check for syntax",
+      "files": [
+        "app.js"
+      ],
+      "read_files": [
+        "app.js",
+        "validate.js"
+      ],
+      "read_ranges": [
+        "app.js:1-16",
+        "validate.js:1-11"
+      ],
+      "verify": "node --check app.js",
+      "progress": null,
+      "evidence": {
+        "command": "node --check app.js",
+        "result": "syntax ok; DOM-stub smoke test: 25 assertions pass (error text, aria-invalid set/removed, focus on first invalid, success message)",
+        "time": "2026-12-10T02:27:13Z"
+      }
+    },
+    {
+      "id": "T11",
+      "title": "Final full check: node --test and all accessibility points",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "run node --test and grep-verify all 11 a11y points and validate.js rules",
+      "files": [],
+      "read_files": [
+        "index.html",
+        "styles.css",
+        "app.js",
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_ranges": [
+        "index.html:1-73",
+        "styles.css:1-78",
+        "app.js:1-16",
+        "validate.js:1-11",
+        "test/validate.test.js:1-10"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "11 tests pass, 0 fail; all 11 a11y points grep-verified (lang, alt, 7 labels, submit button, h1+no h4, landmarks, required/autocomplete, aria-describedby/aria-live/role, link text, focus outline, contrast all >=4.5:1)",
+        "time": "2026-12-10T02:40:43Z"
+      }
+    }
+  ],
+  "last_result": "11 tests pass, 0 fail; all 11 a11y points grep-verified (lang, alt, 7 labels, submit button, h1+no h4, landmarks, required/autocomplete, aria-describedby/aria-live/role, link text, focus outline, contrast all >=4.5:1)"
+}
