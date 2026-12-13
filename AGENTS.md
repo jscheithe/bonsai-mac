@@ -40,3 +40,16 @@ Where things go: a pass's analysis in `evals/passes/<suite>/<pass>/analysis.md`
 (the tables are its `report.md`); numbers behind a default in
 docs/measurements.md; what the model can do in evals/capabilities.md; user-facing
 changes in CHANGELOG.md under the version's existing subsections.
+
+## Before the clean runs
+
+Jakob plans clean runs of every suite on his Mac before others contribute. Before
+that pass, and only then (earlier would break comparison with the experiment
+runs):
+
+- Remove the "Process" sections from the three parson prompts
+  (`evals/problems/parson-*/PROMPT.md`): written for single sessions, they list
+  the tests to write and so hand T0 its plan. Every behaviour a hidden test
+  checks must stay in the prompt.
+
+Then don't change problems between passes.
