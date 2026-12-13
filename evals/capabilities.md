@@ -80,4 +80,5 @@ examples, not rates. Sources: the pass analyses in `evals/passes/dev/` and
   Flash) haven't run yet.
 - Whether 0.5.1's planning change (a first test in each implementation task) ends
   the throwaway checking, and what it costs in task size.
-- Vague requests: every problem here is a precise spec.
+- Vague requests: every problem but one is a precise spec, and that one
+  (ledger-import-vague, suite `16g-vague-prompt`) has no run yet.

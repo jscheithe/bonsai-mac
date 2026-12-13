@@ -1,29 +1,28 @@
-# The hard problems on a 16 GB Mac: JSON Pointer and all six JSON Patch
-# operations for parson (124 hidden tests; 5-11 h per run), and a Python
-# package to design (orderdesk-refactor, 71 hidden tests). Needs Pi.
+# How far does the task loop carry a job larger than one window? JSON Pointer
+# and all six JSON Patch operations for parson (124 hidden tests), and a Python
+# package to design (orderdesk-refactor, 71 hidden tests). About 10-11 h, at
+# most 20. Needs Pi.
 #
 # Start or continue:  bonsai eval run 16g-hard
 # Progress:           bonsai eval list 16g-hard
 #
-# Reboot first and keep other apps closed, as for 16g-defaults.
+# Reboot first and keep other apps closed, as for 16g-defaults. One run is one
+# sample: json-patch has taken 5.4 to 7.2 h on the same profile, so a second
+# pass is the repeat.
 
-# 1. `bonsai task`'s default. parson-json-pointer's tasks fit `fast`'s 48K
-#    (one restart at full context in harness-16g); do a larger job's tasks?
-parson-json-patch -p fast --harness pi
+# 1. The hard problem on `bonsai task`'s default: parson-json-pointer's tasks fit
+#    `fast`'s 48K; do a larger job's tasks? (5.4-7.2 h in the dev passes)
+parson-json-patch -p fast --harness pi --max-minutes 720
 
 # 2. Not parson, not C: restructure a procedural Python module into six
 #    modules with one job each (abstract bases, injected clock and repository,
 #    one-way imports), then add JSON storage. The plan has to follow the
 #    layers, and later tasks build on classes earlier sessions wrote; partial
-#    work scores partially. Expected between the medium problem and the hard
-#    one: 3-6 h on `fast`.
-orderdesk-refactor -p fast --harness pi
+#    work scores partially (3.8 h in the dev passes).
+orderdesk-refactor -p fast --harness pi --max-minutes 480
 
-# 3. The hard problem on `long`: 11.2 h and 123/124 in its first run, against
-#    5.4 h and 124/124 on `fast`. A second sample, last because it is the
-#    longest; stop the pass before it if you don't need it.
-parson-json-patch -p long --harness pi
-
-# Not a line any more: `fast64` (f16 at 64K) crashed a 16 GB Mac on this problem.
-# Run it by hand only on an idle Mac with a still desktop:
+# Not lines, by hand if you need them: the hard problem on `long` (11.2 h and
+# 123/124 in its one dev run), and on `fast64` (f16 at 64K), which crashed a
+# 16 GB Mac on this problem (only on an idle Mac with a still desktop):
+#   bonsai eval run parson-json-patch -p long --harness pi
 #   bonsai eval run parson-json-patch -p fast64 --harness pi

@@ -1,0 +1,23 @@
+# One session or the task loop? On jobs that fit one window, how far does a
+# single session get, and how much faster is it? Each line is one session on
+# `fast`, the task default's profile, so the mode is the only difference to the
+# task runs of the same problems (parson-array-find in 16g-defaults, the others
+# in 16g-variety). About 5-6 h, at most 20. Needs Pi, and Node for signup-a11y.
+#
+# Start or continue:  bonsai eval run 16g-single-session
+# Progress:           bonsai eval list 16g-single-session
+#
+# Reboot first and keep other apps closed, as for 16g-defaults. One run is one
+# sample: a second pass is the repeat. In the dev passes, signup-a11y took 1.2 h
+# in one session against 3.3-3.5 h in the loop, with the same score; one
+# sqlite-reports session read seed.sql whole and had no room left (0/32), which
+# 0.5.1's reading rules for single sessions address.
+
+# 1. One session per problem, ending at a full context instead of compacting
+#    (status `stopped`): the window decides how far it gets, and the time
+#    limit only stops a session that is stuck.
+parson-array-find --mode single -p fast --harness pi --no-compact --max-minutes 240
+sqlite-reports --mode single -p fast --harness pi --no-compact --max-minutes 240
+signup-a11y --mode single -p fast --harness pi --no-compact --max-minutes 240
+semver-tests --mode single -p fast --harness pi --no-compact --max-minutes 240
+sales-report --mode single -p fast --harness pi --no-compact --max-minutes 240

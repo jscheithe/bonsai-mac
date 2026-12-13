@@ -125,17 +125,27 @@ bonsai eval run 16g-defaults --new   # start a new pass even if the last one is 
 bonsai eval run 16g-defaults --dry-run # what it would run
 ```
 
-| suite | what it compares |
-|---|---|
-| `16g-defaults` | **start here, the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 13). |
-| `16g-all` | every problem once on `bonsai task`'s default: one row per problem. About a day, up to two. |
-| `16g-hard` | the hard problem on the task default, the Python architecture problem on the default, and the hard problem on `long`. About 1–1.5 days; `fast64` is no longer a line (it crashed a 16 GB Mac). |
-| `16g-breadth` | beyond parson and C: SQL reports, an accessible page, a test suite, a data report and a vague request, each on the task default and in one session. About 14–24 h. |
-| `16g-profiles` | benchmarks of every built-in profile, no agent: after a macOS or llama.cpp update, or for a profile of your own. 5–6 h. |
-| `16g-harness` | Kilo vs Pi on the same profile, with repeats, on the medium and the easy problem. 1–1.5 days. |
-| `cloud-qwen3.8-27b` | the full-precision model Bonsai 2.5 compresses, so the cost of ternary compression shows |
-| `cloud-ternary-bonsai-2-27b` | Bonsai 2, the previous release |
-| `cloud-deepseek-v4.1-flash-1017` | a much larger, inexpensive model as a reference point for the setup itself |
+Each suite answers one question, and a run line is in one suite only, except
+that `16g-harness` repeats `16g-defaults`' Pi run of parson-json-pointer, since
+it compares the two harnesses within one pass. One run is one sample (identical
+runs have differed by two hours and a few hidden tests), so a suite doesn't
+repeat its lines: another pass is the repeat.
+
+| suite | the question | time |
+|---|---|---|
+| `16g-defaults` | **start here, the one to run and share**: what do bonsai's defaults do on this Mac? Benchmarks of both default profiles, the easy problem in one session and in the loop, the medium problem in the loop. | one night, 6–7 h (at most 13) |
+| `16g-profile-benchmarks` | how fast is each built-in profile, and how much memory does it take? No agent: after a macOS or llama.cpp update, or for a profile of your own. | 5–6 h |
+| `16g-variety` | does the task loop work on more than a C function? SQL reports, an accessible page, a test suite and a data report on the task default. | 10–11 h (32) |
+| `16g-single-session` | on jobs that fit one window, how far does one session get, and how much faster is it than the loop? The easy problem and `16g-variety`'s four, one session each on the same profile. | 5–6 h (20) |
+| `16g-vague-prompt` | how much of what a user expects does the agent do when the prompt doesn't say it? `ledger-import-vague` on the task default. | at most 4 h |
+| `16g-hard` | how far does the loop carry a job larger than one window? The hard problem and the Python architecture problem on the task default. | 10–11 h (20) |
+| `16g-harness` | Kilo or Pi? The easy problem in one session on `long`, the medium one in the loop on `fast`, on each harness. After either harness changes a lot. | 8–10 h (22) |
+| `cloud-qwen3.8-27b` | what does the ternary compression cost? The full-precision model Bonsai 2.5 compresses, on the three parson problems. | |
+| `cloud-ternary-bonsai-2-27b` | what did Bonsai 2 → 2.5 improve? | |
+| `cloud-deepseek-v4.1-flash-1017` | how far does the same setup get with a much larger, inexpensive model? | |
+
+Times are medians of the dev runs on the M1 Pro; the number in brackets is the
+sum of the lines' time limits.
 
 The `16g-` suites are made for a 16 GB Mac; a Mac with more memory gets its own
 (`24g-…`, `32g-…`; see [Sharing your results](#sharing-your-results)). The cloud
@@ -145,11 +155,13 @@ suites need no local model.
 has runs is never renamed or deleted: it moves to `suites/legacy/`, whose first
 comment line says what replaced it. `bonsai eval list`, `report` and `info`
 still find it, and an unfinished pass can be finished; no new pass starts.
-In 0.5.1, `local-16g` became `16g-defaults` and `hard-16g` became `16g-hard`
-(same lines), `breadth-16g` became `16g-breadth`, and the cloud suites got the
-`cloud-` prefix; `debug-16g`, `harness-16g` and `next-16g` answered their
-questions (their passes' `analysis.md`) and were retired, with their benchmarks
-kept in `16g-profiles` and the harness comparison in `16g-harness`.
+In 0.5.1, `local-16g` became `16g-defaults` and `hard-16g` became `16g-hard`,
+and the cloud suites got the `cloud-` prefix; `debug-16g`, `harness-16g` and
+`next-16g` answered their questions (their passes' `analysis.md`) and were
+retired, with their benchmarks kept in `16g-profile-benchmarks` and the harness
+comparison in `16g-harness`. Before their first clean pass, `16g-all` (every
+problem once) and `16g-breadth` were split into the suites above, one question
+each.
 
 The cloud suites cost money, need no local model and can run in a second
 terminal. A suite can define profiles for its own runs, and the price of a cloud

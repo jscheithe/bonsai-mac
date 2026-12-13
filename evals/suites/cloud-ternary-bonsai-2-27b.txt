@@ -16,11 +16,11 @@
 # Kilo reports what each run actually cost, in report.md and `bonsai eval list`.
 price kilo/prism-ml/ternary-bonsai-2-27b {"input": 0.075, "output": 0.50, "cache_read": 0.0375}
 
-# 1. Easy: what the task loop costs on a job one session handles easily
+# 1. Easy: one function (15 hidden tests)
 parson-array-find --mode single -m kilo/prism-ml/ternary-bonsai-2-27b
 
-# 2. Medium: the reference job
+# 2. Medium: the reference job, JSON Pointer (44)
 parson-json-pointer --mode single -m kilo/prism-ml/ternary-bonsai-2-27b
 
-# 3. Hard: how far one session gets, then the task loop
+# 3. Hard: JSON Pointer and JSON Patch (124): how far one session gets
 parson-json-patch --mode single -m kilo/prism-ml/ternary-bonsai-2-27b

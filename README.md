@@ -161,7 +161,7 @@ Results from other Macs help most: every number here so far comes from one 16 GB
    one night of the defaults, comparable across Macs. `bonsai eval list` lists the other suites.
 2. **Make suites for your Mac.** With 24 or 32 GB, larger windows and f16 caches become possible:
    add profiles with `bonsai profile add` (or `profile` lines in a suite), benchmark them (`bench`
-   lines, like `16g-profiles`), and copy a suite to your size, say `16g-defaults.txt` to
+   lines, like `16g-profile-benchmarks`), and copy a suite to your size, say `16g-defaults.txt` to
    `32g-defaults.txt`. Your coding agent can do this from [evals/README.md](evals/README.md) and
    [measurements](docs/measurements.md).
 3. **Analyse and share.** `bonsai eval report <suite>` writes the pass's report, `bonsai eval

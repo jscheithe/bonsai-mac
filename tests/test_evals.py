@@ -1366,6 +1366,23 @@ class CollectionInRepoTests(IsolatedTest):
         self.assertEqual(suites.names(self.ROOT)[0], suites.FIRST)
         self.assertTrue(all(n.startswith(("16g-", "cloud-")) for n in suites.names(self.ROOT)))
 
+    def test_local_suite_lines_name_their_harness_and_time_limit_and_appear_once(self):
+        # A pass takes the harness bonsai picks for lines without --harness, and a line
+        # without --max-minutes gets 24 hours; a line in two suites runs twice in a clean
+        # round. 16g-harness compares within one pass, so it repeats 16g-defaults' Pi run.
+        from bonsai.evals import suites
+        settings = Settings.load()
+        seen = {}
+        for name in sorted(suites.names(self.ROOT), key=lambda n: n == "16g-harness"):
+            for e in suites.parse(self.ROOT, name, settings, check_models=False).entries:
+                if e.kind != "run" or e.model:
+                    continue
+                self.assertRegex(e.text, r"--harness \w+", f"{name}: {e.text}")
+                self.assertGreater(e.max_minutes, 0, f"{name}: {e.text}")
+                if name != "16g-harness":
+                    self.assertNotIn(e.key, seen, f"{name} and {seen.get(e.key)}: {e.text}")
+                seen[e.key] = name
+
     def test_list_on_every_problem_and_suite(self):
         from bonsai.evals import collection, info, suites
         settings = Settings.load()

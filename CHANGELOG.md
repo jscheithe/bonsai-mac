@@ -22,12 +22,13 @@ and can't do.
 
 ### Upgrading
 
-- Suites were renamed: `local-16g` is now `16g-defaults`, `hard-16g` is
-  `16g-hard`, `breadth-16g` is `16g-breadth`, and the cloud suites start with
-  `cloud-`. The old files with runs are in `evals/suites/legacy/`, where
-  `bonsai eval list` and `report` find them and an unfinished pass
-  can be finished (`bonsai eval run hard-16g` continues its open pass); new
-  passes start with the new names. A suite you copied from `local-16g` keeps
+- Suites were renamed and regrouped, one question each: `local-16g` is now
+  `16g-defaults`, `hard-16g` is `16g-hard`, the cloud suites start with
+  `cloud-`, and `breadth-16g`'s lines are in `16g-variety`,
+  `16g-single-session` and `16g-vague-prompt`. The old files with runs are in
+  `evals/suites/legacy/`, where `bonsai eval list` and `report` find them and
+  an unfinished pass can be finished (`bonsai eval run hard-16g` continues its
+  open pass); new passes start with the new names. A suite you copied from `local-16g` keeps
   working under its own name.
 - Reinstall from the clone after pulling (`uv tool install --editable .
   --force`): bonsai warns when the checkout differs from the code it runs.
@@ -233,18 +234,32 @@ and can't do.
     what a user would expect without being told: the samples and unseen
     formats, safe failure, no duplicates on a second import, tests and the
     README. Scored by group; where two answers are reasonable, both pass.
-- Suites have clearer names, and one to start with. The 16 GB ones start with
-  `16g-` (bigger Macs get `24g-…`, `32g-…`), the cloud ones with `cloud-`.
-  `bonsai eval list` shows `16g-defaults` first and marks it: one night of the
-  defaults, the numbers to share (was `local-16g`, same lines). `16g-hard` (was
-  `hard-16g`) no longer has the `fast64` line, which crashed the Mac, and runs
-  `long` last; `16g-breadth` (was `breadth-16g`) keeps its lines. New:
-  `16g-all`, every problem once on the task default; `16g-profiles`, benchmarks
-  of every built-in profile (from `debug-16g`); `16g-harness`, Kilo against Pi
-  on the same profile, with `--harness` on every line so a new pass doesn't run
-  Kilo's lines on Pi. `debug-16g`, `harness-16g` and `next-16g` answered their
-  questions and are retired. The cloud suites' descriptions say they run the
-  three parson problems, not all of them.
+- Suites have clearer names, one question each, and one to start with. The
+  16 GB ones start with `16g-` (bigger Macs get `24g-…`, `32g-…`), the cloud
+  ones with `cloud-`. A run line is in one suite only (`16g-harness` repeats
+  one to compare within a pass), and no suite repeats a line: one run is one
+  sample, and another pass is the repeat. A clean pass of
+  every 16 GB suite takes about 50 h instead of about 110.
+  - `16g-defaults`, listed first and marked: one night of the defaults, the
+    numbers to share (was `local-16g`, same lines).
+  - `16g-profile-benchmarks`: every built-in profile benchmarked (from
+    `debug-16g`).
+  - `16g-variety`: does the task loop work on more than a C function?
+    sqlite-reports, signup-a11y, semver-tests and sales-report.
+  - `16g-single-session`: how far one session gets on the same jobs and the
+    easy parson problem, on the same profile as the loop.
+  - `16g-vague-prompt`: ledger-import-vague in the loop.
+  - `16g-hard` (was `hard-16g`): parson-json-patch and orderdesk-refactor on
+    `fast`; `long` and `fast64`, which crashed the Mac, are commands in a
+    comment.
+  - `16g-harness`: Kilo against Pi, parson-array-find in one session on `long`
+    and parson-json-pointer in the loop on `fast`, with `--harness` on every
+    line so a new pass doesn't run Kilo's lines on Pi.
+
+  `debug-16g`, `harness-16g` and `next-16g` answered their questions and are
+  retired, and so are `16g-all` and `16g-breadth`, whose lines the suites above
+  took over. The cloud suites' descriptions say they run the three parson
+  problems in one session each.
 - Retired suites: runs and passes record their suite's name, so a suite with
   runs moves to `evals/suites/legacy/` instead of being renamed or deleted.
   `bonsai eval list`, `report` and tab completion still find it, and an

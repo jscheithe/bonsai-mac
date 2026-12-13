@@ -1,25 +1,25 @@
-# Kilo or Pi: the same jobs on the same profile, so the harness is the only
-# difference. harness-16g answered it for Pi 1.8 and Kilo 7 (Pi became the
-# default, passes/harness-16g/); run this after either changes a lot. About
-# 1-1.5 days; lines are in order of priority.
+# Kilo or Pi? Each job runs on both with the same profile, so the harness is
+# the only difference. harness-16g answered it for Pi 1.8 and Kilo 7 (Pi became the
+# default, passes/dev/harness-16g/); run this after either changes a lot.
+# About 8-10 h, at most 22.
 #
 # Start or continue:  bonsai eval run 16g-harness
 # Progress:           bonsai eval list 16g-harness
 #
 # Needs both Pi and Kilo (`bonsai setup --harness kilo` adds Kilo). Reboot first
-# and keep other apps closed, as for 16g-defaults. Both run on `long`: Kilo's
-# ~15K prompt leaves too little of `fast`'s 48K.
+# and keep other apps closed, as for 16g-defaults. One run is one sample: in
+# debug-16g two identical runs differed by 3 sessions and one hidden test, so a
+# smaller difference is noise; a second pass is the repeat.
 
-# 1. The reference job on each harness (5.9-8.9 h each in harness-16g)
-parson-json-pointer -p long --harness kilo
-parson-json-pointer -p long --harness pi
+# 1. The easy problem in one session: what each harness's prompt and tools cost.
+#    On `long`: with Kilo's ~15K prompt, one session reached 41-49K in the dev
+#    runs, past `fast`'s 48K window (Pi: 38K).
+parson-array-find --mode single -p long --harness kilo --max-minutes 240
+parson-array-find --mode single -p long --harness pi --max-minutes 240
 
-# 2. Repeats: two identical runs differed by 3 sessions and one hidden test in
-#    debug-16g. A difference smaller than that is noise.
-parson-json-pointer -p long --harness kilo
-parson-json-pointer -p long --harness pi
-
-# 3. The small job: how much of it is overhead (planning, session start-up,
-#    reading the harness's prompt)?
-parson-array-find -p long --harness kilo
-parson-array-find -p long --harness pi
+# 2. The reference job in the task loop on `fast`, the task default with Pi.
+#    Tight for Kilo, whose task default is `long`: its one dev run on `fast` took
+#    4.2 h, 42/44, with 3 sessions ending at a full context. The Pi line is also
+#    in 16g-defaults; here both sides run in the same pass.
+parson-json-pointer -p fast --harness kilo --max-minutes 420
+parson-json-pointer -p fast --harness pi --max-minutes 420

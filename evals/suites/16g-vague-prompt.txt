@@ -1,0 +1,17 @@
+# How much of what a user expects does the agent do when the prompt doesn't say
+# it? ledger-import-vague asks to "sort out the import" of a small expense book,
+# with two failing exports as samples, and scores 20 checks by group: the
+# samples and unseen formats, safe failure, no duplicates on a second import,
+# tests and the README. `bonsai task`'s default, so T0 turns the request into
+# the plan. No run yet; at most 4 h. Needs Pi.
+#
+# Start or continue:  bonsai eval run 16g-vague-prompt
+# Progress:           bonsai eval list 16g-vague-prompt
+#
+# Reboot first and keep other apps closed, as for 16g-defaults. One run is one
+# sample: a second pass is the repeat. One session is not a line: a vague
+# request needs the planning more than a precise one. To try it anyway:
+#   bonsai eval run ledger-import-vague --mode single -p fast --harness pi --no-compact
+
+# 1. The task loop on the vague request
+ledger-import-vague -p fast --harness pi --max-minutes 240
