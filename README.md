@@ -143,11 +143,10 @@ What we learned running a 27B model on a 16 GB Mac for days on end; the numbers 
 | `bonsai code [dir]` | open the agent on the local model (`-p fast`, `--harness kilo`) |
 | `bonsai task ["goal"]` | plan a big job and work through it; alone: resume |
 | `bonsai steer "…"` | tell the working agent something, without stopping it |
-| `bonsai status` · `watch` | server, memory and the task · follow the running task |
-| `bonsai profiles` · `bench` | profiles with memory and speed · measure them on your Mac |
-| `bonsai profile add` · `edit` · `remove` | your own profiles in config.json, asked for value by value |
-| `bonsai start` · `stop` | start the model server · free its memory |
-| `bonsai eval …` | repeatable agent runs to compare models and settings ([evals/](evals/README.md)); `bonsai eval run 16g-defaults` measures the defaults overnight, to share |
+| `bonsai watch` · `status` | follow the running task · server, memory and the task here |
+| `bonsai eval list` · `run` · `report` | problems and suites · run them unattended · their report ([evals/](evals/README.md)); `bonsai eval run 16g-defaults` measures the defaults overnight, to share |
+| `bonsai profile` · `bench` | profiles with memory and speed (`profile add` makes your own) · measure them on your Mac |
+| `bonsai start` · `stop` | start the model server (code and task do it themselves) · free its memory |
 
 Every command has `--help`; `bonsai --help` lists the rest.
 

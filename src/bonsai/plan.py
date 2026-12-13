@@ -265,7 +265,7 @@ class Plan:
             write_text_safe(gi, self.project, "logs/\nlock\narchive/\n")
 
     def archive(self) -> Path:
-        """Move the current plan aside (for `bonsai task --restart`)."""
+        """Move the current plan aside (for `bonsai task --new`)."""
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         dest = self.dir / "archive" / stamp
         src_fd = open_dir(self.project, self.dir)

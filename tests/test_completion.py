@@ -39,7 +39,9 @@ class CompletionTests(IsolatedTest):
         self.assertIn("eval", self.names(""))
         self.assertNotIn("checkpoint", self.names(""))               # the agent's command
         self.assertEqual(self.names("ev"), ["eval"])
-        self.assertIn(["start", "start the server (and load a profile)"], self.complete("st"))
+        self.assertIn(["stop", "stop the server and free the memory"], self.complete("st"))
+        self.assertNotIn("autostart", self.names(""))
+        self.assertNotIn("summary", self.names("eval", ""))         # now part of `eval report`
         self.assertIn("run", self.names("eval", ""))
         self.assertIn("report", self.names("help", "eval", ""))      # `bonsai help eval …` too
         self.assertNotIn("suite", self.names("eval", ""))
@@ -57,7 +59,9 @@ class CompletionTests(IsolatedTest):
         self.assertIn("--mode", self.names("eval", "run", "x", "--mo"))
         self.assertEqual(self.names("eval", "run", "x", "--mode", ""), ["multi", "single"])
         self.assertEqual(self.names("code", ""), ["__dirs__"])        # the shell completes folders
-        self.assertEqual(self.names("autostart", ""), ["on", "off", "status"])
+        self.assertEqual(self.names("profile", ""), ["add", "edit", "remove", "reset"])
+        self.assertIn("--effort", self.names("task", "--e"))
+        self.assertNotIn("--variant", self.names("task", "--"))      # the old name works, unlisted
         self.assertEqual(self.names("completion", ""), ["zsh", "bash"])
 
     def test_setup_shows_how_and_uninstall_cleans_up(self):

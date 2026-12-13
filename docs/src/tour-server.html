@@ -5,7 +5,7 @@ survives logouts and crashes. The code is in [[server.py]], with the profile tab
 
 <h2 id="profile-to-command">From a profile to a command line</h2>
 <p>A [[config.Profile]] is a frozen dataclass: context size, KV cache type, Kilo's output reserve, a reasoning
-budget, sampling values, and the measured memory and speed shown by <code>bonsai profiles</code>.
+budget, sampling values, and the measured memory and speed shown by <code>bonsai profile</code>.
 [[server.server_command]] turns one into llama-server arguments:</p>
 <pre><code>llama-server -m &lt;model.gguf&gt; --host 127.0.0.1 --port ${PORT} --alias bonsai-long \
   -c 98304 -ctk q4_0 -ctv q4_0 \
@@ -28,7 +28,7 @@ budget, sampling values, and the measured memory and speed shown by <code>bonsai
 </tbody></table>
 <p>[[server.swap_config]] wraps one such command per profile into llama-swap's YAML. <code>${PORT}</code> is left
 for llama-swap to fill in (children get ports from [[server.CHILD_PORT_START]]); <code>ttl</code> unloads a model
-after <code>idle_unload_minutes</code> without requests; <code>--only</code> writes a config with just one profile,
+after <code>idle_unload_minutes</code> without requests; <code>--pin</code> writes a config with just one profile,
 so nothing can swap it out during a long run.</p>
 
 <h2 id="start-stop">Start, load, stop</h2>
@@ -54,14 +54,15 @@ so nothing can swap it out during a long run.</p>
     served yet. [[preflight.ensure_server]] notices it in <code>/v1/models</code> and restarts llama-swap
     ([[preflight.restart_server]]), but only if no other task run uses the server and it isn't pinned.</li>
   <li>A plain <code>bonsai start</code> never restarts a running server (that could cut off a running task);
-    <code>--restart</code> or a different <code>--only</code> does ([[cli.cmd_start]]).</li>
+    <code>--restart</code> or a different <code>--pin</code> does ([[cli.cmd_start]]).</li>
 </ul>
 
 <h2 id="autostart">Login item</h2>
-<p><code>bonsai autostart on</code> writes a launchd agent ([[server.launch_agent_plist]]) that runs
-<code>bonsai start --foreground</code> at login. That command execs llama-swap in place
-([[server.run_foreground]]), so launchd supervises llama-swap directly: <code>KeepAlive</code> with
-<code>SuccessfulExit = false</code> restarts it after a crash but not after <code>bonsai stop</code>.</p>
+<p>Before 0.5.1, <code>bonsai autostart on</code> wrote a launchd agent that runs <code>bonsai start
+--foreground</code> at login, which execs llama-swap in place ([[server.run_foreground]]). It was dropped because
+<code>code</code>, <code>task</code> and <code>eval</code> start the server when they need it, and at login it
+loaded no model. An old login item keeps working; <code>bonsai stop</code> and <code>bonsai uninstall</code>
+remove it ([[server.autostart_off]]).</p>
 
 <h2 id="memory">Reading memory</h2>
 <p>[[server.memory]] runs <code>vm_stat</code> and <code>sysctl</code>, and [[server.parse_memory]] turns the output

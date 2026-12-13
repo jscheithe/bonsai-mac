@@ -106,12 +106,15 @@ def _yes_no(text: str, p: Profile) -> bool:
     raise Invalid("yes or no")
 
 
+USE_MAX = 32   # the profile table fits 100 columns
+
+
 def _use(text: str, p: Profile) -> str:
     value = " ".join(text.split())
     if not value:
         raise Invalid("a few words on when to use it")
-    if len(value) > 80:
-        raise Invalid("80 characters at most; `bonsai profiles` shows it in a column")
+    if len(value) > USE_MAX:
+        raise Invalid(f"{USE_MAX} characters at most; `bonsai profile` shows it in a column")
     return value
 
 
@@ -141,7 +144,7 @@ FIELDS = (
           _ubatch, lambda v: str(v) if v else "default"),
     Field("experimental", "Experimental", "warned about, never a default", _yes_no,
           lambda v: "yes" if v else "no"),
-    Field("use", "When to use it", "a few words for `bonsai profiles`", _use),
+    Field("use", "When to use it", "a few words for `bonsai profile`", _use),
 )
 KEYS = tuple(f.key for f in FIELDS)
 

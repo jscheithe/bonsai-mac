@@ -89,7 +89,7 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
 <code>run.json</code>, or the runs it is given by name, including their Kilo sessions. The working copies hold files the
 agent wrote, so [[evals.clean._remove_tree]] removes links instead of following them, and makes folders the agent made
 read-only writable again (never through a link).</p>
-<p><code>bonsai eval report &lt;run&gt;</code> ([[evals.report.report_cmd]]) reruns steps 6–7 on an existing run; <code>bonsai eval report --all</code> ([[evals.report.report_all]]) does it for every finished run that has no <code>report.md</code> yet, or with <code>--force</code> for every finished run.</p>
+<p><code>bonsai eval report &lt;run&gt;</code> ([[evals.report.report_cmd]]) reruns steps 6–7 on an existing run; <code>bonsai eval report</code> without a run ([[evals.report.report_all]]) does it for every finished run that has no <code>report.md</code> yet, or with <code>--force</code> for every finished run. Every report also rewrites the page of all runs (below).</p>
 
 <h2 id="checks">Running checks safely</h2>
 <p>Checks build and run code the agent wrote, so [[evals.checks.run_checks]] runs them in a separate OS sandbox
@@ -139,7 +139,7 @@ runs are selected, it estimates their cost from earlier analyses with the same m
 so the actual cost is known before sending the rest.</p>
 
 <h2 id="summary">All runs in one page</h2>
-<p><code>bonsai eval summary</code> ([[evals.summary.write]]) writes <code>runs/README.md</code>: a section per machine
+<p>Every <code>bonsai eval report</code> ([[evals.summary.write]]) rewrites <code>runs/README.md</code>: a section per machine
 (the M1 Pro 16 GB first, [[evals.summary.FIRST_MACHINE]]) with the agent runs grouped by problem, mode and setup and the
 benchmarks by profile and prompt size, then every run in one table. It is counted from <code>run.json</code> and the
 benchmark files, with no date in it, so it changes only when the results do ([[evals.summary.render]]). It is a README
@@ -199,4 +199,4 @@ row that fail within [[evals.suites.QUICK_FAIL_SECONDS]] seconds, because that p
 than at a problem.</p>
 <p>A suite profile the running model server doesn't know yet is handled in [[preflight.ensure_server]]:
 [[preflight.restart_server]] restarts llama-swap with the new profile table, unless another task run is using the
-server, it is pinned with <code>--only</code>, or it wasn't started by <code>bonsai start</code>.</p>
+server, it is pinned with <code>--pin</code>, or it wasn't started by <code>bonsai start</code>.</p>

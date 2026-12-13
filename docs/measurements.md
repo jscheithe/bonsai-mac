@@ -381,7 +381,7 @@ template returns HTTP 400 instead.
 Effort changes one sentence at the top of the system prompt. `xhigh` asks the
 model to think carefully, validate assumptions and consider alternatives. `low`
 asks for brief thinking. `medium` adds nothing. `bonsai task` and eval runs pass
-`--variant high`, so they run at `xhigh`. `bonsai code` opens Kilo without a
+effort `high` (Kilo's `--variant high`), so they run at `xhigh`. `bonsai code` opens Kilo without a
 variant, so unless you pick one there, the request carries no effort and
 llama-server's `--reasoning-effort medium` applies.
 

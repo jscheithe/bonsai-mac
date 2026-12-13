@@ -13,32 +13,37 @@ from .config import Settings
 from .plan import Plan, PlanError
 
 COMMANDS = [
-    ("Start here", [
+    ("Work", [
         ("setup", "install the runtime, the model and an agent (Pi or Kilo)"),
         ("code [dir]", "open the agent on the local model in a project"),
         ('task ["goal"]', "work through a big job, one small task per session; alone: resume"),
-    ]),
-    ("While it works", [
-        ("status", "server, loaded model, memory, the task here"),
-        ("watch [--tui]", "follow the running task, from any terminal"),
         ('steer "message"', "tell the working agent something, without stopping it"),
-        ("clean [--all]", "delete the agent sessions task runs left behind"),
+        ("watch", "follow the running task, from any terminal"),
+        ("status", "server, loaded model, memory, the task here"),
     ]),
-    ("Model server", [
-        ("start [profile]", "start the server (and load a profile)"),
-        ("stop", "stop the server and free the memory"),
-        ("profiles", "context sizes and memory use"),
-        ("profile add|edit|remove", "your own profiles, asked for value by value"),
-        ("autostart [on|off]", "start the server at login (alone: is it on?)"),
+    ("Evaluate", [
+        ("eval list", "the problems and suites, and what their runs scored"),
+        ("eval run <suite>", "run real problems unattended, scored by hidden tests"),
+        ("eval report|analyze|share", "write a pass's report, have a model analyse it, share it"),
     ]),
-    ("Measure", [
+    ("Model", [
+        ("profile [add|edit|…]", "context sizes and memory use; your own profiles"),
         ("bench [profile…]", "speed and memory of each profile on this Mac"),
-        ("eval list|run|report|…", "repeatable agent runs and suites of them (see evals/)"),
+        ("start [profile]", "start the server (code and task start it themselves)"),
+        ("stop", "stop the server and free the memory"),
     ]),
-    ("Maintenance", [
+    ("More", [
+        ("clean", "delete the agent sessions task runs left behind"),
         ("completion zsh|bash", "tab completion for your shell (setup offers it)"),
         ("uninstall", "remove what setup installed (asks first)"),
     ]),
+]
+
+EXAMPLES = [
+    ("bonsai code", "the agent in this folder, for quick changes"),
+    ('bonsai task "Add JSON Pointer to parson.c; make test must pass"',
+     "a big job, planned and done one small task at a time"),
+    ("bonsai eval run 16g-defaults", "in a bonsai-mac clone: a night on the defaults, to compare"),
 ]
 
 
@@ -56,6 +61,13 @@ def print_help() -> None:
         for name, desc in rows:
             ui.say(f"    {ui.accent(name.ljust(HELP_COL))}{desc}")
         ui.say("")
+    ui.say(f"  {ui.style('Examples', 'trunk')}")
+    for cmd, note in EXAMPLES:
+        if len(cmd) >= HELP_COL:              # a long command gets its note on the next line
+            ui.say(f"    {ui.accent(cmd)}")
+            cmd = ""
+        ui.say(f"    {ui.accent(cmd.ljust(HELP_COL))}{ui.muted(note)}")
+    ui.say("")
     ui.say(f"  {ui.muted('Details:')} {ui.accent('bonsai <command> --help')}")
     ui.say("")
 
@@ -140,8 +152,8 @@ def cmd_stop(a, s: Settings) -> int:
         stopped = server.stop(s)
         sp.update(text="server stopped; model memory freed" if stopped else "server was not running")
     _stop_kilo_daemon()
-    if server.autostart_enabled():
-        ui.hint("autostart is on: it starts again at the next login (bonsai autostart off)")
+    if server.autostart_enabled() and server.autostart_off():
+        ui.ok("removed the login item: the server no longer starts at login")
     return 0
 
 
@@ -205,9 +217,7 @@ def cmd_status(a, s: Settings) -> int:
         pressure = {"warn": ui.warn_text("warn"), "critical": ui.error_text("critical")}.get(mem.pressure, mem.pressure)
         rows.append(("memory", f"{ui.gib(mem.wired)} wired {ui.DOT} {ui.gib(mem.free)} available {ui.DOT} "
                                f"swap {ui.gib(mem.swap_used)}" + (f" {ui.DOT} pressure {pressure}" if pressure else "")))
-    if cfg.is_mac():
-        rows.append(("autostart", "on" if server.autostart_enabled() else ui.muted("off")))
-    rows.append(("harness", _harness_line(s, a.verbose)))
+    rows.append(("harness", _harness_line(s)))
     from .runners import active_project
     here, running = Path.cwd(), active_project()
     plan = _plan_line(here)
@@ -225,7 +235,7 @@ def cmd_status(a, s: Settings) -> int:
     return 0
 
 
-def _harness_line(s: Settings, verbose: bool = False) -> str:
+def _harness_line(s: Settings) -> str:
     """`pi (used) · kilo`: the installed harnesses, the one runs use first."""
     from . import harness as harnesses
     try:
@@ -240,10 +250,6 @@ def _harness_line(s: Settings, verbose: bool = False) -> str:
             text += " " + ui.warn_text("(not set up · bonsai setup)")
         elif h is chosen:
             text += " " + ui.muted("(used" + ("" if s.harness == harnesses.AUTO else ", from config.json") + ")")
-        if h.name == "kilo" and verbose:
-            d = kilo.daemon_status(h.executable())
-            if d and d.get("running"):
-                text += " " + ui.muted(f"daemon {d['state']['url']}")
         bits.append(text)
     if not chosen.installed():
         bits.insert(0, ui.error_text(f"{chosen.name} (config.json) is not installed"))
@@ -265,15 +271,16 @@ def cmd_profiles(a, s: Settings) -> int:
         if p.name == s.task_profile_for(h.name):
             tags.append("task")
         tag = ui.leaf(" ← " + ", ".join(tags)) if tags else ""
-        use = (ui.warn_text("experimental") + "; " + p.use) if p.experimental else p.use
+        use = ui.shorten(p.use, 32)       # longer ones come from config.json files of before 0.5.1
+        use = (ui.warn_text("experimental") + "; " + use) if p.experimental else use
         rows.append([ui.accent(p.name), ui.ctx(p.context), p.kv, f"~{p.wired_gb:.1f} GB", p.decode,
                      ui.tokens(h.room(p)), use + tag])
     ui.table(["name", "context", "KV", "wired", "decode", "room", "use"], rows, align="lrlrlrl", indent=4)
     ui.say("")
-    ui.hint("wired = system wired memory with the model loaded (16 GB M1 Pro); keep it under ~13 GB.")
-    ui.hint(f"room  = tokens a task session has for its work with {h.title} (its prompt takes "
-            f"~{h.prompt_tokens // 1000}K; the session ends a step before the window is full).")
-    ui.hint(f"measure on your Mac: bonsai bench · change defaults in {ui.home_path(Settings.path())}")
+    ui.hint("wired: with the model loaded, on a 16 GB M1 Pro; keep it under ~13 GB")
+    ui.hint(f"room:  what a task session has for its work with {h.title}, whose prompt takes "
+            f"~{h.prompt_tokens // 1000}K")
+    ui.hint("measure on your Mac: bonsai bench · your own: bonsai profile add")
     ui.say("")
     return 0
 
@@ -281,9 +288,7 @@ def cmd_profiles(a, s: Settings) -> int:
 def cmd_profile(a, s: Settings) -> int:
     from . import profileedit
     if not a.profile_cmd:
-        for line in incomplete_lines(_subparser("profile")):
-            ui.say(line)
-        return 2
+        return cmd_profiles(a, s)
     if a.profile_cmd == "add":
         return profileedit.add(s, a.name, a.base or "")
     if a.profile_cmd == "edit":
@@ -316,7 +321,7 @@ def cmd_code(a, s: Settings) -> int:
         return 2
     if h.name == "kilo":
         if a.variant:
-            ui.hint("Kilo's TUI has no --variant; choose the reasoning effort there")
+            ui.hint("Kilo's TUI has no --effort; choose the reasoning effort there")
         if a.unsafe_no_sandbox:
             ui.hint("--unsafe-no-sandbox is for Pi; Kilo's TUI asks before it acts")
         ensure_target(s, target)                # also brings Kilo's provider up to date
@@ -350,7 +355,7 @@ def cmd_task(a, s: Settings) -> int:
         profile=a.profile or "", model=a.model or "", harness=a.harness or "",
         variant=a.variant, max_iter=a.max_iter,
         max_minutes=a.max_minutes,
-        commit=a.commit, verbose=a.verbose, keep_failed=a.keep_failed, use_daemon=not a.no_daemon,
+        commit=a.commit, verbose=a.verbose, keep_failed=a.keep_failed,
         unsafe_no_sandbox=a.unsafe_no_sandbox, assume_yes=a.yes,
     )
     if opts.goal.startswith("@") and Path(opts.goal[1:]).expanduser().is_file():
@@ -388,11 +393,7 @@ def cmd_steer(a, s: Settings) -> int:
     harness = run.get("harness") or harness_of(project) or "kilo"
     if harness != "pi":
         ui.fail("this run uses Kilo, which takes steering in its own view")
-        if run.get("daemon", True):
-            ui.hint("bonsai watch --tui, then type your message there")
-        else:
-            ui.hint("it was started with --no-daemon, so nothing can reach its sessions; "
-                    "stop it (Ctrl-C) and edit .bonsai/PLAN.md instead")
+        ui.hint("type it there: bonsai watch --tui")
         return 1
     message = " ".join(a.message).strip()
     if message == "-":
@@ -403,9 +404,7 @@ def cmd_steer(a, s: Settings) -> int:
     if len(message) > steer.MAX_CHARS:
         ui.warn(f"long message: only the first {steer.MAX_CHARS} characters go to the agent")
     steer.send(project, message)
-    ui.ok(f"sent to the agent in {ui.home_path(project)}")
-    ui.hint("it arrives after the agent's current tool calls; if this session is ending, the next one gets it")
-    ui.hint("follow the effect: bonsai watch")
+    ui.ok(f"sent; the agent gets it after its current tool call {ui.muted('(follow it: bonsai watch)')}")
     return 0
 
 
@@ -436,28 +435,8 @@ def cmd_bench(a, s: Settings) -> int:
     return bench.run(s, a.profiles, sizes, a.max_tokens)
 
 
-def cmd_autostart(a, s: Settings) -> int:
-    if a.state == "status":
-        on = server.autostart_enabled()
-        ui.ok("autostart is " + ("on: the server starts at login" if on else "off"))
-        ui.hint("turn it off: bonsai autostart off" if on else "start the server at login: bonsai autostart on")
-        return 0
-    try:
-        if a.state == "on":
-            path = server.autostart_on()
-            ui.ok(f"the server starts at login {ui.muted('(' + ui.home_path(path) + ')')}")
-            ui.hint("macOS may show a one-time 'background item added' notification")
-        else:
-            removed = server.autostart_off()
-            ui.ok("autostart off" + ("" if removed else " (it was not on)"))
-    except server.ServerError as exc:
-        ui.fail(str(exc))
-        return 1
-    return 0
-
-
 def cmd_eval(a, s: Settings) -> int:
-    from .evals import analyze, authoring, clean, collection, report, share, suites
+    from .evals import analyze, authoring, clean, collection, share, suites
     from .evals.collection import EvalError
     unsafe = bool(getattr(a, "unsafe_no_sandbox", False))
     try:
@@ -491,9 +470,6 @@ def cmd_eval(a, s: Settings) -> int:
                 from .evals import info
                 return info.problem_info(root, a.name, s)
             raise EvalError(f"no problem or suite `{a.name}`; see: bonsai eval list")
-        if a.eval_cmd == "summary":
-            from .evals import summary
-            return summary.write(root, check=a.check)
         if a.eval_cmd == "new":
             return authoring.new_problem(root, a.name, a.repo, a.commit, a.description)
         if a.eval_cmd == "check":
@@ -501,22 +477,7 @@ def cmd_eval(a, s: Settings) -> int:
         if a.eval_cmd == "run":
             return _eval_run(a, s, root, unsafe)
         if a.eval_cmd == "report":
-            if not a.all and not a.run:
-                for line in incomplete_lines(_subparser("eval", "report")):
-                    ui.say(line)
-                return 2
-            if a.all and a.run:
-                raise EvalError("name one run or suite, or --all for every run without a report")
-            if a.run and suites.exists(root, a.run):
-                from .evals import suitereport
-                return suitereport.write(root, a.run, s, run_ref=a.pass_ref or "")
-            if a.pass_ref:
-                raise EvalError(f"--pass goes with a suite; `{a.run}` is not one (see `bonsai eval list`)")
-            if a.force and not a.all:
-                raise EvalError("--force goes with --all (a named run is always reported again)")
-            if a.all:
-                return report.report_all(root, force=a.force, unsafe=unsafe)
-            return report.report_cmd(root, a.run, unsafe=unsafe)
+            return _eval_report(a, s, root, unsafe)
         if a.eval_cmd == "clean":
             if a.repos:
                 if a.force:
@@ -539,7 +500,28 @@ def cmd_eval(a, s: Settings) -> int:
     return 2
 
 
-PROBLEM_OPTIONS = (("mode", "--mode"), ("profile", "-p"), ("model", "-m"), ("variant", "--variant"),
+def _eval_report(a, s: Settings, root: Path, unsafe: bool) -> int:
+    """`bonsai eval report [run|suite]`: one run, a suite's pass, or every finished run without
+    a report; each also rewrites the page of every run (runs/README.md)."""
+    from .evals import report, suites, summary
+    from .evals.collection import EvalError
+    if a.all and a.run:
+        raise EvalError("name a run or suite, or nothing for every run without a report")
+    if a.run and suites.exists(root, a.run):
+        from .evals import suitereport
+        rc = suitereport.write(root, a.run, s, run_ref=a.pass_ref or "")
+    elif a.pass_ref:
+        raise EvalError(f"--pass goes with a suite; `{a.run or ''}` is not one (see `bonsai eval list`)")
+    elif a.force and a.run:
+        raise EvalError("--force goes with reporting every run (a named run is always reported again)")
+    elif a.run:
+        rc = report.report_cmd(root, a.run, unsafe=unsafe)
+    else:
+        rc = report.report_all(root, force=a.force, unsafe=unsafe)
+    return summary.write(root) or rc
+
+
+PROBLEM_OPTIONS = (("mode", "--mode"), ("profile", "-p"), ("model", "-m"), ("variant", "--effort"),
                    ("max_minutes", "--max-minutes"), ("no_compact", "--no-compact"))
 
 
@@ -599,8 +581,8 @@ class _Parser(argparse.ArgumentParser):
 # Options several commands share, described the same way everywhere
 PROFILE_HELP = "local profile (default: {key} in config.json, normally `{default}`)"
 MODEL_HELP = "a cloud model through Kilo instead of a local profile (see `kilo models`)"
-VARIANT_HELP = "reasoning effort, e.g. low, medium or high (default high)"
-HARNESS_HELP = "agent harness: pi or kilo (default: config.json's \"harness\", else Pi if installed)"
+EFFORT_HELP = "reasoning effort, e.g. low, medium or high (default high)"
+HARNESS_HELP = "the agent (default: config.json's \"harness\", else Pi if installed)"
 UNSAFE_HELP = "run without the harness's sandbox and the check sandbox (only in a VM or a throwaway account)"
 
 
@@ -628,18 +610,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = add("start", cmd_start, "Start the model server. Profiles load on first use; name one to load it now.")
     sp.add_argument("profile", nargs="?", help="profile to load right away (see `bonsai profiles`)")
-    sp.add_argument("--only", metavar="PROFILE",
+    sp.add_argument("--pin", dest="only", metavar="PROFILE",
                     help="serve only this profile, so no other request can swap it out (good for long runs)")
+    sp.add_argument("--only", dest="only", help=argparse.SUPPRESS)   # the old name
     sp.add_argument("--restart", action="store_true", help="restart if already running")
     sp.add_argument("-y", "--yes", action="store_true", help="restart even if a running task uses the server")
     sp.add_argument("--foreground", action="store_true", help=argparse.SUPPRESS)
 
     sp = add("stop", cmd_stop, "Stop the server and unload the model.")
     sp.add_argument("-y", "--yes", action="store_true", help="stop even if a running task uses the server")
-    sp = add("status", cmd_status, "Show the server, loaded model, memory and the task in this directory.")
-    sp.add_argument("-v", "--verbose", action="store_true", help="also ask Kilo's daemon whether it runs")
-    add("profiles", cmd_profiles, "List profiles: context size, KV cache, memory and speed.")
-    sp = add("profile", cmd_profile, "Add, change or remove your own profiles in config.json, one value at a time.")
+    add("status", cmd_status, "Show the server, loaded model, memory and the task in this directory.")
+    sp = add("profile", cmd_profile, "List the profiles (context size, KV cache, memory, speed), or add, change "
+             "or remove your own in config.json, one value at a time.", aliases=["profiles"])
     psub = sp.add_subparsers(dest="profile_cmd", parser_class=_Parser)
     e = psub.add_parser("add", help="a new profile, starting from another one's values",
                         epilog="examples:\n  bonsai profile add fast36             # asks for each value, lite's in brackets\n"
@@ -655,14 +637,15 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("profile", help="the built-in profile")
 
     sp = add("code", cmd_code, "Open the agent's TUI (Pi or Kilo) on the local model in a project.")
-    sp.add_argument("-d", "--dir", dest="dir_opt", metavar="DIR",
-                    help="project directory, like the other commands (default: current)")
-    sp.add_argument("dir", nargs="?", default=".", help="project directory, also as -d (default: current)")
+    sp.add_argument("-d", "--dir", dest="dir_opt", help=argparse.SUPPRESS)   # the old way
+    sp.add_argument("dir", nargs="?", default=".", help="project directory (default: current)")
     sp.add_argument("-p", "--profile", help=PROFILE_HELP.format(key="default_profile", default="lite"))
     sp.add_argument("-m", "--model", help=MODEL_HELP)
-    sp.add_argument("--variant", help="reasoning effort for Pi, e.g. low, medium or high (default high); "
-                                      "in Kilo's TUI you pick it there")
-    sp.add_argument("--harness", choices=cfg.HARNESSES, help=HARNESS_HELP)
+    sp.add_argument("--effort", dest="variant", metavar="LEVEL",
+                    help="reasoning effort for Pi, e.g. low, medium or high (default high); "
+                         "in Kilo's TUI you pick it there")
+    sp.add_argument("--variant", dest="variant", help=argparse.SUPPRESS)   # the old name
+    sp.add_argument("--harness", choices=cfg.HARNESSES, metavar="pi|kilo", help=HARNESS_HELP)
     sp.add_argument("--unsafe-no-sandbox", action="store_true",
                     help="run Pi without its sandbox (only in a VM or a throwaway account)")
     sp.set_defaults(extra_args=[])
@@ -671,25 +654,29 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("task", cmd_task,
              "Work through a big job: a plan in .bonsai/, one small task per fresh agent session.",
              epilog='examples:\n  bonsai task "Add JSON pointer support to parson; `make test` must pass"\n'
-                    "  bonsai task              # resume\n  bonsai task @goal.md     # goal from a file",
+                    "  bonsai task              # resume\n  bonsai task @goal.md     # goal from a file\n"
+                    '  bonsai task --new "…"    # a new plan, the old one archived',
              formatter_class=argparse.RawDescriptionHelpFormatter)
     sp.add_argument("goal", nargs="*", help="what to build and how to verify it (omit to resume)")
-    sp.add_argument("--restart", action="store_true", help="archive the existing plan and start a new one")
+    sp.add_argument("--new", dest="restart", action="store_true",
+                    help="archive the existing plan and start a new one with this goal")
+    sp.add_argument("--restart", dest="restart", action="store_true", help=argparse.SUPPRESS)   # the old name
     sp.add_argument("-p", "--profile", help="local profile (default: task_profile in config.json, normally "
                                                 "`fast` with Pi and `long` with Kilo)")
     sp.add_argument("-m", "--model", help=MODEL_HELP)
     sp.add_argument("-d", "--dir", default=".", help="project directory (default: current)")
-    sp.add_argument("--max-iter", type=int, default=30, help="stop after N sessions (default 30)")
+    sp.add_argument("--max-sessions", dest="max_iter", type=int, default=30, help="stop after N sessions (default 30)")
+    sp.add_argument("--max-iter", dest="max_iter", type=int, help=argparse.SUPPRESS)   # the old name
     sp.add_argument("--max-minutes", type=float, default=cfg.TASK_MAX_MINUTES,
                     help="time limit for this call (a resumed run gets a new one); a session still "
                          f"running then is stopped (default {cfg.TASK_MAX_MINUTES:g} = 12 h)")
     sp.add_argument("--commit", action="store_true", help="git commit after every session")
-    sp.add_argument("--variant", default="high", help=VARIANT_HELP)
-    sp.add_argument("--harness", choices=cfg.HARNESSES, help=HARNESS_HELP)
+    sp.add_argument("--effort", dest="variant", metavar="LEVEL", default="high", help=EFFORT_HELP)
+    sp.add_argument("--variant", dest="variant", help=argparse.SUPPRESS)   # the old name
+    sp.add_argument("--harness", choices=cfg.HARNESSES, metavar="pi|kilo", help=HARNESS_HELP)
     sp.add_argument("-v", "--verbose", action="store_true",
                     help="show every thought, the whole tool command, its output and raw lines")
     sp.add_argument("--keep-failed", action="store_true", help="keep harness sessions of failed runs")
-    sp.add_argument("--no-daemon", action="store_true", help="Kilo: do not use its shared daemon")
     sp.add_argument("-y", "--yes", action="store_true",
                     help="start even if another task uses the model server")
     sp.add_argument("--unsafe-no-sandbox", action="store_true",
@@ -743,10 +730,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-tokens", type=int, default=64, help="tokens to generate per request (default 64)")
     sp.add_argument("-y", "--yes", action="store_true", help="run even if a task uses the model server")
 
-    sp = add("autostart", cmd_autostart, "Start the model server at login (macOS launchd).")
-    sp.add_argument("state", nargs="?", default="status", choices=("on", "off", "status"),
-                    help="on: start at login; off: don't; status (the default): show which")
-
     sp = add("eval", cmd_eval, "Repeatable agent runs collected in evals/runs/ for later analysis.")
     sp.add_argument("--evals", metavar="DIR", help="evals directory (default: ./evals or the nearest parent)")
     esub = sp.add_subparsers(dest="eval_cmd", parser_class=_Parser)
@@ -759,11 +742,6 @@ def build_parser() -> argparse.ArgumentParser:
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("name", nargs="?", metavar="problem|suite", help="a problem or suite (see `bonsai eval list`)")
     e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="with a suite: this pass (an id or unique part)")
-    e = esub.add_parser("summary", help="every run and benchmark in one page, by machine: evals/runs/README.md",
-                        epilog="examples:\n  bonsai eval summary           # rewrite evals/runs/README.md\n"
-                               "  bonsai eval summary --check   # is it up to date? (exit 1 if not)",
-                        formatter_class=argparse.RawDescriptionHelpFormatter)
-    e.add_argument("--check", action="store_true", help="only say whether the page is up to date (exit 1 if not)")
     e = esub.add_parser("new", help="scaffold a new problem in evals/problems/",
                         epilog="examples:\n  bonsai eval new my-feature --repo https://github.com/owner/project.git"
                                "   # pins its current HEAD",
@@ -790,7 +768,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="problem: multi is the bonsai task loop (default), single one agent session")
     e.add_argument("-p", "--profile", help="problem: local profile (default: problem.json's, else the task default)")
     e.add_argument("-m", "--model", help="problem: " + MODEL_HELP)
-    e.add_argument("--variant", default=None, help="problem: " + VARIANT_HELP)
+    e.add_argument("--effort", dest="variant", metavar="LEVEL", default=None, help="problem: " + EFFORT_HELP)
+    e.add_argument("--variant", dest="variant", help=argparse.SUPPRESS)   # the old name
     e.add_argument("--max-minutes", type=float,
                    help="problem: time limit for the whole run "
                         f"(default from problem.json, else {cfg.EVAL_MAX_MINUTES:g} = 24 h)")
@@ -799,25 +778,28 @@ def build_parser() -> argparse.ArgumentParser:
                         "(status stopped), so a generous --max-minutes only stops a run that is stuck")
     e.add_argument("--new", action="store_true", help="suite: start a new pass, even if the last one is unfinished")
     e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="suite: continue this pass (an id or unique part)")
-    e.add_argument("--harness", choices=cfg.HARNESSES, default=None,
+    e.add_argument("--harness", choices=cfg.HARNESSES, metavar="pi|kilo", default=None,
                    help=HARNESS_HELP + "; in a suite, for lines without --harness")
     e.add_argument("--dry-run", action="store_true", help="show what would run; start nothing")
     e.add_argument("-y", "--yes", action="store_true", help="suite: start without asking")
     e.add_argument("-v", "--verbose", action="store_true",
                    help="show every thought, the whole tool command, its output and raw lines")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
-    e = esub.add_parser("report", help="rerun a run's checks and rewrite its report.md, or report a suite's pass",
-                        epilog="examples:\n  bonsai eval report 1411-parson     # one run, always rewritten\n"
-                               "  bonsai eval report 16g-defaults    # passes/16g-defaults/<latest pass>/report.md\n"
-                               "  bonsai eval report --all          # every finished run without report.md\n"
-                               "  bonsai eval report --all --force  # every finished run",
+    e = esub.add_parser("report", help="report a run or a suite's pass; alone: every run without a report",
+                        description="Rerun a run's checks and rewrite its report.md, or report a suite's pass. "
+                                    "Without a name: every finished run that has no report.md yet (runs still "
+                                    "marked running are skipped). Each also rewrites evals/runs/README.md, the "
+                                    "page of every run and benchmark by machine.",
+                        epilog="examples:\n  bonsai eval report                 # every finished run without report.md\n"
+                               "  bonsai eval report --force         # every finished run\n"
+                               "  bonsai eval report 1411-parson     # one run, always rewritten\n"
+                               "  bonsai eval report 16g-defaults    # passes/16g-defaults/<latest pass>/report.md",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("run", nargs="?", metavar="run|suite",
                    help="run id (or a unique part of it), or a suite: its latest pass (or --pass)")
     e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="with a suite: this pass (an id or unique part)")
-    e.add_argument("--all", action="store_true",
-                   help="every finished run that has no report.md yet (runs still marked running are skipped)")
-    e.add_argument("--force", action="store_true", help="with --all: also rewrite reports that exist")
+    e.add_argument("--all", action="store_true", help=argparse.SUPPRESS)   # the old way to say: no name
+    e.add_argument("--force", action="store_true", help="without a name: also rewrite reports that exist")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
     e = esub.add_parser("clean", help="delete failed and interrupted runs, or finished runs' working copies (asks first)",
                         epilog="examples:\n  bonsai eval clean               # failed and interrupted runs, "
@@ -974,7 +956,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if argv[0] in ("-V", "--version"):
         argv = ["version"]
-    known = {name.split()[0] for _, rows in COMMANDS for name, _ in rows} | {"checkpoint", "version", "eval", "completion"}
+    known = {name.split()[0] for _, rows in COMMANDS for name, _ in rows} | {"checkpoint", "version", "profiles"}
+    if argv[0] == "autostart":
+        ui.fail("`bonsai autostart` is gone: code, task and eval start the server when they need it")
+        ui.hint("start it by hand:  bonsai start        an old login item goes with: bonsai stop")
+        return 2
     if not argv[0].startswith("-") and argv[0] not in known:
         ui.fail(f"unknown command '{argv[0]}'")
         ui.hint("see: bonsai --help")

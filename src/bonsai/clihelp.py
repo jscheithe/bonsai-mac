@@ -62,8 +62,6 @@ def _run_choices(parser, newest: int = 6) -> list[str]:
     stamp = "-".join(runs[0].name.split("-")[:4])   # date and time: unique enough
     lines += ["", f"    {ui.muted('for example:')} {ui.accent(f'{parser.prog} {stamp}')}"
               f"  {ui.muted('(any unique part of a run id)')}"]
-    if parser.prog.endswith(" report"):
-        lines.append(f"    {ui.muted('or every run without a report:')} {ui.accent(f'{parser.prog} --all')}")
     if parser.prog.endswith(" analyze"):
         lines.append(f"    {ui.muted('or several:')} {ui.accent(f'{parser.prog} <part> <part> …')}  "
                      f"{ui.muted('or every finished run:')} {ui.accent(f'{parser.prog} --all')}")
@@ -71,7 +69,7 @@ def _run_choices(parser, newest: int = 6) -> list[str]:
 
 
 CHOICES = {"bonsai eval run": _problem_choices, "bonsai eval check": _problem_choices,
-           "bonsai eval report": _run_choices, "bonsai eval analyze": _run_choices}
+           "bonsai eval analyze": _run_choices}
 
 
 def incomplete_lines(parser) -> list[str]:
@@ -92,10 +90,10 @@ PLACEHOLDERS = {"model_dir": "dir", "variant": "level", "task": "id", "next": "t
 
 
 def _metavar(a: argparse.Action) -> str:
+    if a.metavar and not isinstance(a, argparse._SubParsersAction):
+        return str(a.metavar).lower()
     if a.choices and not isinstance(a, argparse._SubParsersAction):
         return "|".join(map(str, a.choices))
-    if a.metavar:
-        return str(a.metavar).lower()
     if a.type in (int, float):
         return "N"
     if a.option_strings and a.dest in PLACEHOLDERS:

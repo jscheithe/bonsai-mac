@@ -9,8 +9,9 @@ nothing, and `fast64` stays experimental (it crashed the Mac on the hard
 problem, most likely together with a moving wallpaper's video buffers).
 Around them: profiles you make with `bonsai profile add`, suites with clear
 names and one to start with (`16g-defaults`), `bonsai eval list <problem|suite>` and a page
-of every run (`bonsai eval summary`), and a README with tips for 16 GB and
-how to contribute results from other Macs.
+of every run (written by `bonsai eval report`), a README with tips for 16 GB and
+how to contribute results from other Macs, and a smaller command line: 12
+commands in the help instead of 17, plainer option names, shorter output.
 
 Then the `16g-breadth` and `16g-all` passes (`evals/passes/dev/16g-*/`): the four
 new problems work on macOS, `fast` holds, and every session that filled its
@@ -32,12 +33,27 @@ and can't do.
   working under its own name.
 - Reinstall from the clone after pulling (`uv tool install --editable .
   --force`): bonsai warns when the checkout differs from the code it runs.
+- Options renamed to say what they do; the old names still work, unlisted:
+  `--effort` for `--variant` (`code`, `task`, `eval run` and suite lines),
+  `task --new` for `--restart` (like `eval run --new`), `--max-sessions` for
+  `--max-iter`, and `start --pin` for `--only` (`status` says "pinned to").
+  `bonsai code` takes the project only as `bonsai code [dir]`.
+- `bonsai profile` alone lists the profiles; `profiles` still works.
+- `bonsai eval report` without a run reports every finished run that has none
+  (what `--all` did; `--force` rewrites them all).
+- Dropped: `bonsai autostart` (`code`, `task` and `eval` start the server
+  when they need it, and at login it loaded no model; `bonsai stop` and
+  `uninstall` remove an old login item), `task --no-daemon` and `status -v`.
+- `bonsai --help` groups the commands as Work, Evaluate, Model and More, and
+  ends with examples of `code`, `task` and `eval run`. `steer` confirms in one line, long hints
+  wrap to the terminal, and the profiles' "use" texts fit a 100-column
+  table (32 characters at most).
 
 ### Profiles
 
 - `fast` stays the task default with Pi. `lite` is now the suggestion for a
   task while you use the Mac with Pi (3.3 h on the reference job at 11 GB, in
-  the hint for 13 GB profiles, `bonsai profiles` and the guide); `long` is for
+  the hint for 13 GB profiles and the guide); `long` is for
   tasks that outgrow 48K and stays Kilo's default.
 - `fast64` stays experimental, now described as at the memory cliff: 13.5 GB
   wired in its first task run, slower than `fast`, and it crashed a 16 GB Mac
@@ -169,7 +185,7 @@ and can't do.
 
 - `runs/dev/`, `passes/dev/` and `benches/dev/` hold results from
   development. Commands find their runs by id when no other run matches,
-  `bonsai eval summary` writes them a page of their own (`runs/dev/README.md`),
+  `bonsai eval report` writes them a page of their own (`runs/dev/README.md`),
   and no pass counts them. `bonsai eval clean` leaves them alone.
 - A run replaces your user and computer names with `<user>` and `<computer>`
   in all its files when it ends, for every harness and mode, like the home
@@ -280,14 +296,14 @@ and can't do.
   are written up, and every pass. `bonsai eval list` alone cuts the problems'
   descriptions at the terminal's edge. (A separate `bonsai eval info`, which
   repeated most of a suite's listing, is gone again before the release.)
-- `bonsai eval summary` writes `evals/runs/README.md`, every run and benchmark
+- Every `bonsai eval report` rewrites `evals/runs/README.md`, every run and benchmark
   in one page without a model: a section per machine, the M1 Pro 16 GB first,
   with the agent runs grouped by problem, mode and setup (runs, how many passed
   every check, median hidden tests, time, sessions, speed, peak wired memory,
   unfinished runs) and the benchmarks by profile and prompt size; then every
   run in one table, newest first, linked to its report. A README, so GitHub
   shows it under the runs' file list; no date in it, so it changes only with
-  the results; `--check` says whether it is up to date. `bonsai eval share`
+  the results. `bonsai eval share`
   leaves it out (every pull request would change it).
 - The runs stay in the repository: 49 runs are 6 of the 7.5 MiB a clone
   downloads and 37 MiB checked out, so they can grow to hundreds before that

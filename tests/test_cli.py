@@ -24,7 +24,8 @@ class CliTests(IsolatedTest):
             for a in parser._actions:
                 if isinstance(a, argparse._SubParsersAction):
                     for name, sub in a.choices.items():
-                        yield from walk(sub, words + [name])
+                        if sub.prog.split()[-1] == name:       # not an alias (`profiles`)
+                            yield from walk(sub, words + [name])
         for words in list(walk(cli.build_parser(), []))[1:]:
             with self.assertRaises(SystemExit):
                 rc, out = self.capture(cli.main, words + ["--help"])
@@ -50,7 +51,7 @@ class CliTests(IsolatedTest):
         for option in ("--harness", "--model", "--variant", "--unsafe-no-sandbox"):
             self.assertIn(option, options)
 
-    def test_code_takes_the_folder_as_d_too(self):
+    def test_code_takes_the_folder_as_d_too(self):                  # the old way, no longer shown
         parser = self._parser(["code"])
         a = parser.parse_args(["-d", "/tmp"])
         self.assertEqual((a.dir_opt, a.dir), ("/tmp", "."))
@@ -157,8 +158,8 @@ class CliTests(IsolatedTest):
         for words, expect in ((["run"], ["Problems", "a demo problem", "bonsai eval run demo --dry-run", "Options"]),
                               (["check"], ["Problems", "bonsai eval check demo"]),
                               (["analyze"], ["Recent runs", run.name, "bonsai eval analyze 2026-01-02-0304"]),
-                              (["report"], ["Recent runs", "bonsai eval report --all"])):
-            given = words in (["report"], ["analyze"])     # optional run names: the command shows these itself
+                              ):
+            given = words == ["analyze"]     # optional run names: the command shows these itself
             with self.assertRaises(SystemExit) if not given else contextlib.nullcontext():
                 rc, out = self.capture(cli.main, ["eval", "--evals", str(root), *words])
             out = "\n".join(clihelp.incomplete_lines(self._parser(["eval", *words]))) if not given else out
@@ -169,12 +170,39 @@ class CliTests(IsolatedTest):
             self.capture(cli.main, ["eval", "new"])
         self.assertEqual(stop.exception.code, 2)
 
-    def test_autostart_alone_shows_the_status(self):
-        with mock.patch.object(cli.server, "autostart_enabled", return_value=False):
-            rc, out = self.capture(cli.main, ["autostart"])
+    def test_autostart_is_gone_and_stop_removes_an_old_login_item(self):
+        rc, out = self.capture(cli.main, ["autostart", "on"])
+        self.assertEqual(rc, 2)
+        self.assertIn("`bonsai autostart` is gone", out)
+        with mock.patch.object(cli.server, "is_up", return_value=False), \
+                mock.patch.object(cli.server, "stop", return_value=False), \
+                mock.patch.object(cli, "_stop_kilo_daemon"), \
+                mock.patch.object(cli.server, "autostart_enabled", return_value=True), \
+                mock.patch.object(cli.server, "autostart_off", return_value=True) as off:
+            rc, out = self.capture(cli.main, ["stop"])
         self.assertEqual(rc, 0)
-        self.assertIn("autostart is off", out)
-        self.assertIn("bonsai autostart on", out)
+        off.assert_called_once()
+        self.assertIn("removed the login item", out)
+
+    def test_old_option_names_still_work(self):
+        parser = cli.build_parser()
+        a = parser.parse_args(["task", "--restart", "--max-iter", "3", "--variant", "low", "goal"])
+        self.assertEqual((a.restart, a.max_iter, a.variant), (True, 3, "low"))
+        a = parser.parse_args(["task", "--new", "--max-sessions", "4", "--effort", "medium", "goal"])
+        self.assertEqual((a.restart, a.max_iter, a.variant), (True, 4, "medium"))
+        self.assertEqual(parser.parse_args(["task"]).max_iter, 30)
+        self.assertEqual(parser.parse_args(["start", "--only", "fast"]).only, "fast")
+        self.assertEqual(parser.parse_args(["start", "--pin", "fast"]).only, "fast")
+        self.assertEqual(parser.parse_args(["eval", "run", "x", "--variant", "low"]).variant, "low")
+        out = "\n".join(clihelp.help_lines(self._parser(["task"])))
+        for old in ("--restart", "--max-iter", "--variant", "--no-daemon"):
+            self.assertNotIn(old, out)
+
+    def test_profile_alone_lists_the_profiles(self):
+        for word in ("profile", "profiles"):
+            rc, out = self.capture(cli.main, [word])
+            self.assertEqual(rc, 0)
+            self.assertIn("96K", out)
 
     def test_a_single_dash_long_option_says_to_use_two(self):
         rc, out = self.capture(cli.main, ["code", "-harness", "pi"])

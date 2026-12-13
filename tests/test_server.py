@@ -221,14 +221,6 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(server.model_footprint(), 0)
 
 
-class LaunchAgentTests(unittest.TestCase):
-    def test_plist_escapes_and_restarts_only_on_crash(self):
-        text = server.launch_agent_plist("/Users/a&b/.local/bin/bonsai")
-        self.assertIn("/Users/a&amp;b/.local/bin/bonsai", text)
-        self.assertIn("<string>start</string><string>--foreground</string>", text)
-        self.assertIn("<key>SuccessfulExit</key><false/>", text)
-
-
 if __name__ == "__main__":
     unittest.main()
 

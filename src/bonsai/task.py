@@ -57,7 +57,6 @@ class TaskOptions:
     commit: bool = False
     verbose: bool = False
     keep_failed: bool = False
-    use_daemon: bool = True
     unsafe_no_sandbox: bool = False
     assume_yes: bool = False        # start even if another local run uses the model server
     quiet_preflight: bool = False   # the caller (bonsai eval) already showed these checks
@@ -406,7 +405,7 @@ def plan_quality_notes(state: dict) -> list[str]:
     if 0 < len(tasks) < 6:
         notes.append(f"T0 produced only {len(tasks)} task{'s' if len(tasks) != 1 else ''}; "
                      "big tasks tend to overflow the context. "
-                     "If the goal is more than a small change, consider `bonsai task --restart` "
+                     "If the goal is more than a small change, consider `bonsai task --new` "
                      "with a more detailed goal.")
     big = [t.id for t in tasks if t.effort in ("medium", "large")
            or (t.estimate_pct or 0) > MAX_PCT]
@@ -566,10 +565,10 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
             done, total = Plan.counts(state)
             ui.fail(f"this directory already has a plan ({state.get('status')}, {done}/{total} tasks done)")
             ui.hint("resume it:        bonsai task")
-            ui.hint('or start over:    bonsai task --restart "new goal"')
+            ui.hint('or start over:    bonsai task --new "new goal"')
             return 1
     elif opts.restart:
-        ui.fail("--restart needs a goal: bonsai task --restart \"…\"")
+        ui.fail("--new needs a goal: bonsai task --new \"…\"")
         return 2
     elif not plan.exists():
         ui.fail("no plan in this directory")
@@ -639,7 +638,7 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
         ui.fail(str(exc))
         return 1
     runners.register(plan.project, local=profile is not None,
-                     daemon=opts.use_daemon and h.has_daemon,
+                     daemon=h.has_daemon,
                      profile=profile.name if profile else "", harness=h.name)
     if h.name == "pi":
         from . import steer
@@ -647,7 +646,7 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
 
     caffeinate = proc.keep_awake()
     daemon = None
-    if opts.use_daemon and h.has_daemon:
+    if h.has_daemon:
         with ui.Spinner("connecting to the Kilo daemon") as sp:
             daemon = kilo.ensure_daemon(k)
             if daemon and daemon.stale:
@@ -705,7 +704,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             exit_code, reason = 2, "blocked — see the last journal entry and PLAN.md"
             break
         if iterations >= opts.max_iter:
-            exit_code, reason = 2, f"reached --max-iter {opts.max_iter}"
+            exit_code, reason = 2, f"reached --max-sessions {opts.max_iter}"
             break
         if time.monotonic() - started >= opts.max_minutes * 60:
             exit_code, reason = 2, f"reached --max-minutes {opts.max_minutes}"

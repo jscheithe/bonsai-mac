@@ -458,7 +458,7 @@ class TaskLoopTests(IsolatedTest):
                     step("bonsai checkpoint --task T1 --status done"))
         rc, out = self.run_task("Build it", max_iter=2)
         self.assertEqual(rc, 2)
-        self.assertIn("--max-iter 2", out)
+        self.assertIn("--max-sessions 2", out)
         # resuming continues the numbering and the plan
         self.script(step("bonsai checkpoint --task T2 --status done"),
                     step("bonsai checkpoint --task T3 --status done"))

@@ -19,7 +19,6 @@ import re
 import shlex
 import signal
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -603,44 +602,11 @@ def parse_memory(vm_stat: str, swapusage: str, total: int = 0, level: str = "") 
 
 
 # --------------------------------------------------------------------------
-# Login item (launchd)
+# Login item (launchd): `bonsai autostart on` made one before 0.5.1; `stop` and
+# `uninstall` remove it.
 
 def launch_agent_path() -> Path:
     return Path.home() / "Library/LaunchAgents" / f"{LAUNCH_LABEL}.plist"
-
-
-def bonsai_executable() -> str:
-    exe = Path(sys.argv[0])
-    if exe.name == "bonsai" and exe.exists():
-        return str(exe.resolve())
-    import shutil
-    found = shutil.which("bonsai")
-    if found:
-        return found
-    raise ServerError("cannot locate the `bonsai` executable for the login item")
-
-
-def launch_agent_plist(executable: str) -> str:
-    from xml.sax.saxutils import escape
-    log = escape(str(log_file()))
-    path_env = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>{LAUNCH_LABEL}</string>
-  <key>ProgramArguments</key>
-  <array><string>{escape(executable)}</string><string>start</string><string>--foreground</string></array>
-  <key>RunAtLoad</key><true/>
-  <!-- Restart after a crash, but let `bonsai stop` stop it. -->
-  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-  <key>ThrottleInterval</key><integer>10</integer>
-  <key>StandardOutPath</key><string>{log}</string>
-  <key>StandardErrorPath</key><string>{log}</string>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>{path_env}</string></dict>
-</dict>
-</plist>
-"""
 
 
 def _launchctl(*args: str) -> subprocess.CompletedProcess:
@@ -649,23 +615,6 @@ def _launchctl(*args: str) -> subprocess.CompletedProcess:
 
 def autostart_enabled() -> bool:
     return launch_agent_path().exists()
-
-
-def autostart_on() -> Path:
-    if not cfg.is_mac():
-        raise ServerError("autostart uses launchd and is only available on macOS")
-    path = launch_agent_path()
-    content = launch_agent_plist(bonsai_executable())
-    target = f"gui/{os.getuid()}"
-    if path.exists() and path.read_text() == content:
-        return path  # unchanged: don't re-register (avoids the background-item alert)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _launchctl("bootout", f"{target}/{LAUNCH_LABEL}")
-    path.write_text(content)
-    res = _launchctl("bootstrap", target, str(path))
-    if res.returncode != 0 and "already" not in (res.stderr or ""):
-        raise ServerError(f"launchctl bootstrap failed: {res.stderr.strip()}")
-    return path
 
 
 def autostart_off() -> bool:

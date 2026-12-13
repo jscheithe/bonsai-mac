@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Render colored terminal output as an SVG "screenshot" (stdlib only).
 
-    tools/termshot.py OUT.svg -- bonsai profiles           # run a command and capture it
-    bonsai profiles | tools/termshot.py OUT.svg -          # or read stdin (set FORCE_COLOR=1)
-    tools/termshot.py OUT.svg --animate --type "bonsai profiles" -- bonsai profiles
+    tools/termshot.py OUT.svg -- bonsai profile           # run a command and capture it
+    bonsai profile | tools/termshot.py OUT.svg -          # or read stdin (set FORCE_COLOR=1)
+    tools/termshot.py OUT.svg --animate --type "bonsai profile" -- bonsai profile
 
 --animate types the command (if --type is given), then shows the output line by
 line, holds the finished picture (--hold, 12 s: time to read it), and loops. GitHub plays these SVG animations in a README.

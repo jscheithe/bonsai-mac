@@ -35,7 +35,7 @@ token. For this model (only 16 of its 64 layers use full attention):</p>
 <tr><td><code>q4_0</code></td><td>16 KiB</td><td>0.75 GiB</td><td>1.5 GiB</td><td>2.0 GiB</td></tr>
 </tbody></table>
 <p>Add the 7.1 GiB of weights, compute buffers and what macOS itself pins, and you get the "wired" column of
-<code>bonsai profiles</code>. <code>f16</code> decodes faster, <code>q4_0</code> fits bigger windows: that trade-off is
+<code>bonsai profile</code>. <code>f16</code> decodes faster, <code>q4_0</code> fits bigger windows: that trade-off is
 the whole profile table ([[config.PROFILES]]). The measurements behind it are in <code>docs/measurements.md</code>.</p>
 
 <h2 id="wired">Wired memory on Apple Silicon</h2>
@@ -76,7 +76,8 @@ bonsai-mac reads those events ([[events.py]]).</p>
     sandbox matters.</li>
   <li><strong>sandbox</strong>: Kilo's own OS-level fence for tools: writes only inside the project, no network. bonsai-mac
     refuses to auto-approve without it ([[preflight.require_sandbox]]).</li>
-  <li><strong>variant</strong>: reasoning effort (<code>low</code>/<code>medium</code>/<code>high</code>). The bundled
+  <li><strong>variant</strong>: reasoning effort (<code>low</code>/<code>medium</code>/<code>high</code>), bonsai's
+    <code>--effort</code>. The bundled
     chat template maps Kilo's <code>high</code> to the model's <code>xhigh</code>.</li>
   <li><strong>daemon</strong>: a background Kilo server. Task sessions run inside it, so a Kilo TUI attached to it
     (<code>bonsai watch --tui</code>) shows them live.</li>

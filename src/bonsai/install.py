@@ -502,7 +502,7 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     for cmd, desc in (("bonsai code", "open the agent on the local model in this directory"),
                       ('bonsai task "…"', "let it work through a bigger job, one small task at a time"),
                       ("bonsai status", "see what is loaded and how much memory is left"),
-                      ("bonsai autostart on", "start the model server at login (optional)")):
+                      ("bonsai eval", "measure it: real problems scored by hidden tests (in a clone)")):
         ui.say(f"    {ui.accent(cmd.ljust(21))}{desc}")
     ui.say("")
     return 0

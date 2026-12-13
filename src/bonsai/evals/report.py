@@ -264,7 +264,7 @@ def _report_one(root: Path, rdir: Path, unsafe: bool = False) -> int:
 
 
 def report_all(root: Path, force: bool = False, unsafe: bool = False) -> int:
-    """`bonsai eval report --all`: write report.md for every finished run that has none,
+    """`bonsai eval report` without a run: write report.md for every finished run that has none,
     or with `force` for every finished run. Runs still marked running are left alone.
 
     Returns 1 if a run could not be reported; failing checks are results, not errors."""

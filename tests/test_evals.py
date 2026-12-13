@@ -182,10 +182,11 @@ class EvalTests(_EvalBase):
     def test_report_arguments(self):
         from bonsai import cli
         rc, out = self.capture(cli.main, ["eval", "--evals", str(self.root), "report"])
-        self.assertEqual(rc, 2)                                       # nothing named: what could be
-        self.assertIn("bonsai eval report --all", out)
-        for argv, msg in ((["eval", "--evals", str(self.root), "report", "x", "--all"], "name one run"),
-                          (["eval", "--evals", str(self.root), "report", "x", "--force"], "--force goes with --all")):
+        self.assertEqual(rc, 0, out)                                  # nothing named: every run, and the page
+        self.assertTrue((self.root / "runs" / "README.md").exists())
+        for argv, msg in ((["eval", "--evals", str(self.root), "report", "x", "--all"], "name a run or suite"),
+                          (["eval", "--evals", str(self.root), "report", "x", "--force"],
+                           "--force goes with reporting every run")):
             rc, out = self.capture(cli.main, argv)
             self.assertEqual(rc, 1, argv)
             self.assertIn(msg, out)

@@ -144,7 +144,12 @@ def hint(text: str) -> None:
         cmd, gap, tail = (re.split(r"(\s{2,}|\s·\s)", m.group(2), maxsplit=1) + ["", ""])[:3]
         _emit(f"    {muted(m.group(1)) if m.group(1).strip() else m.group(1)}{accent(cmd)}{gap}{muted(tail)}".rstrip())
         return
-    _emit(f"    {muted(text)}")
+    if "\033" in text or len(text) <= width() - 4:
+        _emit(f"    {muted(text)}")
+        return
+    import textwrap
+    for line in textwrap.wrap(text, width() - 4, break_on_hyphens=False, break_long_words=False):
+        _emit(f"    {muted(line)}")
 
 
 def title(text: str) -> None:

@@ -111,7 +111,7 @@ one. Within the commands layer, the [[evals]] package reuses the task loop from 
 <tr><td>[[plan.py]]</td><td>the plan files in <code>.bonsai/</code>: create, read, normalise, checkpoint, lock; link-proof writes</td><td>[[plan.Plan]], [[plan.open_dir]]</td></tr>
 <tr><td>[[events.py]]</td><td>parse Kilo's JSON events, keep statistics, render the live view</td><td>[[events.Stats.add]], [[events.render]]</td></tr>
 <tr><td>[[kilo.py]]</td><td>Kilo's config (provider, agent files, sandbox), the daemon, sessions</td><td>[[kilo.write_provider]], [[kilo.ensure_daemon]]</td></tr>
-<tr><td>[[server.py]]</td><td>llama-swap config and API key, start/stop, memory readings, the login item</td><td>[[server.swap_config]], [[server.start_detached]]</td></tr>
+<tr><td>[[server.py]]</td><td>llama-swap config and API key, start/stop, memory readings, removing the old login item</td><td>[[server.swap_config]], [[server.start_detached]]</td></tr>
 <tr><td>[[config.py]]</td><td>paths, user settings, the profile table, finding binaries and the model</td><td>[[config.Settings.load]], [[config.PROFILES]]</td></tr>
 <tr><td>[[install.py]]</td><td><code>bonsai setup</code> and <code>bonsai uninstall</code>, the pinned model download</td><td>[[install.setup]]</td></tr>
 <tr><td>[[evals]]</td><td><code>bonsai eval</code>, one module per part: [[evals.collection]] (problems and runs,

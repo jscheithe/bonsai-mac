@@ -193,7 +193,7 @@ def restart_server(settings: Settings, problem: str, result: str) -> None:
     mode = server.current_mode()
     other = next((Path(r["project"]) for r in runners.local_runs()), None)
     why = ("it was not started by `bonsai start`" if mode is None else
-           f"it is pinned to `{mode}` (bonsai start --only {mode})" if mode != "all" else
+           f"it is pinned to `{mode}` (bonsai start --pin {mode})" if mode != "all" else
            f"another run uses it ({ui.home_path(other)})" if other else "")
     if why:
         ui.fail(f"the model server needs a restart: {problem}; but {why}")

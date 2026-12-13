@@ -65,7 +65,7 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   <li><strong>Normalise the plan.</strong> [[plan.Plan.normalize]] recomputes <code>status</code> and
     <code>next_task_id</code> from the task list. The agent edits <code>state.json</code>, and a forgetful agent might
     leave <code>next_task_id</code> pointing at a finished task; the runner never trusts that field.</li>
-  <li><strong>Stop conditions.</strong> Plan <code>done</code> → exit 0. <code>blocked</code>, <code>--max-iter</code>
+  <li><strong>Stop conditions.</strong> Plan <code>done</code> → exit 0. <code>blocked</code>, <code>--max-sessions</code>
     sessions or <code>--max-minutes</code> → exit 2.</li>
   <li><strong>Pick the task.</strong> [[plan.Plan.next_task]]: the <code>in_progress</code> task, else the first
     <code>pending</code> one. [[task.preflight_notes]] warns if it looks too big for the window.</li>
@@ -207,7 +207,7 @@ is blocked, <code>done</code> if all are, <code>in_progress</code> if any task i
 <tr><td>0</td><td>plan complete</td></tr>
 <tr><td>1</td><td>something went wrong: two failed sessions, no progress twice, a task that never fits, an invalid
 <code>state.json</code>, a safety check (sandbox changed, git settings planted, a link in <code>.bonsai/</code>)</td></tr>
-<tr><td>2</td><td>stopped on purpose: plan blocked, <code>--max-iter</code>, <code>--max-minutes</code></td></tr>
+<tr><td>2</td><td>stopped on purpose: plan blocked, <code>--max-sessions</code>, <code>--max-minutes</code></td></tr>
 <tr><td>130</td><td>interrupted (Ctrl-C or SIGTERM)</td></tr>
 </tbody></table>
 <p><a href="evals.html">Eval runs</a> map these to <code>complete</code>, <code>failed</code>, <code>stopped</code>/<code>timeout</code>
