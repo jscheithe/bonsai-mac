@@ -125,7 +125,7 @@ class SettingsTests(IsolatedTest):
             fh.truncate(1024)
         self.assertIsNone(cfg.find_model(cfg.Settings.load()))
         with open(target, "wb") as fh:
-            fh.truncate(cfg.MODEL_MIN_BYTES)  # sparse file, no real disk use
+            fh.truncate(cfg.MODELS["bonsai"].min_bytes)  # sparse file, no real disk use
         self.assertEqual(cfg.find_model(cfg.Settings.load()), target)
 
     def test_lmstudio_runtime_prefers_newest(self):

@@ -27,7 +27,75 @@ MODEL_REVISION = "28a7093cc25bc151cc2b284c5570f12ce343fdcf"
 MODEL_SHA256 = "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa"
 MODEL_SIZE = 7_673_194_848
 MODEL_URL = f"https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REVISION}/{MODEL_FILE}"
-MODEL_MIN_BYTES = 7 * 2**30  # the GGUF is ~7.1 GiB; anything smaller is partial
+
+# PrismML's build of llama.cpp: upstream plus the kernels for its own packings of the same
+# ternary weights (PQ2_0, PTQ1_0) and the MTP draft head. bonsai downloads this release into
+# its data folder (`bonsai setup --weights …`); the SHA-256 is of the archive.
+# To move to a newer release: the tag from https://github.com/PrismML-Eng/llama.cpp/releases
+# (Bonsai-demo's scripts/download_binaries.sh pins a tested one), the archive's SHA-256, re-measure.
+PRISMML_RELEASE = "prism-b12368-cefef7c"
+PRISMML_ASSET = f"llama-{PRISMML_RELEASE}-bin-macos-arm64.tar.gz"
+PRISMML_SHA256 = "374fed1bdc94e078476e3c4eb9d83a2747cec2c132e591d41292141a8da80a6f"
+PRISMML_SIZE = 13_241_355
+PRISMML_URL = f"https://github.com/PrismML-Eng/llama.cpp/releases/download/{PRISMML_RELEASE}/{PRISMML_ASSET}"
+RUNTIMES = ("upstream", "prismml")   # llama.cpp as Homebrew ships it; PrismML's build of it
+
+
+@dataclass(frozen=True)
+class Model:
+    """One pinned GGUF file. The Bonsai files hold the same weights packed differently,
+    so they give the same answers at different speed and size (docs/measurements.md)."""
+    key: str                # what profiles name ("model": "bonsai-ptq1")
+    file: str
+    sha256: str
+    size: int
+    label: str              # short, for tables: "Q2_0", "PTQ1_0 + MTP"
+    runtime: str = "upstream"    # "prismml": only PrismML's llama.cpp loads it
+    mtp: bool = False            # carries the MTP draft head (speculative decoding: spec "draft-mtp")
+    repo: str = MODEL_REPO
+    revision: str = MODEL_REVISION
+
+    @property
+    def url(self) -> str:
+        return f"https://huggingface.co/{self.repo}/resolve/{self.revision}/{self.file}"
+
+    @property
+    def min_bytes(self) -> int:
+        """Smaller than this is a partial download."""
+        return self.size * 9 // 10
+
+
+def _bonsai(key: str, packing: str, sha256: str, size: int, runtime: str, mtp: bool = False) -> Model:
+    return Model(key, f"Ternary-Bonsai-2.5-27B-{packing}{'-mtp' if mtp else ''}.gguf", sha256, size,
+                 packing + (" + MTP" if mtp else ""), runtime, mtp)
+
+
+# Same commit as MODEL_REVISION. PTQ1_0 is the tightest packing (1.68 GB less than Q2_0),
+# PQ2_0 the one PrismML's demo uses on Metal; both need PrismML's build. The -mtp files add
+# the draft head (+0.24 GB) and need PrismML's build for drafting with it.
+MODELS: dict[str, Model] = {m.key: m for m in (
+    _bonsai("bonsai", "Q2_0", MODEL_SHA256, MODEL_SIZE, "upstream"),
+    _bonsai("bonsai-pq2", "PQ2_0", "103a11c94324029d8bae3f8152f30bba414730064cfb77438f8589db72e1aa85",
+            7_253_354_848, "prismml"),
+    _bonsai("bonsai-ptq1", "PTQ1_0", "929560ec9d37cf3cadd4b00cc87b51c570082a628dd830b4692dc0b2ed18dbbe",
+            5_993_834_848, "prismml"),
+    _bonsai("bonsai-mtp", "Q2_0", "b0f83de8481c3200c529aef5fb495dbfedf2a4a3f017f7a3ea0a69c67be1d306",
+            7_912_178_944, "prismml", mtp=True),
+    _bonsai("bonsai-pq2-mtp", "PQ2_0", "ededc9fc0a8a6a8dd30914d107b2d2ce7674d789f1d05a1a481f240609aa6c23",
+            7_492_338_944, "prismml", mtp=True),
+    _bonsai("bonsai-ptq1-mtp", "PTQ1_0", "e0fc5f3d47b9c926d52677d303b19df356a2376614b3e1cb9973865fc04ca431",
+            6_232_818_944, "prismml", mtp=True),
+)}
+DEFAULT_MODEL = "bonsai"
+
+# Speculative decoding (a profile's "spec"): llama-server's --spec-type values bonsai knows.
+# ngram-mod drafts from text already in the context (no memory, no extra file); draft-mtp
+# drafts with the model's own MTP head (an -mtp file, PrismML's build). Output is the same
+# as without; only speed changes. Draft settings for draft-mtp are PrismML's measured ones
+# for Metal (presets/llama.cpp/mtp-metal.json): 1 token, kept only at p >= 0.6.
+SPEC_TYPES = ("ngram-mod", "draft-mtp")
+MTP_DRAFT_MAX = 1
+MTP_DRAFT_P_MIN = 0.6
 
 DEFAULT_PORT = 1235
 KILO_PROVIDER = "bonsai"
@@ -105,6 +173,10 @@ class Profile:
                                  # Smaller shrinks the wired compute buffers and slows prefill.
     kv_v: str = ""               # V cache type when it differs from K (an experiment: is it K or V
                                  # whose dequantization slows decode at long context?)
+    model: str = DEFAULT_MODEL   # a key of MODELS: which file (packing) the profile loads
+    runtime: str = ""            # "upstream" or "prismml"; empty: what the model needs (MODELS)
+    spec: str = ""               # speculative decoding: SPEC_TYPES, comma-separated; empty = off
+    spec_draft: int = 0          # most tokens a draft-mtp draft may have; 0 = MTP_DRAFT_MAX
     # Sampling: the model card's recommendation for thinking mode
     # (huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF). Kilo sends none of
     # these, so the server's values are what the model uses.
@@ -122,6 +194,33 @@ class Profile:
                 "--repeat-penalty", f"{self.repeat_penalty:g}"]
 
     @property
+    def weights(self) -> Model:
+        return MODELS[self.model]
+
+    @property
+    def server_runtime(self) -> str:
+        """Which llama-server runs the profile: the one named, else the one the file needs,
+        and PrismML's for drafting with the MTP head."""
+        if self.runtime:
+            return self.runtime
+        return "prismml" if self.weights.runtime == "prismml" or "draft-mtp" in self.spec_types else "upstream"
+
+    @property
+    def spec_types(self) -> list[str]:
+        return [t.strip() for t in self.spec.split(",") if t.strip()]
+
+    @property
+    def spec_args(self) -> list[str]:
+        types = self.spec_types
+        if not types:
+            return []
+        args = ["--spec-type", ",".join(types)]
+        if "draft-mtp" in types:
+            args += ["--spec-draft-n-max", str(self.spec_draft or MTP_DRAFT_MAX),
+                     "--spec-draft-p-min", f"{MTP_DRAFT_P_MIN:g}"]
+        return args   # ngram-mod keeps llama.cpp's defaults: 24-token match, 48-64-token drafts
+
+    @property
     def model_id(self) -> str:
         return f"{APP}-{self.name}"
 
@@ -133,7 +232,37 @@ class Profile:
     @property
     def label(self) -> str:
         kv = self.kv if not self.kv_v or self.kv_v == self.kv else f"K {self.kv}/V {self.kv_v}"
-        return f"{self.context // 1024}K {DOT} {kv} KV"
+        return f"{self.context // 1024}K {DOT} {kv} KV" + (f" {DOT} {self.runs_on}" if self.runs_on else "")
+
+    @property
+    def runs_on(self) -> str:
+        """What differs from the default build, file and decoding: '' or e.g. 'PTQ1_0 + MTP, n-gram drafts'."""
+        parts = []
+        if self.model != DEFAULT_MODEL or self.server_runtime != self.weights.runtime:
+            label = self.weights.label.replace(" + MTP", "") if "draft-mtp" in self.spec_types else self.weights.label
+            parts.append(label + (" on PrismML's llama.cpp" if self.server_runtime == "prismml"
+                                  and self.weights.runtime != "prismml" else ""))
+        if "ngram-mod" in self.spec_types:
+            parts.append("n-gram drafts")
+        if "draft-mtp" in self.spec_types:
+            parts.append("MTP drafts")
+        return ", ".join(parts)
+
+    def problem(self) -> str:
+        """Why the profile can't run as written ('' if it can)."""
+        if self.model not in MODELS:
+            return f"profile `{self.name}`: unknown model `{self.model}` (one of: {', '.join(MODELS)})"
+        if self.runtime and self.runtime not in RUNTIMES:
+            return f"profile `{self.name}`: runtime must be one of: {', '.join(RUNTIMES)}"
+        bad = [t for t in self.spec_types if t not in SPEC_TYPES]
+        if bad:
+            return f"profile `{self.name}`: unknown spec `{bad[0]}` (one of: {', '.join(SPEC_TYPES)})"
+        if "draft-mtp" in self.spec_types and not self.weights.mtp:
+            return (f"profile `{self.name}`: spec draft-mtp needs a model with the MTP head "
+                    f"({', '.join(k for k, m in MODELS.items() if m.mtp)})")
+        if self.server_runtime == "upstream" and (self.weights.runtime == "prismml" or "draft-mtp" in self.spec_types):
+            return f"profile `{self.name}`: {self.weights.label} needs runtime prismml"
+        return ""
 
 
 DOT = "·"
@@ -228,7 +357,19 @@ def profile_override(profiles: dict, name: str, over, use: str = "custom profile
                 raise ValueError(f"profile `{name}`: `{key}` must be {want.__name__}")
             continue
         allowed[key] = value
-    return replace(base, **allowed)
+    prof = replace(base, **allowed)
+    if prof.problem():
+        if strict:
+            raise ValueError(prof.problem())
+        prof = replace(prof, **{k: getattr(base, k) for k in ("model", "runtime", "spec", "spec_draft")})
+    return prof
+
+
+def with_weights(profile: "Profile", key: str) -> "Profile":
+    """`profile` on another packing of Bonsai's weights (the "weights" setting). Its wired
+    estimate moves by the difference in file size; its decode speed was measured on Q2_0."""
+    old, new = MODELS[profile.model], MODELS[key]
+    return replace(profile, model=key, wired_gb=round(profile.wired_gb + (new.size - old.size) / 2**30, 1))
 
 
 @dataclass
@@ -240,6 +381,8 @@ class Settings:
     default_profile: str = DEFAULT_PROFILE
     task_profile: str = ""      # empty: DEFAULT_TASK_PROFILE, or KILO_TASK_PROFILE on Kilo
     harness: str = DEFAULT_HARNESS  # "auto", "pi" or "kilo"
+    weights: str = ""           # a Bonsai key of MODELS for every profile on the default file; empty = it
+    prismml_server: str = ""    # PrismML's llama-server; empty = the one `bonsai setup` downloads
     idle_unload_minutes: int = 60
     status_minutes: int = 10     # a status line during long sessions (speed, context, memory); 0 = off
     profiles: dict[str, Profile] = field(default_factory=lambda: dict(PROFILES))
@@ -259,9 +402,11 @@ class Settings:
                 raw = json.loads(p.read_text())
             except (OSError, ValueError) as exc:
                 raise ConfigError(f"cannot read {p}: {exc}") from None
-        for key in ("llama_server", "llama_swap", "model", "default_profile", "task_profile"):
+        for key in ("llama_server", "llama_swap", "model", "default_profile", "task_profile", "prismml_server"):
             if isinstance(raw.get(key), str):
                 setattr(s, key, raw[key])
+        if raw.get("weights") in MODELS and MODELS[raw["weights"]].repo == MODEL_REPO:
+            s.weights = raw["weights"]
         if raw.get("harness") in HARNESSES:
             s.harness = raw["harness"]
         for key in ("port", "idle_unload_minutes", "status_minutes"):
@@ -272,19 +417,28 @@ class Settings:
         if sampling:
             s.profiles = {n: replace(p, **sampling) for n, p in s.profiles.items()}
         # Profiles can be tweaked or added: {"profiles": {"lite": {"context": 65536}}}
+        own_model = set()
         for name, over in (raw.get("profiles") or {}).items():
             try:
                 s.profiles[name] = profile_override(s.profiles, name, over)
             except ValueError:
                 continue
+            if "model" in over:
+                own_model.add(name)
+        # Another packing of the same weights for every profile: {"weights": "bonsai-ptq1"}
+        if s.weights and s.weights != DEFAULT_MODEL:
+            s.profiles = {n: with_weights(p, s.weights) if p.model == DEFAULT_MODEL and n not in own_model else p
+                          for n, p in s.profiles.items()}
         # Environment wins over the file, but is never written back by save().
-        s._file_values = {k: getattr(s, k) for k in ("port", "llama_server", "llama_swap", "model", "harness")}
+        s._file_values = {k: getattr(s, k) for k in ("port", "llama_server", "llama_swap", "model", "harness",
+                                                     "prismml_server")}
         env = os.environ
         if env.get("BONSAI_PORT", "").isdigit():
             s.port = int(env["BONSAI_PORT"])
         s.llama_server = env.get("BONSAI_LLAMA_SERVER", s.llama_server)
         s.llama_swap = env.get("BONSAI_LLAMA_SWAP", s.llama_swap)
         s.model = env.get("BONSAI_MODEL", s.model)
+        s.prismml_server = env.get("BONSAI_PRISMML_SERVER", s.prismml_server)
         if env.get("BONSAI_HARNESS") in HARNESSES:
             s.harness = env["BONSAI_HARNESS"]
         return s
@@ -302,10 +456,12 @@ class Settings:
         file_values = getattr(self, "_file_values", {})
         env_keys = {"port": "BONSAI_PORT", "llama_server": "BONSAI_LLAMA_SERVER",
                     "llama_swap": "BONSAI_LLAMA_SWAP", "model": "BONSAI_MODEL",
-                    "harness": "BONSAI_HARNESS"}
+                    "harness": "BONSAI_HARNESS", "prismml_server": "BONSAI_PRISMML_SERVER"}
         for key in ("port", "llama_server", "llama_swap", "model", "default_profile", "task_profile",
-                    "harness", "idle_unload_minutes"):
+                    "harness", "idle_unload_minutes", "weights", "prismml_server"):
             value = getattr(self, key)
+            if key in ("weights", "prismml_server") and not value and key not in raw:
+                continue    # new keys: written only once set
             env_value = os.environ.get(env_keys.get(key, ""), None)
             if key in env_keys and env_value is not None and str(value) == env_value:
                 value = file_values.get(key, value)  # came from the environment: keep the file's value
@@ -354,7 +510,9 @@ def lmstudio_llama_servers() -> list[Path]:
     return [Path(p) for p in sorted(found, key=version_key, reverse=True)]
 
 
-def find_llama_server(settings: Settings) -> Path | None:
+def find_llama_server(settings: Settings, runtime: str = "upstream") -> Path | None:
+    if runtime == "prismml":
+        return find_prismml_server(settings)
     if settings.llama_server and os.access(settings.llama_server, os.X_OK):
         return Path(settings.llama_server)
     on_path = shutil.which("llama-server")
@@ -364,6 +522,18 @@ def find_llama_server(settings: Settings) -> Path | None:
     return lms[0] if lms else None
 
 
+def prismml_dir() -> Path:
+    """Where `bonsai setup` unpacks PrismML's release: one folder per release."""
+    return data_dir() / "runtimes" / PRISMML_RELEASE
+
+
+def find_prismml_server(settings: Settings) -> Path | None:
+    if settings.prismml_server and os.access(settings.prismml_server, os.X_OK):
+        return Path(settings.prismml_server)
+    p = prismml_dir() / "llama-server"
+    return p if os.access(p, os.X_OK) else None
+
+
 def find_llama_swap(settings: Settings) -> Path | None:
     if settings.llama_swap and os.access(settings.llama_swap, os.X_OK):
         return Path(settings.llama_swap)
@@ -371,19 +541,25 @@ def find_llama_swap(settings: Settings) -> Path | None:
     return Path(on_path) if on_path else None
 
 
-def default_model_path() -> Path:
-    return data_dir() / "models" / MODEL_FILE
+def default_model_path(key: str = DEFAULT_MODEL) -> Path:
+    return data_dir() / "models" / MODELS[key].file
 
 
-def model_candidates(settings: Settings) -> list[Path]:
+def model_candidates(settings: Settings, key: str = DEFAULT_MODEL) -> list[Path]:
+    """Where `key`'s file may be. The "model" setting (a path) names the default file, or
+    any of the others by its file name; the others are also looked for beside it."""
+    m = MODELS[key]
     out = []
     if settings.model:
-        out.append(Path(settings.model).expanduser())
-    out.append(default_model_path())
-    out.append(Path.home() / ".lmstudio/models" / MODEL_REPO / MODEL_FILE)
-    out.extend(Path(p) for p in glob.glob(str(Path.home() / ".lmstudio/models/**" / MODEL_FILE), recursive=True))
-    hf = Path.home() / ".cache/huggingface/hub" / ("models--" + MODEL_REPO.replace("/", "--"))
-    out.extend(Path(p) for p in glob.glob(str(hf / "snapshots/*" / MODEL_FILE)))
+        own = Path(settings.model).expanduser()
+        if own.name == m.file or (key == DEFAULT_MODEL and own.name not in {x.file for x in MODELS.values()}):
+            out.append(own)
+        out.append(own.parent / m.file)
+    out.append(default_model_path(key))
+    out.append(Path.home() / ".lmstudio/models" / m.repo / m.file)
+    out.extend(Path(p) for p in glob.glob(str(Path.home() / ".lmstudio/models/**" / m.file), recursive=True))
+    hf = Path.home() / ".cache/huggingface/hub" / ("models--" + m.repo.replace("/", "--"))
+    out.extend(Path(p) for p in glob.glob(str(hf / "snapshots/*" / m.file)))
     seen, unique = set(), []
     for p in out:
         if p not in seen:
@@ -392,10 +568,10 @@ def model_candidates(settings: Settings) -> list[Path]:
     return unique
 
 
-def find_model(settings: Settings) -> Path | None:
-    for p in model_candidates(settings):
+def find_model(settings: Settings, key: str = DEFAULT_MODEL) -> Path | None:
+    for p in model_candidates(settings, key):
         try:
-            if p.is_file() and p.stat().st_size >= MODEL_MIN_BYTES:
+            if p.is_file() and p.stat().st_size >= MODELS[key].min_bytes:
                 return p
         except OSError:
             continue

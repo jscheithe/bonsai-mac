@@ -50,6 +50,10 @@ class Sample:
     peak_server_footprint_gb: float = 0.0
     ubatch: int = 0
     error: str = ""
+    weights: str = ""            # MODELS key, when not the default file
+    spec: str = ""               # speculative decoding, when on
+    draft_tokens: int = 0        # drafted and accepted tokens (llama-server's timings)
+    draft_accepted: int = 0
 
 
 class MemorySampler:
@@ -107,6 +111,11 @@ def request(settings: Settings, model_id: str, prompt: str, max_tokens: int) -> 
                         "messages": [{"role": "user", "content": prompt}]}, timeout=4 * 3600)
 
 
+def accepted(s: Sample) -> str:
+    """'62%': the share of drafted tokens the model kept ('–' without drafts)."""
+    return f"{100 * s.draft_accepted / s.draft_tokens:.0f}%" if s.draft_tokens else "–"
+
+
 def usable(profile: Profile, max_tokens: int) -> int:
     """The largest prompt a profile can be measured with: its window less the answer and a margin."""
     return profile.context - max_tokens - 512
@@ -126,7 +135,8 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
     for size in sizes:
         if size > usable(profile, max_tokens):
             continue
-        s = Sample(profile.name, profile.context, kv_text(profile), size, load_s=round(load_s, 1), ubatch=profile.ubatch)
+        s = Sample(profile.name, profile.context, kv_text(profile), size, load_s=round(load_s, 1), ubatch=profile.ubatch,
+                   weights=profile.model if profile.model != cfg.DEFAULT_MODEL else "", spec=profile.spec)
         base = server.memory()
         with ui.Spinner(f"{profile.name}: {ui.tokens(size)}-token prompt") as sp, MemorySampler() as mem:
             start = time.monotonic()
@@ -144,8 +154,11 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
             s.prefill_tps = round(float(timings.get("prompt_per_second") or 0), 1)
             s.decode_tps = round(float(timings.get("predicted_per_second") or 0), 2)
             s.decode_tokens = int(timings.get("predicted_n") or usage.get("completion_tokens") or 0)
+            s.draft_tokens = int(timings.get("draft_n") or 0)
+            s.draft_accepted = int(timings.get("draft_n_accepted") or 0)
             sp.update(text=f"{profile.name}: {ui.tokens(s.prompt_tokens)} prompt · "
-                           f"{s.prefill_tps:.0f} prefill · {s.decode_tps:.1f} decode tok/s")
+                           f"{s.prefill_tps:.0f} prefill · {s.decode_tps:.1f} decode tok/s"
+                           + (f" · {accepted(s)} of drafts kept" if s.draft_tokens else ""))
         wired, free, swap, pressure = mem.summary(base.swap_used if base else 0)
         s.peak_wired_gb, s.min_free_gb, s.swap_growth_gb, s.pressure = (
             round(wired, 2), round(free, 2), round(swap, 2), pressure)
@@ -184,20 +197,22 @@ def run(settings: Settings, names: list[str], sizes: list[int], max_tokens: int 
 
     ui.say("")
     rows = []
+    drafts = any(p.spec for p in profiles)
     for s in results:
         if s.error:
             rows.append([s.profile, ui.ctx(s.context), s.kv, "", ui.error_text("failed: " + ui.shorten(s.error, 40))])
             continue
         rows.append([
             s.profile, ui.ctx(s.context), s.kv, f"{s.load_s:.0f}s", ui.tokens(s.prompt_tokens),
-            f"{s.prefill_tps:.0f}", f"{s.decode_tps:.1f}",
+            f"{s.prefill_tps:.0f}", f"{s.decode_tps:.1f}", *([accepted(s)] if drafts else []),
             f"{s.peak_wired_gb:.1f} GB" if s.peak_wired_gb else "–",
             f"{s.min_free_gb:.1f} GB" if s.peak_wired_gb else "–",
             f"{s.swap_growth_gb:.1f} GB" if s.peak_wired_gb else "–",
             {"warn": ui.warn_text("warn"), "critical": ui.error_text("critical")}.get(s.pressure, s.pressure or "–"),
         ])
-    ui.table(["profile", "ctx", "KV", "load", "prompt", "prefill t/s", "decode t/s", "peak wired",
-              "min free", "+swap", "pressure"], rows, align="lllrrrrrrrl")
+    ui.table(["profile", "ctx", "KV", "load", "prompt", "prefill t/s", "decode t/s",
+              *(["drafts kept"] if drafts else []), "peak wired", "min free", "+swap", "pressure"],
+             rows, align="lllrrrr" + ("r" if drafts else "") + "rrrl")
     out_dir = cfg.state_dir() / "bench"
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / time.strftime("bench-%Y%m%d-%H%M%S.json")

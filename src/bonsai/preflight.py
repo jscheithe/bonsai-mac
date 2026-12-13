@@ -128,12 +128,20 @@ def sync_kilo_profiles(settings: Settings) -> None:
 
 def ensure_server(settings: Settings, profile: Profile, load: bool = True) -> None:
     """Make sure llama-swap answers and (optionally) the profile is loaded."""
+    def servable():
+        why = server.unavailable(settings, profile)   # a missing file or PrismML's build: say which
+        if why:
+            ui.fail(why)
+            raise SystemExit(1)
+
     server.trim_log(server.log_file())
     gone = server.missing_files() if server.is_up(settings) and server.current_mode() else []
     if gone:
+        servable()
         restart_server(settings, f"it refers to {ui.home_path(gone[0])}, which is gone "
                                  "(bonsai or llama.cpp reinstalled?)", "with the current files")
     if not server.is_up(settings):
+        servable()
         with ui.Spinner("starting the model server") as sp:
             try:
                 server.start_detached(settings)
@@ -143,6 +151,7 @@ def ensure_server(settings: Settings, profile: Profile, load: bool = True) -> No
             sp.update(text=f"model server on {settings.base_url}")
     served = server.served_models(settings)
     if served and profile.model_id not in served:   # a profile added since it started (config.json, a suite)
+        servable()
         restart_server(settings, f"it doesn't serve profile `{profile.name}` yet", f"with profile {profile.name}")
     if not load:
         return

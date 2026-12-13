@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from . import config as cfg
@@ -40,6 +41,8 @@ def parse_llama_version(text: str) -> tuple[int | None, str]:
     builds) report a placeholder number such as 0 or 1; those count as unknown.
     """
     m = re.search(r"version:\s*(\d+)(?:\s*\(([0-9a-f]{6,})\))?", text)
+    if not m:   # newer builds: 'version: b12368 (build 12368, commit cefef7c9d)'
+        m = re.search(r"version:.*?\(build\s+(\d+),\s*commit\s+([0-9a-f]{6,})", text)
     if not m:
         return None, ""
     build = int(m.group(1))
@@ -130,17 +133,19 @@ def sha256_file(path: Path, label: str) -> str:
     return h.hexdigest()
 
 
-def download(url: str, dest: Path, expected_sha: str | None = None, expected_size: int | None = None) -> bool:
+def download_model(model: cfg.Model, dest: Path) -> bool:
+    return download(model.url, dest, model.sha256, model.size)
+
+
+def download(url: str, dest: Path, expected_sha: str, expected_size: int, remember: bool = True) -> bool:
     """Download with resume; the result must match the pinned size and SHA-256 or it is deleted."""
-    expected_sha = cfg.MODEL_SHA256 if expected_sha is None else expected_sha
-    expected_size = cfg.MODEL_SIZE if expected_size is None else expected_size
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     total, served_sha = remote_info(url)
     if served_sha and expected_sha and served_sha != expected_sha:
         ui.fail(f"Hugging Face serves a different file than the pinned one "
                 f"(SHA-256 {served_sha[:12]}…, expected {expected_sha[:12]}…); not downloading it")
-        ui.hint("if the model was updated upstream, bonsai needs a new pin (MODEL_REVISION/MODEL_SHA256)")
+        ui.hint("if the file was updated upstream, bonsai needs a new pin (config.MODELS)")
         return False
     total = expected_size or total
     cmd = ["curl", "-fL", "--retry", "5", "--retry-delay", "3", "-C", "-", "-sS", "-o", str(part), url]
@@ -172,7 +177,7 @@ def download(url: str, dest: Path, expected_sha: str | None = None, expected_siz
         ui.hint("rerun `bonsai setup` to resume where it stopped")
         return False
     size = part.stat().st_size if part.exists() else 0
-    if size < cfg.MODEL_MIN_BYTES or (total and size != total):
+    if size < expected_size * 9 // 10 or (total and size != total):
         sp.failed(f"download incomplete ({ui.gib(size)}); rerun `bonsai setup` to resume")
         return False
     sp.done(f"downloaded {dest.name} ({ui.gib(size)})")
@@ -184,7 +189,8 @@ def download(url: str, dest: Path, expected_sha: str | None = None, expected_siz
                     "the download was deleted, rerun `bonsai setup`")
             return False
         ui.ok(f"SHA-256 matches the pinned build ({expected_sha[:12]}…)")
-        remember_verified(dest, part.stat())
+        if remember:
+            remember_verified(dest, expected_sha, part.stat())
     else:
         ui.warn("no checksum to compare with; the file was only checked by size")
     part.rename(dest)
@@ -199,40 +205,110 @@ def _verified_file() -> Path:
     return cfg.state_dir() / "model-verified.json"
 
 
-def _stamp(st) -> dict:
-    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": cfg.MODEL_SHA256}
+def _stamp(st, sha256: str) -> dict:
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": sha256}
 
 
-def remember_verified(path: Path, st=None) -> None:
+def remember_verified(path: Path, sha256: str, st=None) -> None:
     try:
         f = _verified_file()
         f.parent.mkdir(parents=True, exist_ok=True)
         data = json.loads(f.read_text()) if f.exists() else {}
-        data[str(path)] = _stamp(st or path.stat())
+        data[str(path)] = _stamp(st or path.stat(), sha256)
         f.write_text(json.dumps(data, indent=2) + "\n")
     except (OSError, ValueError):
         pass
 
 
-def verify_model(path: Path) -> bool | None:
-    """True if `path` is the pinned build, False if not, None if it could not be read.
+def verify_model(path: Path, model: cfg.Model | None = None) -> bool | None:
+    """True if `path` is the pinned build of `model`, False if not, None if it could not be read.
     Hashing 7 GB takes a while, so a match is remembered until the file changes."""
+    model = model or cfg.MODELS[cfg.DEFAULT_MODEL]
     try:
         st = path.stat()
         data = json.loads(_verified_file().read_text()) if _verified_file().exists() else {}
     except (OSError, ValueError):
         return None
-    if data.get(str(path)) == _stamp(st):
+    if data.get(str(path)) == _stamp(st, model.sha256):
         return True
-    if st.st_size != cfg.MODEL_SIZE:
+    if st.st_size != model.size:
         return False
     try:
-        ok = sha256_file(path, f"checking {path.name} against the pinned SHA-256") == cfg.MODEL_SHA256
+        ok = sha256_file(path, f"checking {path.name} against the pinned SHA-256") == model.sha256
     except OSError:
         return None
     if ok:
-        remember_verified(path, st)
+        remember_verified(path, model.sha256, st)
     return ok
+
+
+# --------------------------------------------------------------------------
+# PrismML's llama.cpp: a pinned release archive, unpacked into bonsai's data folder
+
+def install_prismml(assume_yes: bool) -> Path | None:
+    """Download, check and unpack PrismML's release; its llama-server, or None."""
+    if not (cfg.is_mac() and os.uname().machine == "arm64"):
+        ui.fail("bonsai downloads PrismML's llama.cpp for Apple Silicon Macs only")
+        ui.hint('build it yourself (github.com/PrismML-Eng/llama.cpp) and set "prismml_server" in '
+                + ui.home_path(Settings.path()))
+        return None
+    dest = cfg.prismml_dir()
+    if not ui.confirm(f"Download PrismML's llama.cpp {cfg.PRISMML_RELEASE} ({ui.size(cfg.PRISMML_SIZE)}) "
+                      "from github.com/PrismML-Eng/llama.cpp?", default=True, assume_yes=assume_yes):
+        ui.hint(f"or unpack {cfg.PRISMML_URL} yourself into {ui.home_path(dest)}")
+        return None
+    archive = dest.parent / cfg.PRISMML_ASSET
+    if not download(cfg.PRISMML_URL, archive, cfg.PRISMML_SHA256, cfg.PRISMML_SIZE, remember=False):
+        return None
+    staging = dest.with_name(dest.name + ".new")
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    try:
+        # checked against the pinned SHA-256 above; one top folder, llama-<release>/
+        res = subprocess.run(["tar", "-xzf", str(archive), "-C", str(staging), "--strip-components", "1"],
+                             capture_output=True, text=True)
+        if res.returncode != 0 or not (staging / "llama-server").is_file():
+            ui.fail(f"unpacking {archive.name} failed: {(res.stderr or 'no llama-server inside').strip()}")
+            return None
+        shutil.rmtree(dest, ignore_errors=True)
+        staging.rename(dest)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+        archive.unlink(missing_ok=True)
+    server = dest / "llama-server"
+    if not _runs(server):
+        # Gatekeeper or a missing signature: the release's binaries are built in CI, unsigned
+        subprocess.run(["xattr", "-cr", str(dest)], capture_output=True)
+        for f in dest.iterdir():
+            if f.is_file() and not f.is_symlink() and (f.name.startswith(("llama-", "lib")) or f.suffix == ".dylib"):
+                subprocess.run(["codesign", "--force", "-s", "-", str(f)], capture_output=True)
+    if not _runs(server):
+        ui.fail(f"{ui.home_path(server)} does not start on this Mac")
+        ui.hint("see `" + ui.home_path(server) + " --version`; macOS may ask to allow it in "
+                "System Settings > Privacy & Security")
+        return None
+    return server
+
+
+def _runs(path: Path) -> bool:
+    try:
+        return subprocess.run([str(path), "--version"], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def settings_weights_label(settings: Settings) -> str:
+    """'PTQ1_0, PQ2_0 + MTP': the files that need PrismML's build."""
+    labels = [p.weights.label for p in settings.profiles.values() if p.server_runtime == "prismml"]
+    return ", ".join(dict.fromkeys(labels))
+
+
+def needed_models(settings: Settings) -> list[str]:
+    """The files the profiles load, the default first."""
+    first = settings.profiles.get(settings.default_profile)
+    keys = [first.model] if first else []
+    keys += [p.model for p in settings.profiles.values() if p.model not in keys]
+    return keys
 
 
 # --------------------------------------------------------------------------
@@ -368,9 +444,16 @@ def check_pi_sandbox(settings: Settings) -> bool:
         return harnesses.require_pi_sandbox(Path(d), settings)
 
 
-def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = False, harness: str = "") -> int:
+def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = False, harness: str = "",
+          weights: str = "", download: tuple = ()) -> int:
     settings = Settings.load()
     problems = 0
+    if weights:
+        # another packing for every profile on the default file: saved first, so the
+        # profiles below (and every later command) use it
+        settings.weights = "" if weights == cfg.DEFAULT_MODEL else weights
+        settings.save()
+        settings = Settings.load()
     ui.logo([
         ui.style("bonsai setup", "leaf", "bold"),
         "",
@@ -408,6 +491,17 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     else:
         problems += 1
 
+    wanted = needed_models(settings) + [k for k in download if k not in needed_models(settings)]
+    if any(p.server_runtime == "prismml" for p in settings.profiles.values()) or \
+            any(cfg.MODELS[k].runtime == "prismml" for k in wanted):
+        prism = cfg.find_prismml_server(settings) or install_prismml(assume_yes)
+        if prism:
+            where = cfg.PRISMML_RELEASE if prism.parent == cfg.prismml_dir() else ui.home_path(prism)
+            labels = settings_weights_label(settings)
+            ui.ok(f"PrismML's llama-server {where}" + (f" {ui.muted('(for ' + labels + ')')}" if labels else ""))
+        else:
+            problems += 1
+
     swap_bin = cfg.find_llama_swap(settings)
     if not swap_bin and brew_install("llama-swap", assume_yes):
         swap_bin = cfg.find_llama_swap(settings)
@@ -427,30 +521,35 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
 
     # -- model -------------------------------------------------------------
     ui.heading("Model")
-    model = cfg.find_model(settings)
-    if model:
-        verified = verify_model(model)
-        if verified is False:
-            ui.warn(f"{ui.home_path(model)} is not the pinned build of {cfg.MODEL_FILE} "
-                    f"(SHA-256 {cfg.MODEL_SHA256[:12]}…); the profiles and chat template were measured with that one")
-            ui.hint("delete it and rerun `bonsai setup` to download the pinned file, or keep it at your own risk")
-        else:
-            ui.ok(f"{model.name} {ui.muted(ui.home_path(model.parent))}"
-                  + (f" {ui.muted('· SHA-256 matches the pin')}" if verified else ""))
-    elif skip_model:
-        ui.warn("model not downloaded (--skip-model)")
-        problems += 1
-    else:
-        dest = (Path(model_dir).expanduser() if model_dir else cfg.default_model_path().parent) / cfg.MODEL_FILE
-        ui.info(f"{cfg.MODEL_FILE} (7.1 GB) from huggingface.co/{cfg.MODEL_REPO}")
-        if ui.confirm(f"Download it to {ui.home_path(dest.parent)}?", default=True, assume_yes=assume_yes):
-            if download(cfg.MODEL_URL, dest):
-                model = dest
-        if not model:
+    if settings.weights:
+        ui.info(f"profiles load {cfg.MODELS[settings.weights].label} "
+                + ui.muted("(bonsai setup --weights bonsai goes back to Q2_0)"))
+    for key in wanted:
+        m = cfg.MODELS[key]
+        model = cfg.find_model(settings, key)
+        if model:
+            verified = verify_model(model, m)
+            if verified is False:
+                ui.warn(f"{ui.home_path(model)} is not the pinned build of {m.file} "
+                        f"(SHA-256 {m.sha256[:12]}…); the profiles and chat template were measured with that one")
+                ui.hint("delete it and rerun `bonsai setup` to download the pinned file, or keep it at your own risk")
+            else:
+                ui.ok(f"{model.name} {ui.muted(ui.home_path(model.parent))}"
+                      + (f" {ui.muted('· SHA-256 matches the pin')}" if verified else ""))
+        elif skip_model:
+            ui.warn(f"{m.file} not downloaded (--skip-model)")
             problems += 1
-            ui.hint("or download it yourself and set \"model\" in " + ui.home_path(Settings.path()))
-    if model and model != cfg.default_model_path():
-        settings.model = str(model)
+        else:
+            dest = (Path(model_dir).expanduser() if model_dir else cfg.default_model_path(key).parent) / m.file
+            ui.info(f"{m.file} ({ui.size(m.size)}) from huggingface.co/{m.repo}")
+            if ui.confirm(f"Download it to {ui.home_path(dest.parent)}?", default=True, assume_yes=assume_yes):
+                if download_model(m, dest):
+                    model = dest
+            if not model:
+                problems += 1
+                ui.hint("or download it yourself and set \"model\" in " + ui.home_path(Settings.path()))
+        if model and cfg.find_model(replace(settings, model=""), key) != model:
+            settings.model = str(model)    # found only where the setting or --model-dir says
 
     # -- configuration -------------------------------------------------------
     ui.heading("Configuration")

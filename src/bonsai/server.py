@@ -52,6 +52,7 @@ def server_command(settings: Settings, profile: Profile, llama_server: Path, mod
         *cfg.SERVER_FLAGS,
         *profile.sampling_args,
         "--chat-template-file", str(template or cfg.chat_template_path()),
+        *profile.spec_args,
     ]
     if profile.ubatch > 0:
         args += ["-ub", str(profile.ubatch)]
@@ -90,9 +91,12 @@ def _yaml_str(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)  # JSON strings are valid YAML scalars
 
 
-def swap_config(settings: Settings, llama_server: Path, model: Path, only: str | None = None,
+def swap_config(settings: Settings, llama_server, model, only: str | None = None,
                 template: Path | None = None) -> str:
-    """Render llama-swap's YAML. `only` limits it to one profile (no swapping)."""
+    """Render llama-swap's YAML. `only` limits it to one profile (no swapping).
+
+    `llama_server` is a path, or {runtime: path}; `model` a path, or {model key: path}. A
+    profile whose runtime or file is missing from the mapping is left out."""
     profiles = [settings.profile(only)] if only else list(settings.profiles.values())
     ttl = max(0, settings.idle_unload_minutes) * 60
     lines = [
@@ -109,8 +113,12 @@ def swap_config(settings: Settings, llama_server: Path, model: Path, only: str |
         "models:",
     ]
     for p in profiles:
+        binary = llama_server.get(p.server_runtime) if isinstance(llama_server, dict) else llama_server
+        gguf = model.get(p.model) if isinstance(model, dict) else model
+        if binary is None or gguf is None:
+            continue
         cmd = " ".join(shlex.quote(a) if a != "${PORT}" else a
-                       for a in server_command(settings, p, llama_server, model, template=template))
+                       for a in server_command(settings, p, binary, gguf, template=template))
         lines += [
             f"  {p.model_id}:",
             f"    name: {_yaml_str(f'Ternary Bonsai 2.5 27B ({p.name}: {p.label})')}",
@@ -239,7 +247,7 @@ def trim_log(path: Path, limit: int = LOG_LIMIT) -> bool:
 
 
 # Lines that repeat on every failed request and hide the ones that say why
-LOG_NOISE = re.compile(r"non-200 response|periodic check|recording partial metrics")
+LOG_NOISE = re.compile(r"non-200 response|periodic check|recording partial metrics|accepted +\d+/ *\d+ draft tokens")
 
 
 def log_tail(lines: int = 10) -> list[str]:
@@ -350,23 +358,40 @@ class Prepared:
     only: str | None
 
 
+def unavailable(settings: Settings, profile: Profile) -> str:
+    """Why the model server can't run `profile` here, with the fix ('' if it can)."""
+    if profile.problem():
+        return profile.problem()
+    if not cfg.find_llama_server(settings, profile.server_runtime):
+        if profile.server_runtime == "prismml":
+            return (f"profile `{profile.name}` needs PrismML's llama.cpp; "
+                    f"run `bonsai setup --download {profile.model}`")
+        return "llama-server not found; run `bonsai setup` (or `brew install llama.cpp`)"
+    if not cfg.find_model(settings, profile.model):
+        fix = "bonsai setup" + ("" if profile.model == cfg.DEFAULT_MODEL else f" --download {profile.model}")
+        return f"{profile.weights.file} not found; run `{fix}` to download it"
+    return ""
+
+
 def prepare(settings: Settings, only: str | None = None) -> Prepared:
-    """Resolve binaries and model, write the llama-swap config. Raises ServerError."""
-    llama_server = cfg.find_llama_server(settings)
-    if not llama_server:
-        raise ServerError("llama-server not found; run `bonsai setup` (or `brew install llama.cpp`)")
+    """Resolve binaries and model files, write the llama-swap config. Raises ServerError.
+    Profiles whose runtime or file isn't here are left out; `only` must be servable."""
     llama_swap = cfg.find_llama_swap(settings)
     if not llama_swap:
         raise ServerError("llama-swap not found; run `bonsai setup` "
                           "(or `brew install mostlygeek/llama-swap/llama-swap`)")
-    model = cfg.find_model(settings)
-    if not model:
-        raise ServerError("model file not found; run `bonsai setup` to download it")
+    profiles = [settings.profile(only)] if only else list(settings.profiles.values())
+    servable = [p for p in profiles if not unavailable(settings, p)]
+    if not servable:
+        first = settings.profiles.get(settings.default_profile) or profiles[0]
+        raise ServerError(unavailable(settings, settings.profile(only) if only else first))
+    servers = {r: cfg.find_llama_server(settings, r) for r in {p.server_runtime for p in servable}}
+    models = {k: cfg.find_model(settings, k) for k in {p.model for p in servable}}
     path = swap_config_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # it holds the API key
     with os.fdopen(fd, "w") as fh:
-        fh.write(swap_config(settings, llama_server, model, only, template=template_copy()))
+        fh.write(swap_config(settings, servers, models, only, template=template_copy()))
     os.chmod(path, 0o600)
     return Prepared(llama_swap, path, only)
 

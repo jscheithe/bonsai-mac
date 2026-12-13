@@ -452,6 +452,73 @@ MLX and LM Studio cannot load it. Community benchmarks put MLX within ±10% of
 llama.cpp on Apple Silicon (+11% on an M3 Max, -8% on an M4 Pro). The gain does
 not justify maintaining a custom server.
 
+Checked again in December 2026, for Bonsai 2.5: PrismML's demo serves the 27B
+MLX pack, text only, through its own loader; mlx-lm 0.32.0 can't load the packs
+yet (PrismML's formats page), and has no path for the model's MTP head. In
+PrismML's community table the closest pair on one chip is an M4 Pro, Bonsai 2:
+PQ2_0 on Metal decodes 20.5 tok/s, MLX 2-bit 18.9. llama.cpp keeps everything
+bonsai has built on: llama-swap, the API key, context checkpoints, the
+reasoning budget. PrismML's llama.cpp build (next section) gets the faster
+kernels without leaving it.
+
+## PrismML's llama.cpp, other packings, speculative decoding
+
+Supported since 0.6.0, measured on a 16 GB Mac by no one yet: none of this is a
+default. What is known from others, and what to measure:
+
+| file | size | loads on | known speed on Apple Silicon |
+|---|---:|---|---|
+| Q2_0 (default) | 7.67 GB | Homebrew's llama.cpp, PrismML's | ours: 8.7-9.0 tok/s decode, ~60 prefill (M1 Pro) |
+| PQ2_0 | 7.25 GB | PrismML's | Bonsai 2 27B: faster than PTQ1_0 on M3 Max, M4 Pro and M5 Air (decode +11%, +18%, +11%) |
+| PTQ1_0 | 5.99 GB | PrismML's | M1 Pro, llama-bench: 11.7 tok/s decode, 62 prefill (one blog post, q4_0 KV) |
+| any, `-mtp` | +0.24 GB | PrismML's | MTP drafting on an M4 Pro: about 1.1x decode, prefill a little slower |
+
+Sources: PrismML's model card and formats page, the community-benchmarks table
+in github.com/PrismML-Eng/Bonsai-demo (Bonsai 2, same packings), its
+SPECULATIVE.md and `presets/llama.cpp/mtp-metal.json`, and a dev.to write-up of
+Bonsai 2.5 on a 16 GB M1 Pro. PrismML's demo uses PQ2_0 on Metal and PTQ1_0 on
+CUDA; the M1 Pro number for PTQ1_0 has no PQ2_0 or Q2_0 figure from the same
+tool beside it, so which packing decodes fastest on an M1 Pro is open.
+
+What is certain is memory: PTQ1_0 is 1.56 GiB smaller than Q2_0, which moves
+`fast` from 13.3 to about 11.7 GB wired, and `fast64` (f16 at 64K, crashed a
+Mac at 13.5 GB) to about 11.9. bonsai adjusts a profile's wired estimate by the
+difference in file size when `"weights"` switches it.
+
+How bonsai runs it (`config.MODELS`, `server.swap_config`): each profile
+names a file (`model`) and may name a runtime; each llama-swap entry gets the
+llama-server that file needs, so one server can hold Q2_0 profiles on Homebrew's
+build and PTQ1_0 profiles on PrismML's. PrismML's build is a pinned release
+archive (prism-b12368-cefef7c, the one PrismML's demo pins), checked against
+its SHA-256 and unpacked into `~/.local/share/bonsai/runtimes/`. Profiles whose
+file or runtime is missing are left out of llama-swap's config, and asking for
+one says which `bonsai setup --download` fetches it.
+
+**Speculative decoding** is a profile key, `spec`:
+
+- `ngram-mod` (upstream llama.cpp too): drafts 48-64 tokens when the last 24
+  tokens already appeared in the context, as when an edit repeats the code it
+  changes. ~16 MB. On this hybrid model a draft can't be rolled back token by
+  token, so llama-server copies the 48 linear-attention layers' state (~150 MiB)
+  before each draft and restores it when part of the draft is rejected. How
+  often agent sessions repeat 24-token runs decides whether that pays.
+- `draft-mtp` (PrismML's build, an `-mtp` file): the model's own head drafts 1
+  token, kept only at p >= 0.6 (PrismML's Metal preset; `spec_draft` changes
+  the length). Rollback is per token: the recurrent state keeps a second copy
+  (+~150 MiB), and the head's layer has its own KV cache. Estimate: +0.5-0.6 GB
+  wired. On CUDA PrismML measures 1.5-1.8x with 3-token drafts; on Metal 1.1x.
+  A llama.cpp issue (#23752) saw MTP make a Qwen3.5 9B up to 28% slower on an
+  M1 Max, so the M1 Pro may lose.
+
+Output is the same with and without drafts; the server samples at
+temperature 1, which lowers acceptance compared with the greedy numbers above.
+llama-server logs a line per verified draft ("accepted 1/1 draft tokens");
+bonsai drops those from eval logs and server-log excerpts, and keeps the
+per-request "draft acceptance" summary. `bonsai bench` records drafted and
+accepted tokens from the response's `timings`. Its prompt asks for a summary of
+a repeated paragraph, so `ngram-mod` numbers from it overstate what an agent
+session gets; use the task runs in `16g-prismml` for that.
+
 ## Overnight runs
 
 `bonsai task` keeps the Mac awake (`caffeinate -i -m`) for as long as it runs.

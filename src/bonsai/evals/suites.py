@@ -869,7 +869,7 @@ def _about_suite(root: Path, name: str, settings: Settings, passes: list[Pass]) 
                       "together (their time limits)"))
     for pname, p in suite.profiles.items():
         facts.append((f"profile {pname}", f"{ui.ctx(p.context)} · {p.kv} KV · ~{p.wired_gb:g} GB wired"
-                      + (f" · -ub {p.ubatch}" if p.ubatch else "")))
+                      + (f" · -ub {p.ubatch}" if p.ubatch else "") + (f" · {p.runs_on}" if p.runs_on else "")))
     for model, price in suite.prices.items():
         cache = f", cached ${price.cache_read:g}" if price.cache_read is not None else ""
         facts.append(("price", f"{model}: ${price.input:g} in, ${price.output:g} out{cache} per million tokens"))
@@ -1055,19 +1055,22 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
         "started": started.isoformat(timespec="seconds"), "seconds": round(time.monotonic() - t0),
         "bonsai": __version__, "machine": f"{chip} · {mem:.0f} GB" if mem else str(chip),
         "machine_tag": tag, "macos": cfg.macos_version() or None,
-        "llama_server": eval_run.llama_version(suite.settings) or None,
+        "llama_server": eval_run.llama_version(suite.settings, profile) or None,
+        "weights": profile.model, "spec": profile.spec or None,
         "server_flags": cfg.SERVER_FLAGS,
         "idle_wired_gb": round(idle.wired / 2**30, 2) if idle else None,
         "idle_swap_gb": round(idle.swap_used / 2**30, 2) if idle else None,
         "results": [asdict(r) for r in results],
     }
     path.write_text(json.dumps(info, indent=2) + "\n")
+    drafts = bool(profile.spec)
     rows = [[ui.tokens(r.prompt_tokens or r.target_tokens), f"{r.prefill_tps:.0f}", f"{r.decode_tps:.1f}",
+             *([bench.accepted(r)] if drafts else []),
              f"{r.peak_wired_gb:.1f} GB", f"{r.peak_server_footprint_gb:.1f} GB", f"{r.peak_swap_gb:.1f} GB",
              ui.error_text(ui.shorten(r.error, 40)) if r.error else (r.pressure or "")] for r in results]
     if rows:
-        ui.table(["prompt", "prefill t/s", "decode t/s", "wired", "server", "swap", ""], rows,
-                 align="rrrrrrl", indent=4)
+        ui.table(["prompt", "prefill t/s", "decode t/s", *(["drafts kept"] if drafts else []),
+                  "wired", "server", "swap", ""], rows, align="rrr" + ("r" if drafts else "") + "rrrl", indent=4)
     ui.hint(f"saved {ui.home_path(path)}")
     return 0 if ok else 1
 

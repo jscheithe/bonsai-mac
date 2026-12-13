@@ -19,7 +19,9 @@ bonsai setup</code></pre>
     it later. If Kilo is installed, setup adds bonsai's provider and agent to Kilo's config and turns on Kilo's
     sandbox. See <a href="#harnesses">harnesses</a>.</li>
   <li><strong>Model.</strong> Downloads the 7.1 GB model from a pinned commit and checks its SHA-256 (or uses the one
-    LM Studio or the Hugging Face cache already has).</li>
+    LM Studio or the Hugging Face cache already has). <code>--weights</code> picks another packing of the same
+    weights for every profile, and <code>--download</code> fetches one without making it the default; both also
+    download PrismML's llama.cpp when the file needs it (see <a href="#prismml">below</a>).</li>
   <li><strong>Tab completion</strong> for zsh or bash, with the one line to enable it.</li>
 </ul>
 
@@ -99,6 +101,25 @@ only the values you change are stored, and <code>bonsai profile reset &lt;name&g
 <code>bonsai profile remove &lt;name&gt;</code> removes one of yours; the built-in ones stay. Then measure it with
 <code>bonsai bench &lt;name&gt;</code> and put the measured wired memory back in with <code>edit</code>
 ([[profileedit.ask_values]]).</p>
+
+<h3 id="prismml">PrismML's llama.cpp and speculative decoding</h3>
+<p>PrismML publishes the same ternary weights in three packings: Q2_0 (7.7 GB, what bonsai uses by default and the
+only one Homebrew's llama.cpp loads), PQ2_0 (7.3 GB) and PTQ1_0 (6.0 GB), each also as an <code>-mtp</code> file with
+a draft head for speculative decoding (+0.24 GB). The answers are the same; speed and memory are not. PQ2_0 and
+PTQ1_0 need <a href="https://github.com/PrismML-Eng/llama.cpp">PrismML's build of llama.cpp</a>, which
+<code>bonsai setup</code> downloads as a pinned release into <code>~/.local/share/bonsai/runtimes/</code>.</p>
+<pre><code>bonsai setup --weights bonsai-ptq1        # every profile on PTQ1_0 (setup --weights bonsai goes back)
+bonsai setup --download bonsai-ptq1-mtp   # only fetch it, for a profile or suite that names it</code></pre>
+<p>A profile can also choose for itself, and turn on speculative decoding, in <code>config.json</code> or a suite
+line ([[config.Profile.spec_args]]):</p>
+<pre><code>"profiles": {
+  "fast-ngram": { "context": 49152, "kv": "f16", "model": "bonsai-ptq1", "spec": "ngram-mod", "wired_gb": 11.7 },
+  "fast-mtp":   { "context": 49152, "kv": "f16", "model": "bonsai-ptq1-mtp", "spec": "draft-mtp", "wired_gb": 12.3 }
+}</code></pre>
+<p><code>ngram-mod</code> drafts from text already in the context (an edit that repeats the code it changes) and needs
+no memory; <code>draft-mtp</code> drafts one token at a time with the model's own head, the setting PrismML measured
+best on Metal. Neither is a default yet: on a 16 GB M1 Pro only the memory saving is known. The
+<code>16g-prismml</code> suite measures them; <code>bonsai bench</code> shows how many drafted tokens were kept.</p>
 
 <h2 id="harnesses">Harnesses: Pi and Kilo</h2>
 <p>bonsai runs the model; an agent harness gives it tools (read, edit, shell) and a loop. bonsai works with either

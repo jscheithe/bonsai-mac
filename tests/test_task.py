@@ -1213,6 +1213,7 @@ class ServeNewProfileTests(IsolatedTest):
                 mock.patch.object(self.server, "current_mode", return_value=mode), \
                 mock.patch.object(runners, "running_tasks",
                                   return_value=[{"project": str(other), "local": True}] if other else []), \
+                mock.patch.object(self.server, "unavailable", return_value=""), \
                 mock.patch.object(self.server, "stop") as stop, \
                 mock.patch.object(self.server, "start_detached") as start:
             try:

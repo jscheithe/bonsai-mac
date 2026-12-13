@@ -104,6 +104,22 @@ and can't do.
   needs a quarter of f16's memory for the cache, not of the whole profile, and
   decodes slower as the context fills (4.5 against 7.1 tok/s at 43K); no run
   so far showed a difference in quality, and q8_0 is slower than both.
+- PrismML's llama.cpp and the other packings of the same weights: PTQ1_0
+  (6.0 GB, 1.7 GB less than Q2_0) and PQ2_0 (7.3 GB), each also with the MTP
+  draft head. `bonsai setup --weights bonsai-ptq1` puts every profile on one
+  (`--weights bonsai` goes back), `--download <file>` only fetches it; either
+  downloads PrismML's pinned release (prism-b12368-cefef7c, checked against its
+  SHA-256) into `~/.local/share/bonsai/runtimes/`. A profile can name its own
+  file (`"model"`) and runtime (`"runtime": "prismml"`), and one model server
+  holds profiles on both builds. None is a default: on an M1 Pro only the memory
+  saving is certain (docs/measurements.md).
+- Speculative decoding as a profile key: `"spec": "ngram-mod"` (drafts from text
+  already in the context, any build) or `"draft-mtp"` (the model's own head,
+  an `-mtp` file on PrismML's build, 1-token drafts as PrismML measured best on
+  Metal). Off by default until measured here. The `16g-prismml` suite measures
+  both and the packings; `bonsai bench` and bench lines show how many drafted
+  tokens were kept, and runs and benches record the file, the drafts and which
+  llama-server ran them.
 
 ### Docs
 

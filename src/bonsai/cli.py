@@ -75,7 +75,7 @@ def print_help() -> None:
 def cmd_setup(a, s: Settings) -> int:
     from .install import setup
     return setup(assume_yes=a.yes, model_dir=a.model_dir or "", skip_model=a.skip_model,
-                 harness=a.harness or "")
+                 harness=a.harness or "", weights=a.weights or "", download=tuple(a.download or ()))
 
 
 def cmd_uninstall(a, s: Settings) -> int:
@@ -259,7 +259,7 @@ def cmd_profiles(a, s: Settings) -> int:
         if p.name == s.task_profile_for(h.name):
             tags.append("task")
         cells.append([p.name, ui.ctx(p.context), p.kv, f"~{p.wired_gb:.1f} GB", p.decode, ui.tokens(h.room(p))])
-        uses.append(("experimental; " if p.experimental else "") + p.use
+        uses.append(("experimental; " if p.experimental else "") + (p.runs_on + "; " if p.runs_on else "") + p.use
                     + ("\u00a0←\u00a0" + ",\u00a0".join(tags) if tags else ""))   # the tag stays in one piece
     # the "use" column gets what is left of the terminal and wraps once; in a narrow
     # terminal it goes on a line of its own under the row
@@ -285,6 +285,8 @@ def cmd_profiles(a, s: Settings) -> int:
     ui.table(heads + ([] if narrow else ["use"]), rows, align="lrlrlrl", indent=4)
     ui.say("")
     ui.hint("wired: with the model loaded, on a 16 GB M1 Pro; keep it under ~13 GB")
+    if any(p.runs_on for p in s.profiles.values()):
+        ui.hint("decode: measured with Q2_0 on Homebrew's llama.cpp; bonsai bench measures the others")
     ui.hint(f"room:  what a task session has for its work with {h.title}, whose prompt takes "
             f"~{h.prompt_tokens // 1000}K")
     ui.hint("measure on your Mac: bonsai bench · your own: bonsai profile add")
@@ -598,6 +600,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--skip-model", action="store_true", help="do not download the model")
     sp.add_argument("--harness", choices=("pi", "kilo"),
                     help="the agent bonsai uses (default: asks, recommending Pi; installs it if missing)")
+    sp.add_argument("--weights", choices=list(cfg.MODELS), metavar="FILE",
+                    help="the packing every profile loads: bonsai (Q2_0, the default), bonsai-ptq1 (PTQ1_0, "
+                         "1.7 GB smaller) or bonsai-pq2 (PQ2_0), each also with -mtp; all but bonsai "
+                         "run on PrismML's llama.cpp, which setup downloads")
+    sp.add_argument("--download", choices=list(cfg.MODELS), metavar="FILE", action="append",
+                    help="also download this file (and what it runs on) without making it the default, "
+                         "for profiles and suites that name it; repeatable")
 
     sp = add("uninstall", cmd_uninstall, "Remove bonsai's server, config, Kilo integration and (if you agree) the model.")
     sp.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")

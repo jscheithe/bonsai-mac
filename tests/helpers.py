@@ -28,7 +28,7 @@ FAKE_KILO = Path(__file__).parent / "fake_kilo.py"
 
 ENV_KEYS = ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "BONSAI_CONFIG_DIR",
             "BONSAI_STATE_DIR", "BONSAI_PORT", "BONSAI_MODEL", "BONSAI_LLAMA_SERVER", "BONSAI_LLAMA_SWAP",
-            "BONSAI_HARNESS")
+            "BONSAI_HARNESS", "BONSAI_PRISMML_SERVER")
 
 
 class IsolatedTest(unittest.TestCase):

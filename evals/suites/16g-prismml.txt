@@ -1,0 +1,45 @@
+# PrismML's llama.cpp, its smaller packings of the same weights, and
+# speculative decoding, against `fast` (Q2_0 on Homebrew's llama.cpp). Every
+# line runs the same weights, so what changes is speed and wired memory; the
+# task runs check that n-gram and MTP drafts pay in a real session.
+# Benches about 2.5 hours, task runs 3-7 hours each.
+#
+# First:              bonsai setup --download bonsai-pq2 --download bonsai-ptq1
+#                     --download bonsai-ptq1-mtp   (PrismML's build and 19 GB)
+# Start or continue:  bonsai eval run 16g-prismml
+# Progress:           bonsai eval list 16g-prismml
+#
+# Reboot first and keep other apps closed. The wired estimates for the PrismML
+# profiles are fast's 13.3 GB less the smaller file (and plus ~0.6 GB for MTP);
+# the benches measure them. Background in docs/measurements.md ("PrismML's
+# llama.cpp, other packings, speculative decoding").
+
+profile fast-prism {"context": 49152, "kv": "f16", "wired_gb": 13.3, "runtime": "prismml", "use": "fast: Q2_0 on PrismML's llama.cpp"}
+profile fast-pq2 {"context": 49152, "kv": "f16", "wired_gb": 12.9, "model": "bonsai-pq2", "use": "fast on PQ2_0"}
+profile fast-ptq1 {"context": 49152, "kv": "f16", "wired_gb": 11.7, "model": "bonsai-ptq1", "use": "fast on PTQ1_0"}
+profile fast-ngram {"context": 49152, "kv": "f16", "wired_gb": 11.7, "model": "bonsai-ptq1", "spec": "ngram-mod", "use": "fast on PTQ1_0, n-gram drafts"}
+profile fast-mtp {"context": 49152, "kv": "f16", "wired_gb": 12.3, "model": "bonsai-ptq1-mtp", "spec": "draft-mtp", "use": "fast on PTQ1_0, MTP drafts"}
+profile fast64-ptq1 {"context": 65536, "kv": "f16", "wired_gb": 11.9, "ubatch": 256, "model": "bonsai-ptq1", "use": "fast64 on PTQ1_0"}
+
+# 1. Which build and packing decodes fastest on this Mac (~20 min each). The
+#    baseline first; Q2_0 on PrismML's build separates its kernels from the file.
+bench -p fast --sizes 4000,16000,32000
+bench -p fast-prism --sizes 4000,16000,32000
+bench -p fast-pq2 --sizes 4000,16000,32000
+bench -p fast-ptq1 --sizes 4000,16000,32000
+
+# 2. Speculative decoding on PTQ1_0. The bench prompt asks for a summary of a
+#    repeated paragraph, which flatters n-gram drafts; section 3 is the real test.
+bench -p fast-mtp --sizes 4000,16000,32000
+bench -p fast-ngram --sizes 4000,16000,32000
+
+# 3. The reference job (parson-json-pointer, 3.9 h on `fast` in 16g-defaults)
+#    on PTQ1_0 without drafts, then with each kind. Drafts that are rejected cost
+#    time, so only a whole session shows whether they pay.
+parson-json-pointer -p fast-ptq1 --harness pi --max-minutes 420
+parson-json-pointer -p fast-ngram --harness pi --max-minutes 420
+parson-json-pointer -p fast-mtp --harness pi --max-minutes 420
+
+# 4. What the 1.6 GB PTQ1_0 saves could buy: f16 at 64K, which crashed a Mac on
+#    Q2_0 at 13.5 GB wired (fast64). The bench only; a task run if it stays near 12 GB.
+bench -p fast64-ptq1 --sizes 4000,16000,32000,62000

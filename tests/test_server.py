@@ -181,6 +181,7 @@ class ReinstallTests(IsolatedTest):
         with mock.patch.object(server, "is_up", return_value=True), \
                 mock.patch.object(server, "current_mode", return_value="all"), \
                 mock.patch.object(server, "missing_files", return_value=["/gone/chat_template.jinja"]), \
+                mock.patch.object(server, "unavailable", return_value=""), \
                 mock.patch.object(server, "served_models", return_value=[]), \
                 mock.patch.object(runners, "running_tasks", return_value=[]), \
                 mock.patch.object(server, "stop") as stop, mock.patch.object(server, "start_detached") as start:
@@ -192,6 +193,7 @@ class ReinstallTests(IsolatedTest):
                 mock.patch.object(server, "current_mode", return_value="all"), \
                 mock.patch.object(server, "missing_files", return_value=["/gone/chat_template.jinja"]), \
                 mock.patch.object(runners, "running_tasks", return_value=[{"project": "/p", "local": True}]), \
+                mock.patch.object(server, "unavailable", return_value=""), \
                 mock.patch.object(server, "stop") as stop:
             with self.assertRaises(SystemExit):
                 self.capture(preflight.ensure_server, s, s.profile("long"), load=False)

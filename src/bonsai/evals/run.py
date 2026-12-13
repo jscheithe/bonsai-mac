@@ -108,8 +108,10 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
         "kilo": _tool_version([str(k), "--version"]) if harness == "kilo" and k else None,
         "pi": h.version() if harness == "pi" else None,
         "machine": _machine(), "machine_tag": tag, "macos": cfg.macos_version() or None,
-        "llama_server": llama_version(settings) if target.profile else None,
+        "llama_server": llama_version(settings, target.profile) if target.profile else None,
     }
+    if target.profile and target.profile.runs_on:
+        info.update(weights=target.profile.model, spec=target.profile.spec or None)
     if no_compact:
         info["no_compact"] = True
     if suite:
@@ -262,7 +264,7 @@ def clone_problem(spec: dict, pdir: Path, dest: Path) -> str:
 # checkpoint warnings) and llama-swap's warnings. Not its per-request access lines, and
 # not the decode progress lines, which make up most of the log.
 SERVER_LINE = re.compile(r"^\d+\.\d\d\.\d{3}\.\d{3} [IWE] ")
-SERVER_NOISE = re.compile(r"graphs reused|graph reallocs|n_gen =")
+SERVER_NOISE = re.compile(r"graphs reused|graph reallocs|n_gen =|accepted +\d+/ *\d+ draft tokens")
 SWAP_LINE = re.compile(r"^\[(WARN|ERROR)\]|Health check|exited|^=== bonsai")
 
 
@@ -306,17 +308,21 @@ def _machine() -> str:
     return f"{chip} · {mem:.0f} GB" if mem else str(chip)
 
 
-def llama_version(settings: Settings) -> str:
-    """'12720 (33aeb17)': llama-server's build number and commit."""
-    path = cfg.find_llama_server(settings)
+def llama_version(settings: Settings, profile=None) -> str:
+    """'12720 (33aeb17)': the build number and commit of the llama-server that runs
+    `profile` (the default one without), 'prismml 12368 (cefef7c9d)' for PrismML's."""
+    from ..install import parse_llama_version
+    runtime = profile.server_runtime if profile else "upstream"
+    path = cfg.find_llama_server(settings, runtime)
     if path is None:
         return ""
     try:
         res = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return ""
-    m = re.search(r"version:\s*(\d+)\s*\((\w+)\)", res.stdout + res.stderr)
-    return f"{m.group(1)} ({m.group(2)})" if m else ""
+    build, commit = parse_llama_version(res.stdout + res.stderr)
+    text = f"{build or '?'} ({commit})" if commit else (str(build) if build else "")
+    return f"prismml {text}".strip() if runtime == "prismml" else text
 
 
 def _tool_version(cmd: list[str]) -> str:

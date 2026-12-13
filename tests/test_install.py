@@ -189,11 +189,10 @@ class PinnedModelTests(IsolatedTest):
         self.sha = hashlib.sha256(self.payload).hexdigest()
         self.src = self.tmp / "remote.gguf"
         self.src.write_bytes(self.payload)
-        for name, value in (("MODEL_SHA256", self.sha), ("MODEL_SIZE", len(self.payload)),
-                            ("MODEL_MIN_BYTES", 10)):
-            p = mock.patch.object(cfg, name, value)
-            p.start()
-            self.addCleanup(p.stop)
+        self.model = cfg.Model("bonsai", "m.gguf", self.sha, len(self.payload), "Q2_0")
+        p = mock.patch.dict(cfg.MODELS, {"bonsai": self.model})
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_download_must_match_the_pin(self):
         import shutil as sh
@@ -216,7 +215,8 @@ class PinnedModelTests(IsolatedTest):
     def test_server_announcing_another_file_is_refused(self):
         with mock.patch.object(install, "remote_info", return_value=(len(self.payload), "f" * 64)), \
                 mock.patch.object(install.subprocess, "Popen") as popen:
-            ok, out = self.capture(install.download, "https://example.invalid/m.gguf", self.tmp / "m.gguf")
+            ok, out = self.capture(install.download, "https://example.invalid/m.gguf", self.tmp / "m.gguf",
+                                   self.sha, len(self.payload))
         self.assertFalse(ok)
         self.assertIn("serves a different file", out)
         popen.assert_not_called()

@@ -135,6 +135,7 @@ repeat its lines: another pass is the repeat.
 |---|---|---|
 | `16g-defaults` | **start here, the one to run and share**: what do bonsai's defaults do on this Mac? Benchmarks of both default profiles, the easy problem in one session and in the loop, the medium problem in the loop. | one night, 6–7 h (at most 13) |
 | `16g-profile-benchmarks` | how fast is each built-in profile, and how much memory does it take? No agent: after a macOS or llama.cpp update, or for a profile of your own. | 5–6 h |
+| `16g-prismml` | is PrismML's llama.cpp faster here, which packing (Q2_0, PQ2_0, PTQ1_0) decodes fastest, and do n-gram or MTP drafts pay in a session? Benchmarks, then the medium problem on PTQ1_0 without and with each kind of draft. Needs `bonsai setup --download …` first (the suite file says which). | benchmarks 2.5 h, then 10–11 h (21) |
 | `16g-variety` | does the task loop work on more than a C function? SQL reports, an accessible page, a test suite and a data report on the task default. | 10–11 h (32) |
 | `16g-single-session` | on jobs that fit one window, how far does one session get, and how much faster is it than the loop? The easy problem and `16g-variety`'s four, one session each on the same profile. | 5–6 h (20) |
 | `16g-vague-prompt` | how much of what a user expects does the agent do when the prompt doesn't say it? `ledger-import-vague` on the task default. | at most 4 h |
