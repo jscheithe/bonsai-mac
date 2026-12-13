@@ -194,11 +194,11 @@ class TaskLoopTests(IsolatedTest):
         note = nudge(finish(32000))
         self.assertTrue(note.startswith(events.RUNNER_NOTE))
         self.assertIn("`make test`", note)
-        self.assertIn("mark T1 done now (the tasks after it test the rest)", note)
+        self.assertIn("If T1 is finished and `make test` passes, mark it done", note)
+        self.assertNotIn("later tasks", note)
         self.assertIn("bonsai checkpoint --task T1 --next", note)
         self.assertEqual(nudge(finish(39000)), "")          # once per session
-        # the last task: no promise of later tests; a finished task: nothing to say
-        self.assertNotIn("tasks after it", ContextNudge(40000, p, "T2")(finish(35000)))
+        # a finished task: nothing to say
         p.checkpoint(task_id="T1", status="done")
         done = ContextNudge(40000, p, "T1")
         self.assertEqual(done(finish(35000)), "")
@@ -997,7 +997,7 @@ class PiTaskLoopTests(IsolatedTest):
         self.assertEqual(rc, 0, out)
         steered = (self.fake / "steered.txt").read_text()
         self.assertTrue(steered.startswith("[bonsai] Your context holds 36.0K tokens"), steered)
-        self.assertIn("mark T1 done now", steered)
+        self.assertIn("If T1 is finished", steered)
         self.assertIn("↪ bonsai:", out)
         records = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
         self.assertEqual([r["nudged"] for r in records], [False, True, False])

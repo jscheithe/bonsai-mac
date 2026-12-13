@@ -250,13 +250,15 @@ NUDGE_SHARE = 0.8   # of a session's context limit: past it, the agent is told t
 class ContextNudge:
     """Tells the agent, once, that its session is about to end at a full context.
 
-    The agent can't see how full its context is. In the December runs it
-    checkpointed at the start of a task and at the end, and none of the ten
-    sessions that filled their context checkpointed in their last 13-35K tokens;
-    six of them had passed their task's verify command long before and spent the
-    rest of the window on throwaway checks. Past NUDGE_SHARE of the limit the runner
-    sends one steering message (Pi only, run_session's `nudge`): if verify passes, mark
-    the task done; otherwise checkpoint the exact next step.
+    The agent can't see how full its context is. Past NUDGE_SHARE of the limit the
+    runner sends one steering message (Pi only, run_session's `nudge`): if the task is
+    finished and verify passes, mark it done; otherwise checkpoint the exact next step.
+
+    In the 0.5.1 passes the agent mostly finished the check it was in first, and that
+    checking found real bugs verify couldn't see, so the message no longer says "mark
+    it done, later tasks test the rest". A steering message is a user message: the
+    server then drops the reasoning of every earlier step (--no-reasoning-preserve)
+    and reads the session again, 6-7 minutes at 25K, which frees about 8K tokens.
     """
 
     def __init__(self, limit: int, plan: Plan, task_id: str, share: float = NUDGE_SHARE):
@@ -282,22 +284,20 @@ class ContextNudge:
         i = next((i for i, t in enumerate(tasks) if t.id == self.task_id), None)
         if i is None or tasks[i].status in ("done", "blocked"):
             return ""
-        later = any(t.status == "pending" for t in tasks[i + 1:])
-        self.note = self._message(tasks[i], total, later)
+        self.note = self._message(tasks[i], total)
         return self.note
 
-    def _message(self, task: Task, total: int, later: bool) -> str:
+    def _message(self, task: Task, total: int) -> str:
         tid = self.task_id
         head = (f"{events.RUNNER_NOTE} Your context holds {ui.tokens(total)} tokens; this session ends at "
-                f"about {ui.tokens(self.limit)}. As soon as possible, ")
+                f"about {ui.tokens(self.limit)}. ")
         if tid == "T0":
-            return head + "write the tasks to state.json and PLAN.md and mark T0 done."
+            return head + "As soon as possible, write the tasks to state.json and PLAN.md and mark T0 done."
         verify = str(task.raw.get("verify") or "").strip()
         check = f"`{verify}`" if verify else "its verify command"
-        return (head + f"run {check}: if it passes, mark {tid} done now"
-                + (" (the tasks after it test the rest)" if later else "") + "; "
-                f"if not, record where you are with `bonsai checkpoint --task {tid} --next \"<exact next "
-                "step>\" --done \"…\" --files \"…\"` so the next session continues from there.")
+        return (head + f"If {tid} is finished and {check} passes, mark it done; otherwise record the exact "
+                f"next step now with `bonsai checkpoint --task {tid} --next \"<exact next step>\" --done \"…\" "
+                "--files \"…\"` so the next session continues from there.")
 
 
 def _today() -> date:
