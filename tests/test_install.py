@@ -111,6 +111,10 @@ class UninstallTests(IsolatedTest):
         from bonsai import config as cfg, kilo
         from bonsai.config import Settings
         os.environ["BONSAI_PORT"] = "1"  # nothing listens there
+        # A real Kilo on PATH would be restarted against the test home, and rewrites kilo.jsonc
+        hide = mock.patch.object(cfg, "find_kilo", return_value=None)
+        hide.start()
+        self.addCleanup(hide.stop)
         self.cfg, self.kilo, self.json = cfg, kilo, _json
         s = Settings.load()
         s.save()

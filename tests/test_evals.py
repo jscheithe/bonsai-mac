@@ -1283,7 +1283,8 @@ class SuiteTests(_EvalBase):
     def test_shipped_problem_sources_match_their_commit(self):
         """A problem that ships its source folder pins it: editing a file needs a new commit."""
         repo_evals = Path(__file__).resolve().parents[1] / "evals"
-        for pdir in sorted((repo_evals / "problems").iterdir()):
+        for name in evals.collection.problem_names(repo_evals):     # not Finder's .DS_Store
+            pdir = repo_evals / "problems" / name
             spec = json.loads((pdir / "problem.json").read_text())
             source = pdir / spec["repo"]
             if "://" in spec["repo"] or not source.is_dir() or (source / ".git").exists():
