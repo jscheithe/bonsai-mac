@@ -63,7 +63,8 @@ checkpoint. Where depends on the harness:</p>
     <code>~/.local/state/bonsai/pi/&lt;name&gt;-&lt;hash&gt;/task</code> (or <code>…/code</code>) and rebuilds it before
     every start ([[harness.reset_agent_dir]], [[harness.ensure_pi_config]]): one provider, <code>bonsai</code>, with the
     one profile and its sampling; quiet start-up; the seven tools; project trust off for tasks; the worker prompt as
-    <code>APPEND_SYSTEM.md</code>. Inside the project, a cloned repository could have shipped an extension there, and a
+    <code>APPEND_SYSTEM.md</code> for tasks, and for <code>bonsai code</code> and single eval sessions a few lines
+    instead ([[harness.session_rules]]: check a file's size before reading it, the scratch folder, <code>sed -i ''</code>). Inside the project, a cloned repository could have shipped an extension there, and a
     session could plant one for the next.</li>
   <li><strong>A lean session.</strong> [[harness.build_argv]] runs Pi in RPC mode (see <a href="#steering">steering</a>)
     and adds <code>--offline --no-approve --no-extensions

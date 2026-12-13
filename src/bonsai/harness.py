@@ -527,9 +527,9 @@ def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_promp
                            "keepRecentTokens": min(20_000, profile.context // 4)})
     _write(project, agent_dir(project, kind) / "models.json", json.dumps(models, indent=2) + "\n")
     _write(project, agent_dir(project, kind) / "settings.json", json.dumps(lean, indent=2) + "\n")
-    if kind == "task":
-        _write(project, agent_dir(project, kind) / "APPEND_SYSTEM.md",
-               worker_system_prompt(target, scratch=str(tmp_dir(project, kind))) if worker_prompt else "")
+    scratch = str(tmp_dir(project, kind))
+    _write(project, agent_dir(project, kind) / "APPEND_SYSTEM.md",
+           worker_system_prompt(target, scratch=scratch) if worker_prompt else session_rules(profile, scratch))
     from .plan import ensure_dir
     ensure_dir(config_root(project), tmp_dir(project, kind))
     if kind == "task":
@@ -540,6 +540,20 @@ def ensure_pi_config(project: Path, settings: cfg.Settings, target, worker_promp
 
 
 SCRATCH_ANY = "`$TMPDIR` (the write tool needs the full path: `echo $TMPDIR`)"
+
+
+def session_rules(profile: cfg.Profile, scratch: str) -> str:
+    """A few lines for Pi's APPEND_SYSTEM.md in `bonsai code` and single eval sessions, which
+    don't get the worker prompt. A single sqlite-reports session read a 60 KB data file whole
+    (Pi's read returns up to 50 KB) and had 10K of its 48K left before writing anything; task
+    sessions, whose prompt asks for a file's size first and reads of at most 250 lines,
+    didn't."""
+    return (f"You run on a local model with a context window of {profile.context // 1024}K tokens, and "
+            "everything you read stays in it.\n\n"
+            "- Check a file's size (`wc -l`) before reading it. Find code with grep, then read large "
+            "files in parts with offset and limit, at most 250 lines at a time.\n"
+            f"- Throwaway files go in `{scratch}`: `/tmp` is not writable.\n"
+            "- This is macOS: `sed -i` needs an empty suffix (`sed -i '' …`).\n")
 
 
 def worker_system_prompt(target, scratch: str = "") -> str:

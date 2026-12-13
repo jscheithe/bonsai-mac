@@ -358,6 +358,15 @@ class PiSecurityTests(IsolatedTest):
         self.assertTrue(tmp.is_dir())
         self.assertIn(f"`{tmp}`", (agent / "APPEND_SYSTEM.md").read_text())
 
+    def test_code_and_single_sessions_get_the_short_rules(self):
+        for kind in ("task", "code"):
+            agent = harness.ensure_pi_config(self.project, self.settings, self.target, worker_prompt=False,
+                                             kind=kind)
+            text = (agent / "APPEND_SYSTEM.md").read_text()
+            self.assertIn("wc -l", text)
+            self.assertIn(f"`{harness.tmp_dir(self.project, kind)}`", text)
+            self.assertNotIn("bonsai-task", text)
+
     def test_a_linked_models_json_is_not_written_through(self):
         agent = harness.ensure_pi_config(self.project, self.settings, self.target)
         target = self.home / "elsewhere.json"
