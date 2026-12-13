@@ -57,6 +57,13 @@ and can't do.
   line, long hints wrap to the terminal, and `bonsai profile` wraps a
   profile's "use" text (64 characters at most) once instead of cutting it off.
 
+### Security
+
+- Pi's sandbox no longer reads bonsai's state folder, which holds every
+  project's `bonsai code` sessions and steering inboxes, or
+  `~/.config/git/credentials`, where git's store helper keeps tokens: of
+  `~/.config/git` only `config`, `ignore` and `attributes`.
+
 ### Profiles
 
 - `fast` stays the task default with Pi. `lite` is now the suggestion for a

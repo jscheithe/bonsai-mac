@@ -97,6 +97,30 @@ class PiPathsTests(unittest.TestCase):
         self.assertIn(package, paths)
         self.assertIn(package.parent, paths)
 
+    def test_no_other_projects_sessions_or_git_tokens(self):
+        # The state folder holds every project's `bonsai code` sessions and steering
+        # inboxes; ~/.config/git/credentials holds git's stored tokens.
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            git = home / ".config" / "git"
+            git.mkdir(parents=True)
+            for name in ("config", "ignore", "credentials"):
+                (git / name).write_text("x\n")
+            state = home / "state"
+            state.mkdir()
+            with mock.patch.object(Path, "home", return_value=home), \
+                    mock.patch.dict(os.environ, {"BONSAI_STATE_DIR": str(state)}):
+                paths = harness._pi_paths()
+        self.assertNotIn(state, paths)
+        self.assertNotIn(git, paths)
+        self.assertNotIn(git / "credentials", paths)
+        self.assertIn(git / "config", paths)
+        self.assertIn(git / "ignore", paths)
+
 
 class PiAdapterTests(IsolatedTest):
     def setUp(self):

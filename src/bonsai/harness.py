@@ -52,6 +52,8 @@ SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 # What a project's .git holds that git, run by bonsai or by you outside the sandbox,
 # would execute. The agent may commit; it may not change these.
 GIT_PROTECTED = (".git/config", ".git/hooks")
+# What git reads from ~/.config/git (and nothing else there: `credentials` holds tokens)
+GIT_SETTINGS = ("config", "ignore", "attributes")
 # How a model server says a request no longer fits (llama-server and the usual providers)
 OVERFLOW = re.compile(r"exceeds? the available context size|context[_ ]length[_ ]exceeded"
                       r"|maximum context length|prompt is too long", re.I)
@@ -579,7 +581,10 @@ def _pi_paths() -> list[Path]:
     """Read-only paths Pi needs when $HOME is hidden by the sandbox.
 
     Besides its own install and Node runtime, the agent's `bonsai checkpoint`
-    needs the bonsai package, its Python environment and its config.
+    needs the bonsai package, its Python environment and its config, and git
+    its settings. Not bonsai's state folder, which holds every project's `bonsai
+    code` sessions and steering inboxes (Pi's own folder is writable, so readable),
+    and of ~/.config/git not `credentials`, where git's store helper keeps tokens.
     """
     home = Path.home()
     package = Path(__file__).resolve().parent
@@ -590,8 +595,8 @@ def _pi_paths() -> list[Path]:
     paths = [home / ".pi/agent/bin", home / ".pi/agent/install", home / ".local/share/pi-node",
              home / ".local/bin", package, package.parent,
              Path(sys.prefix), Path(sys.base_prefix), Path(sys.executable).resolve().parent,
-             cfg.config_dir(), cfg.state_dir(), package / "data",
-             home / ".gitconfig", home / ".config/git"]
+             cfg.config_dir(), package / "data",
+             home / ".gitconfig", *(home / ".config/git" / f for f in GIT_SETTINGS)]
     return [p for p in paths if p.exists()]
 
 
