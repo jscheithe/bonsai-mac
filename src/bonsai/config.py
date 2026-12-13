@@ -54,10 +54,31 @@ class Model:
     mtp: bool = False            # carries the MTP draft head (speculative decoding: spec "draft-mtp")
     repo: str = MODEL_REPO
     revision: str = MODEL_REVISION
+    name: str = "Ternary Bonsai 2.5 27B"   # the model, for the server's list
+    short: str = "Bonsai 27B"              # the model, for Kilo's model picker
+    template: str = "chat_template.jinja"  # bonsai's own (in data/); "": the one in the GGUF
+    kv_kib: int = 64             # KV cache a token at f16, KiB (only full-attention layers keep one)
+    moe_layers: int = 0          # layers with experts, which a profile's cpu_moe may move; 0: dense
+    expert_gib: float = 0.0      # the experts of one layer, GiB: what each layer of cpu_moe unwires
+    optional: bool = False       # downloaded only when asked (`bonsai setup --download <key>`)
+    folder: str = ""             # the file's folder in the repository
+    parts: tuple = ()            # the further files of a split GGUF, (file, sha256, size) each: kept
+                                 # beside the first, which is the one llama-server is given
+    server_args: tuple = ()      # llama-server flags this model needs
+    effort: str = "medium"       # llama-server --reasoning-effort: a level the model's template knows
+    min_build: int = 0           # the oldest llama.cpp build that runs it (0: any bonsai supports)
 
     @property
     def url(self) -> str:
-        return f"https://huggingface.co/{self.repo}/resolve/{self.revision}/{self.file}"
+        return self.url_of(self.file)
+
+    def url_of(self, name: str) -> str:
+        """Where the file `name` (this one or one of its parts) is downloaded from."""
+        return f"https://huggingface.co/{self.repo}/resolve/{self.revision}/{self.folder + '/' if self.folder else ''}{name}"
+
+    @property
+    def total_size(self) -> int:
+        return self.size + sum(size for _, _, size in self.parts)
 
     @property
     def min_bytes(self) -> int:
@@ -85,6 +106,31 @@ MODELS: dict[str, Model] = {m.key: m for m in (
             7_492_338_944, "prismml", mtp=True),
     _bonsai("bonsai-ptq1-mtp", "PTQ1_0", "e0fc5f3d47b9c926d52677d303b19df356a2376614b3e1cb9973865fc04ca431",
             6_232_818_944, "prismml", mtp=True),
+    # A second model to compare with Bonsai (docs/measurements.md, "Ornith 35B-A3B"): a
+    # mixture of experts that reads 3B of its 35B parameters a token, so it should decode
+    # ~2x and prefill ~3x faster, if 2 bits keep its quality. Qwen3.5/3.6-35B-A3B's
+    # architecture (llama.cpp's qwen35moe): 10 of 40 layers keep a KV cache, 2 heads of 256,
+    # so 20 KiB a token at f16. MIT licence; the GGUF's own chat template.
+    Model("ornith", "Ornith-1.5-35B-A3B-IQ2_XXS.gguf",
+          "14963c6830ae8287ad42a53c0fd87ca9fc67a8de8da1d18e3a076a348e96a32f", 10_255_140_512,
+          "Ornith IQ2_XXS", repo="bartowski/Ornith-1.5-35B-A3B-GGUF",
+          revision="64b0493d34a5ca4c1b4ad67bb99b41d74b4f07d6", name="Ornith-1.5 35B-A3B",
+          short="Ornith 35B-A3B", template="", kv_kib=20, moe_layers=40, expert_gib=0.2, optional=True),
+    # Qwen4-35B-A3B (3 Dec 2026): Ornith's shape (40 layers, 10 with a KV cache of 2 heads of
+    # 256) plus a 20B-parameter n-gram table ("engram") that is looked up, not multiplied. In
+    # Unsloth's split GGUF the table is the second file (IQ4_NL, 11.5 GB, the same in every
+    # quant); llama.cpp keeps it on the CPU and reads it from the SSD as needed, so only the
+    # first file (11.9 GB) is on the GPU. Needs llama.cpp b12969 or later; its template knows
+    # the efforts xhigh, high, low and off. Apache 2.0.
+    Model("qwen4", "Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+          "514843cfeff9b3d621db01b91ede4607b8796b2a3ad84a22120914bbc1cfa295", 11_876_524_128,
+          "Qwen4 UD-IQ2_XXS", repo="unsloth/Qwen4-35B-A3B-GGUF",
+          revision="85a51187d937d87d799be9a10fa30732ee31432c", folder="UD-IQ2_XXS",
+          parts=(("Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf",
+                  "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4", 11_520_258_240),),
+          name="Qwen4 35B-A3B", short="Qwen4 35B-A3B", template="", kv_kib=20, moe_layers=40,
+          expert_gib=0.23, optional=True, effort="high", min_build=12969,
+          server_args=("-ot", "per_layer_token_embd=CPU", "--load-mode", "mmap", "--lazy-mode", "on")),
 )}
 DEFAULT_MODEL = "bonsai"
 
@@ -177,6 +223,8 @@ class Profile:
     runtime: str = ""            # "upstream" or "prismml"; empty: what the model needs (MODELS)
     spec: str = ""               # speculative decoding: SPEC_TYPES, comma-separated; empty = off
     spec_draft: int = 0          # most tokens a draft-mtp draft may have; 0 = MTP_DRAFT_MAX
+    cpu_moe: int = 0             # llama-server --n-cpu-moe (a mixture-of-experts model): the experts of
+                                 # this many layers stay in ordinary, pageable memory and run on the CPU
     # Sampling: the model card's recommendation for thinking mode
     # (huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF). Kilo sends none of
     # these, so the server's values are what the model uses.
@@ -262,6 +310,9 @@ class Profile:
                     f"({', '.join(k for k, m in MODELS.items() if m.mtp)})")
         if self.server_runtime == "upstream" and (self.weights.runtime == "prismml" or "draft-mtp" in self.spec_types):
             return f"profile `{self.name}`: {self.weights.label} needs runtime prismml"
+        if not 0 <= self.cpu_moe <= self.weights.moe_layers:
+            return (f"profile `{self.name}`: cpu_moe must be 0 to {self.weights.moe_layers} for {self.weights.label}"
+                    if self.weights.moe_layers else f"profile `{self.name}`: cpu_moe needs a mixture-of-experts model")
         return ""
 
 
@@ -285,6 +336,36 @@ PROFILES: dict[str, Profile] = {
                 experimental=True, ubatch=256),
         Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "8.3 → 2.5 tok/s",
                 "largest window; slower than long, can stall a 16 GB Mac", experimental=True),
+        # Ornith-1.5 35B-A3B (MODELS["ornith"]), not measured yet. Wired is estimated, in GiB
+        # as vm_stat counts it: weights on the GPU (9.55 GiB in all, ~0.2 a layer of experts)
+        # + KV cache (0.94 GiB at 48K f16) + 3.0 for the rest (what the Bonsai profiles wire
+        # beyond weights and cache: 2.4-3.5). With every layer on the GPU 48K f16 comes to
+        # ~13.5 GB, at the cliff, so `cpu_moe` keeps some layers' experts in pageable memory
+        # instead. `bonsai bench` replaces the estimates. Sampling: Ornith's recommendation
+        # for general use (temperature 0.6, top_p 0.95, top_k 20).
+        Profile("ornith", 49152, "f16", 8192, 2048, 12.7, "not measured",
+                "for tasks; experts of 4 layers on the CPU",
+                experimental=True, model="ornith", cpu_moe=4, temp=0.6),
+        Profile("ornith-lite", 49152, "f16", 8192, 2048, 10.7, "not measured",
+                "room for a browser; 14 layers on the CPU",
+                experimental=True, model="ornith", cpu_moe=14, temp=0.6),
+        Profile("ornith-long", 98304, "f16", 8192, 2048, 12.8, "not measured",
+                "96K, for Kilo; 8 layers on the CPU",
+                experimental=True, model="ornith", cpu_moe=8, temp=0.6),
+        # Qwen4-35B-A3B (MODELS["qwen4"]), estimated the same way with 11.06 GiB on the GPU
+        # and ~0.23 GiB a layer of experts. Its n-gram table is a mapped file too, so the
+        # experts on the CPU and the table share what memory is left: watch "read back from
+        # disk" in `bonsai bench`. Sampling: the model card's thinking set (Bonsai's), with
+        # min_p 0.01 as Unsloth advises for its 2-bit and smaller files, which can loop.
+        Profile("qwen4", 49152, "f16", 8192, 2048, 12.7, "not measured",
+                "for tasks; experts of 10 layers on the CPU",
+                experimental=True, model="qwen4", cpu_moe=10, min_p=0.01),
+        Profile("qwen4-lite", 49152, "f16", 8192, 2048, 10.9, "not measured",
+                "less wired; 18 layers on the CPU",
+                experimental=True, model="qwen4", cpu_moe=18, min_p=0.01),
+        Profile("qwen4-long", 98304, "f16", 8192, 2048, 12.7, "not measured",
+                "96K, for Kilo; 14 layers on the CPU",
+                experimental=True, model="qwen4", cpu_moe=14, min_p=0.01),
     )
 }
 
@@ -361,7 +442,7 @@ def profile_override(profiles: dict, name: str, over, use: str = "custom profile
     if prof.problem():
         if strict:
             raise ValueError(prof.problem())
-        prof = replace(prof, **{k: getattr(base, k) for k in ("model", "runtime", "spec", "spec_draft")})
+        prof = replace(prof, **{k: getattr(base, k) for k in ("model", "runtime", "spec", "spec_draft", "cpu_moe")})
     return prof
 
 
@@ -569,9 +650,13 @@ def model_candidates(settings: Settings, key: str = DEFAULT_MODEL) -> list[Path]
 
 
 def find_model(settings: Settings, key: str = DEFAULT_MODEL) -> Path | None:
+    """The model's first file, where it and its parts (a split GGUF) all are."""
+    m = MODELS[key]
     for p in model_candidates(settings, key):
         try:
-            if p.is_file() and p.stat().st_size >= MODELS[key].min_bytes:
+            if p.is_file() and p.stat().st_size >= m.min_bytes and all(
+                    (p.parent / f).is_file() and (p.parent / f).stat().st_size >= size * 9 // 10
+                    for f, _, size in m.parts):
                 return p
         except OSError:
             continue
@@ -583,8 +668,10 @@ def find_kilo() -> Path | None:
     return Path(p) if p else None
 
 
-def chat_template_path() -> Path:
-    return package_data("chat_template.jinja")
+def chat_template_path(key: str = DEFAULT_MODEL) -> Path | None:
+    """The chat template bonsai gives llama-server for this model; None: the GGUF's own."""
+    name = MODELS[key].template
+    return package_data(name) if name else None
 
 
 def is_mac() -> bool:

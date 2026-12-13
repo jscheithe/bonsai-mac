@@ -134,7 +134,15 @@ def sha256_file(path: Path, label: str) -> str:
 
 
 def download_model(model: cfg.Model, dest: Path) -> bool:
-    return download(model.url, dest, model.sha256, model.size)
+    """The model's file to `dest`, and the further parts of a split GGUF beside it. A part
+    already there at its full size is kept (setup verifies it)."""
+    for name, sha, size in ((model.file, model.sha256, model.size), *model.parts):
+        path = dest.parent / name
+        if path.is_file() and path.stat().st_size == size:
+            continue
+        if not download(model.url_of(name), path, sha, size):
+            return False
+    return True
 
 
 def download(url: str, dest: Path, expected_sha: str, expected_size: int, remember: bool = True) -> bool:
@@ -221,24 +229,31 @@ def remember_verified(path: Path, sha256: str, st=None) -> None:
 
 
 def verify_model(path: Path, model: cfg.Model | None = None) -> bool | None:
-    """True if `path` is the pinned build of `model`, False if not, None if it could not be read.
-    Hashing 7 GB takes a while, so a match is remembered until the file changes."""
+    """True if `path` is the pinned build of `model` (and the parts of a split GGUF beside it
+    are too), False if not, None if it could not be read. Hashing 7-12 GB takes a while, so a
+    match is remembered until the file changes."""
     model = model or cfg.MODELS[cfg.DEFAULT_MODEL]
+    results = [_verify_file(path, model.sha256, model.size)]
+    results += [_verify_file(path.parent / name, sha, size) for name, sha, size in model.parts]
+    return False if False in results else None if None in results else True
+
+
+def _verify_file(path: Path, sha256: str, size: int) -> bool | None:
     try:
         st = path.stat()
         data = json.loads(_verified_file().read_text()) if _verified_file().exists() else {}
     except (OSError, ValueError):
         return None
-    if data.get(str(path)) == _stamp(st, model.sha256):
+    if data.get(str(path)) == _stamp(st, sha256):
         return True
-    if st.st_size != model.size:
+    if st.st_size != size:
         return False
     try:
-        ok = sha256_file(path, f"checking {path.name} against the pinned SHA-256") == model.sha256
+        ok = sha256_file(path, f"checking {path.name} against the pinned SHA-256") == sha256
     except OSError:
         return None
     if ok:
-        remember_verified(path, model.sha256, st)
+        remember_verified(path, sha256, st)
     return ok
 
 
@@ -304,11 +319,19 @@ def settings_weights_label(settings: Settings) -> str:
 
 
 def needed_models(settings: Settings) -> list[str]:
-    """The files the profiles load, the default first."""
-    first = settings.profiles.get(settings.default_profile)
-    keys = [first.model] if first else []
-    keys += [p.model for p in settings.profiles.values() if p.model not in keys]
-    return keys
+    """The files the profiles load, the default first. A model downloaded only when asked
+    (Model.optional, the MoE) counts only if the default or the task profile uses it."""
+    chosen = [settings.profiles.get(n) for n in (settings.default_profile, settings.task_profile)]
+    chosen = [p for p in chosen if p]
+    keys = [p.model for p in chosen]
+    keys += [p.model for p in settings.profiles.values() if not p.weights.optional]
+    return list(dict.fromkeys(keys))
+
+
+def optional_models(settings: Settings, wanted) -> list[str]:
+    """Models some profile uses that setup leaves out unless asked, and that aren't here."""
+    keys = dict.fromkeys(p.model for p in settings.profiles.values() if p.model not in wanted)
+    return [k for k in keys if not cfg.find_model(settings, k)]
 
 
 # --------------------------------------------------------------------------
@@ -541,7 +564,9 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
             problems += 1
         else:
             dest = (Path(model_dir).expanduser() if model_dir else cfg.default_model_path(key).parent) / m.file
-            ui.info(f"{m.file} ({ui.size(m.size)}) from huggingface.co/{m.repo}")
+            ui.info(f"{m.file} ({ui.size(m.size)}) from huggingface.co/{m.repo}"
+                    + (f", and {len(m.parts)} more file{'s' if len(m.parts) > 1 else ''} beside it "
+                       f"({ui.size(m.total_size - m.size)})" if m.parts else ""))
             if ui.confirm(f"Download it to {ui.home_path(dest.parent)}?", default=True, assume_yes=assume_yes):
                 if download_model(m, dest):
                     model = dest
@@ -550,6 +575,11 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
                 ui.hint("or download it yourself and set \"model\" in " + ui.home_path(Settings.path()))
         if model and cfg.find_model(replace(settings, model=""), key) != model:
             settings.model = str(model)    # found only where the setting or --model-dir says
+    for key in optional_models(settings, wanted):
+        m = cfg.MODELS[key]
+        names = ", ".join(p.name for p in settings.profiles.values() if p.model == key)
+        ui.info(f"{m.name} ({ui.size(m.total_size)}) for the profiles {names}: not downloaded "
+                + ui.muted(f"(to try it: bonsai setup --download {key})"))
 
     # -- configuration -------------------------------------------------------
     ui.heading("Configuration")

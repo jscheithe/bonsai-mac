@@ -600,13 +600,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--skip-model", action="store_true", help="do not download the model")
     sp.add_argument("--harness", choices=("pi", "kilo"),
                     help="the agent bonsai uses (default: asks, recommending Pi; installs it if missing)")
-    sp.add_argument("--weights", choices=list(cfg.MODELS), metavar="FILE",
+    sp.add_argument("--weights", choices=[k for k, m in cfg.MODELS.items() if m.repo == cfg.MODEL_REPO],
+                    metavar="FILE",
                     help="the packing every profile loads: bonsai (Q2_0, the default), bonsai-ptq1 (PTQ1_0, "
                          "1.7 GB smaller) or bonsai-pq2 (PQ2_0), each also with -mtp; all but bonsai "
                          "run on PrismML's llama.cpp, which setup downloads")
     sp.add_argument("--download", choices=list(cfg.MODELS), metavar="FILE", action="append",
                     help="also download this file (and what it runs on) without making it the default, "
-                         "for profiles and suites that name it; repeatable")
+                         "for profiles and suites that name it; repeatable. ornith and qwen4 are the "
+                         "two other models, for the profiles of the same names")
 
     sp = add("uninstall", cmd_uninstall, "Remove bonsai's server, config, Kilo integration and (if you agree) the model.")
     sp.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")

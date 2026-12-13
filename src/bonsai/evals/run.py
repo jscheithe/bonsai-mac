@@ -112,6 +112,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     }
     if target.profile and target.profile.runs_on:
         info.update(weights=target.profile.model, spec=target.profile.spec or None)
+    if target.profile and target.profile.cpu_moe:
+        info["cpu_moe"] = target.profile.cpu_moe
     if no_compact:
         info["no_compact"] = True
     if suite:

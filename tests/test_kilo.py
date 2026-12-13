@@ -14,7 +14,7 @@ class KiloConfigTests(IsolatedTest):
         self.assertTrue(changed)
         data = json.loads(path.read_text())
         models = data["provider"]["bonsai"]["models"]
-        self.assertEqual(set(models), {p.model_id for p in s.profiles.values()})
+        self.assertEqual(set(models), {p.model_id for p in s.profiles.values() if not p.weights.optional})
         self.assertEqual(models["bonsai-long"]["limit"], {"context": 98304, "output": 8192})
         self.assertEqual(data["provider"]["bonsai"]["options"]["baseURL"], "http://127.0.0.1:1235/v1")
         from bonsai import server

@@ -1,0 +1,46 @@
+# Is Qwen4-35B-A3B at 2 bits as reliable as Bonsai on a 16 GB Mac, and how
+# much faster? 16g-ornith's question for the newer model (UD-IQ2_XXS): the same
+# lines, harness and time limits. Its 20B n-gram table (11.5 GB) stays on the
+# SSD and is read as needed, and only 11.9 GB go to the GPU, so it is the
+# tighter fit of the two: more layers' experts on the CPU, and those experts
+# and the table share what memory is left (docs/measurements.md, "Qwen4
+# 35B-A3B"). Needs Pi, llama.cpp b12969 or later (brew upgrade llama.cpp) and
+# the model: bonsai setup --download qwen4 (23.4 GB, two files). About 5-7 h if
+# the speed-up holds, at most 26.
+#
+# Start or continue:  bonsai eval run 16g-qwen4
+# Progress:           bonsai eval list 16g-qwen4
+#
+# Reboot first and keep other apps closed. The qwen4 profiles are estimates
+# until the benchmarks below have run: `qwen4` should wire ~12.7 GB, like `fast`.
+
+# A suite's own profile, for one benchmark only: experts of 6 layers on the CPU
+# instead of 10, with a 16K window, ~13.0 GB by the estimate. Against `qwen4` it
+# shows what the four layers on the CPU cost.
+profile qwen4-cpu6 {"model": "qwen4", "context": 16384, "kv": "f16", "cpu_moe": 6, "min_p": 0.01, "wired_gb": 13.0, "experimental": true, "use": "fewer layers on the CPU, for a benchmark"}
+
+# 1. Speed and memory (about 1.5 h): experts of 10, 18 and 6 layers on the CPU.
+#    Look at peak wired against the estimates, and at "read back from disk":
+#    with the n-gram table and the CPU's experts both mapped from the SSD, this
+#    is where the model would slow down instead of stalling.
+bench -p qwen4 --sizes 4000,16000,32000,46000
+bench -p qwen4-lite --sizes 4000,16000,32000,46000
+bench -p qwen4-cpu6 --sizes 4000,14000
+
+# 2. 16g-defaults' easy problem in one session, on the profile that wires the
+#    least (Bonsai's `lite` there).
+parson-array-find --mode single -p qwen4-lite --harness pi --no-compact --max-minutes 240
+
+# 3. The easy and the medium problem in the task loop on `qwen4` (Bonsai's
+#    `fast` there: 3.9 h and 44/44 on the medium one on an M1 Pro).
+parson-array-find -p qwen4 --harness pi --max-minutes 90
+parson-json-pointer -p qwen4 --harness pi --max-minutes 420
+
+# 4. 16g-hard's hard problem (Bonsai on `fast`: 5.4-7.2 h, 124/124): where a
+#    weaker model shows first, in later tasks that build on earlier sessions.
+parson-json-patch -p qwen4 --harness pi --max-minutes 720
+
+# Not lines, by hand if you need them: 16g-variety's problems on Qwen4, and
+# Kilo's task profile for it:
+#   bonsai eval run sqlite-reports -p qwen4 --harness pi
+#   bonsai eval run parson-json-pointer -p qwen4-long --harness kilo

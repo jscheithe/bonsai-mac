@@ -49,17 +49,30 @@ def server_command(settings: Settings, profile: Profile, llama_server: Path, mod
         # port (10001 and up) answered anyone on 127.0.0.1 and allowed every origin
         "--api-key-file", str(api_key_file()),
         "-c", str(profile.context), "-ctk", profile.kv, "-ctv", profile.kv_v or profile.kv,
-        *cfg.SERVER_FLAGS,
+        *server_flags(profile),
         *profile.sampling_args,
-        "--chat-template-file", str(template or cfg.chat_template_path()),
         *profile.spec_args,
     ]
+    bundled = cfg.chat_template_path(profile.model)     # None: the GGUF's own template
+    if bundled:
+        args += ["--chat-template-file", str(template or bundled)]
+    if profile.cpu_moe > 0:
+        args += ["--n-cpu-moe", str(profile.cpu_moe)]
+    args += list(profile.weights.server_args)
     if profile.ubatch > 0:
         args += ["-ub", str(profile.ubatch)]
     if profile.reasoning_budget > 0:
         args += ["--reasoning-budget", str(profile.reasoning_budget),
                  "--reasoning-budget-message", cfg.REASONING_BUDGET_MESSAGE]
     return args
+
+
+def server_flags(profile: Profile) -> list[str]:
+    """cfg.SERVER_FLAGS with the reasoning effort the profile's model knows."""
+    flags = list(cfg.SERVER_FLAGS)
+    if "--reasoning-effort" in flags:
+        flags[flags.index("--reasoning-effort") + 1] = profile.weights.effort
+    return flags
 
 
 def api_key_file() -> Path:
@@ -92,11 +105,12 @@ def _yaml_str(value: str) -> str:
 
 
 def swap_config(settings: Settings, llama_server, model, only: str | None = None,
-                template: Path | None = None) -> str:
+                template=None) -> str:
     """Render llama-swap's YAML. `only` limits it to one profile (no swapping).
 
     `llama_server` is a path, or {runtime: path}; `model` a path, or {model key: path}. A
-    profile whose runtime or file is missing from the mapping is left out."""
+    profile whose runtime or file is missing from the mapping is left out. `template`: the
+    chat template to use instead of the bundled one, or a function from model key to it."""
     profiles = [settings.profile(only)] if only else list(settings.profiles.values())
     ttl = max(0, settings.idle_unload_minutes) * 60
     lines = [
@@ -118,10 +132,11 @@ def swap_config(settings: Settings, llama_server, model, only: str | None = None
         if binary is None or gguf is None:
             continue
         cmd = " ".join(shlex.quote(a) if a != "${PORT}" else a
-                       for a in server_command(settings, p, binary, gguf, template=template))
+                       for a in server_command(settings, p, binary, gguf,
+                                               template=template(p.model) if callable(template) else template))
         lines += [
             f"  {p.model_id}:",
-            f"    name: {_yaml_str(f'Ternary Bonsai 2.5 27B ({p.name}: {p.label})')}",
+            f"    name: {_yaml_str(f'{p.weights.name} ({p.name}: {p.label})')}",
             "    cmd: |",
             f"      {cmd}",
             "    proxy: http://127.0.0.1:${PORT}",
@@ -370,7 +385,24 @@ def unavailable(settings: Settings, profile: Profile) -> str:
     if not cfg.find_model(settings, profile.model):
         fix = "bonsai setup" + ("" if profile.model == cfg.DEFAULT_MODEL else f" --download {profile.model}")
         return f"{profile.weights.file} not found; run `{fix}` to download it"
+    need = profile.weights.min_build
+    if need and profile.server_runtime == "upstream":
+        build = _build(cfg.find_llama_server(settings, "upstream"))
+        if build and build < need:
+            return (f"{profile.weights.name} needs llama.cpp build {need} or later, this llama-server is "
+                    f"{build}; run `brew upgrade llama.cpp`")
     return ""
+
+
+_builds: dict = {}
+
+
+def _build(path) -> int | None:
+    """llama-server's build number (None if it doesn't say: LM Studio's prints 1), once a path."""
+    if path not in _builds:
+        from .install import llama_build
+        _builds[path] = llama_build(path)[0]
+    return _builds[path]
 
 
 def prepare(settings: Settings, only: str | None = None) -> Prepared:
@@ -391,16 +423,20 @@ def prepare(settings: Settings, only: str | None = None) -> Prepared:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # it holds the API key
     with os.fdopen(fd, "w") as fh:
-        fh.write(swap_config(settings, servers, models, only, template=template_copy()))
+        fh.write(swap_config(settings, servers, models, only, template=template_copy))
     os.chmod(path, 0o600)
     return Prepared(llama_swap, path, only)
 
 
-def template_copy() -> Path:
-    """The chat template, copied next to the server config. The server must not refer to a
-    file inside the installed package: reinstalling or upgrading bonsai deletes that, and
-    every model process the running server starts afterwards fails at once."""
-    src, dest = cfg.chat_template_path(), cfg.state_dir() / "chat_template.jinja"
+def template_copy(key: str = cfg.DEFAULT_MODEL) -> Path | None:
+    """The model's bundled chat template, copied next to the server config (None if it uses
+    the GGUF's own). The server must not refer to a file inside the installed package:
+    reinstalling or upgrading bonsai deletes that, and every model process the running server
+    starts afterwards fails at once."""
+    src = cfg.chat_template_path(key)
+    if src is None:
+        return None
+    dest = cfg.state_dir() / src.name
     text = src.read_bytes()
     if not dest.exists() or dest.read_bytes() != text:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -539,6 +575,8 @@ class Memory:
     total: int = 0
     pressure: str = ""     # "normal" | "warn" | "critical" | ""
     stored: int = 0        # memory held compressed, in RAM or in swap, before compression
+    pageins: int = 0       # bytes read back from disk into memory since boot (vm_stat's Pageins): grows
+                           # when evicted file pages, such as model weights not wired (cpu_moe), are needed
 
 
 _libsystem = None
@@ -610,6 +648,7 @@ def parse_memory(vm_stat: str, swapusage: str, total: int = 0, level: str = "") 
         free=free_pages * page,
         compressed=pages.get("Pages occupied by compressor", 0) * page,
         stored=pages.get("Pages stored in compressor", 0) * page,
+        pageins=pages.get("Pageins", 0) * page,
         swap_used=swap_used,
         total=total,
         pressure={"1": "normal", "2": "warn", "4": "critical"}.get(level, ""),

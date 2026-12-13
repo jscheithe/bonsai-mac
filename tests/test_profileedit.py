@@ -62,7 +62,7 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(p.context, 36864)
         self.assertIn("[48K]", prompts[0])            # the default in brackets
         self.assertIn("like 48K", out.getvalue())
-        self.assertEqual(len(prompts), len(pe.FIELDS) + 1)
+        self.assertEqual(len(prompts), len([f for f in pe.FIELDS if f.asked(cfg.PROFILES["fast"])]) + 1)
 
     def test_a_kept_value_must_fit_the_new_window(self):
         # fast's 8K output limit is more than half of a 12K window: Enter is not enough

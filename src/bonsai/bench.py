@@ -22,6 +22,7 @@ from .config import Profile, Settings
 PARAGRAPH = ("The engineer reviews the repository, reads the build logs, runs the unit tests, and "
              "writes a short summary of every change, noting risks and follow-up work. ")
 CHARS_PER_TOKEN = 4.6
+PAGED_IN_NOTE_GB = 0.5   # more read back from disk during one request: worth a warning
 
 
 def kv_text(profile) -> str:
@@ -48,6 +49,8 @@ class Sample:
     peak_swap_gb: float = 0.0
     peak_compressed_gb: float = 0.0
     peak_server_footprint_gb: float = 0.0
+    paged_in_gb: float = 0.0    # read back from disk while the request ran (weights not wired: cpu_moe)
+    cpu_moe: int = 0            # layers whose experts ran on the CPU
     ubatch: int = 0
     error: str = ""
     weights: str = ""            # MODELS key, when not the default file
@@ -87,6 +90,12 @@ class MemorySampler:
         return (max(s.swap_used for s in self.samples) / 2**30, max(s.stored for s in self.samples) / 2**30,
                 max(self.footprints, default=0) / 2**30)
 
+    def paged_in(self) -> float:
+        """GiB read back from disk between the first sample and the last."""
+        if len(self.samples) < 2:
+            return 0.0
+        return max(0, self.samples[-1].pageins - self.samples[0].pageins) / 2**30
+
     def summary(self, baseline_swap: int) -> tuple[float, float, float, str]:
         if not self.samples:
             return 0.0, 0.0, 0.0, ""
@@ -123,6 +132,10 @@ def usable(profile: Profile, max_tokens: int) -> int:
 
 def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_tokens: int) -> list[Sample]:
     out: list[Sample] = []
+    why = server.unavailable(settings, profile)    # the server leaves it out: say why, not "not found"
+    if why:
+        ui.fail(why)
+        return [Sample(profile.name, profile.context, kv_text(profile), 0, error=why)]
     server.unload_all(settings)
     time.sleep(2)
     with ui.Spinner(f"{profile.name}: loading {profile.model_id}") as sp:
@@ -136,7 +149,8 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
         if size > usable(profile, max_tokens):
             continue
         s = Sample(profile.name, profile.context, kv_text(profile), size, load_s=round(load_s, 1), ubatch=profile.ubatch,
-                   weights=profile.model if profile.model != cfg.DEFAULT_MODEL else "", spec=profile.spec)
+                   weights=profile.model if profile.model != cfg.DEFAULT_MODEL else "", spec=profile.spec,
+                   cpu_moe=profile.cpu_moe)
         base = server.memory()
         with ui.Spinner(f"{profile.name}: {ui.tokens(size)}-token prompt") as sp, MemorySampler() as mem:
             start = time.monotonic()
@@ -163,6 +177,7 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
         s.peak_wired_gb, s.min_free_gb, s.swap_growth_gb, s.pressure = (
             round(wired, 2), round(free, 2), round(swap, 2), pressure)
         s.peak_swap_gb, s.peak_compressed_gb, s.peak_server_footprint_gb = (round(x, 2) for x in mem.peaks())
+        s.paged_in_gb = round(mem.paged_in(), 2)
         out.append(s)
     return out
 
@@ -213,6 +228,10 @@ def run(settings: Settings, names: list[str], sizes: list[int], max_tokens: int 
     ui.table(["profile", "ctx", "KV", "load", "prompt", "prefill t/s", "decode t/s",
               *(["drafts kept"] if drafts else []), "peak wired", "min free", "+swap", "pressure"],
              rows, align="lllrrrr" + ("r" if drafts else "") + "rrrl")
+    for s in results:
+        if s.paged_in_gb >= PAGED_IN_NOTE_GB:
+            ui.warn(f"{s.profile} at {ui.tokens(s.prompt_tokens)}: {s.paged_in_gb:.1f} GB read back from disk "
+                    "during the request; weights that aren't wired were evicted, which slows it down")
     out_dir = cfg.state_dir() / "bench"
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / time.strftime("bench-%Y%m%d-%H%M%S.json")

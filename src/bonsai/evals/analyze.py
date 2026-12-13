@@ -20,7 +20,9 @@ from .timing import run_stats, time_lines
 
 
 ANALYSIS_INSTRUCTIONS = """You are reviewing one run of a small local coding model (Ternary Bonsai 2.5 27B,
-a 2-bit 27B model on a 16 GB Mac) driven by a coding agent (Kilo or Pi; see
+a 2-bit 27B model on a 16 GB Mac, unless run.json's `weights` names another:
+`ornith` is Ornith-1.5 35B-A3B and `qwen4` Qwen4-35B-A3B, both 2-bit mixtures of
+experts) driven by a coding agent (Kilo or Pi; see
 run.json `harness`) through `bonsai`. In multi-session mode the work is split
 into one task per fresh session with a durable plan in .bonsai/ (state.json,
 PLAN.md, JOURNAL.jsonl).

@@ -97,6 +97,17 @@ def _ubatch(text: str, p: Profile) -> int:
     return n
 
 
+def _cpu_moe(text: str, p: Profile) -> int:
+    layers = cfg.MODELS[p.model].moe_layers
+    try:
+        n = int(text.strip() or "0")
+    except ValueError:
+        raise Invalid(f"a number of layers from 0 to {layers}") from None
+    if not 0 <= n <= layers:
+        raise Invalid(f"a number of layers from 0 to {layers}")
+    return n
+
+
 def _yes_no(text: str, p: Profile) -> bool:
     value = text.strip().lower()
     if value in ("y", "yes"):
@@ -125,6 +136,7 @@ class Field:
     hint: str
     parse: Callable[[str, Profile], object]
     show: Callable[[object], str] = str
+    asked: Callable[[Profile], bool] = lambda p: True   # whether the question applies to this profile
 
 
 FIELDS = (
@@ -142,6 +154,10 @@ FIELDS = (
           _wired, lambda v: f"{v:g}"),
     Field("ubatch", "GPU batch (-ub)", "tokens per GPU batch; smaller saves memory, slows reading prompts",
           _ubatch, lambda v: str(v) if v else "default"),
+    Field("cpu_moe", "Layers with experts on the CPU",
+          "a mixture-of-experts model only: the experts of this many layers stay in ordinary memory and\n"
+          "run on the CPU; each layer wires ~0.22 GB less and decodes slower (0: all on the GPU)",
+          _cpu_moe, str, asked=lambda p: cfg.MODELS[p.model].moe_layers > 0),
     Field("experimental", "Experimental", "warned about, never a default", _yes_no,
           lambda v: "yes" if v else "no"),
     Field("use", "When to use it", "a few words for `bonsai profile`", _use),
@@ -156,6 +172,8 @@ def ask_values(base: Profile, ask: Callable[[str], str] | None = None) -> Profil
     ask = ask or input     # looked up now, so a test can stand in for the keyboard
     p = base
     for f in FIELDS:
+        if not f.asked(p):
+            continue
         current = getattr(p, f.key)
         for line in f.hint.splitlines():
             ui.say(f"    {ui.muted(line)}")
@@ -219,9 +237,13 @@ def stored(p: Profile) -> dict:
     """What config.json keeps for `p`: every asked value for a profile of your own, only the
     changed ones for a built-in."""
     builtin = cfg.PROFILES.get(p.name)
-    values = {k: getattr(p, k) for k in KEYS}
+    values = {f.key: getattr(p, f.key) for f in FIELDS if f.asked(p)}
     if builtin is None:
-        return values
+        # a profile of your own is read back as `lite` changed by these values, so what it
+        # took from another base (the model, its sampling) is kept too
+        lite = cfg.PROFILES["lite"]
+        return {**values, **{k: getattr(p, k) for k in Profile.__dataclass_fields__
+                             if k not in KEYS and k not in ("name", "decode") and getattr(p, k) != getattr(lite, k)}}
     return {k: v for k, v in values.items() if getattr(builtin, k) != v}
 
 
@@ -254,7 +276,7 @@ def _name(name: str) -> str:
 
 
 def _summary(p: Profile) -> None:
-    ui.kv([(f.question, f.show(getattr(p, f.key))) for f in FIELDS], indent=4)
+    ui.kv([(f.question, f.show(getattr(p, f.key))) for f in FIELDS if f.asked(p)], indent=4)
 
 
 def _done(s: Settings, p: Profile, verb: str) -> int:

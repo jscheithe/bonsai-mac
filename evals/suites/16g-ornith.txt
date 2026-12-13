@@ -1,0 +1,46 @@
+# Is a 2-bit 35B-A3B MoE as reliable as Bonsai on a 16 GB Mac, and how much
+# faster? Ornith-1.5 35B-A3B (IQ2_XXS, 10.3 GB) on 16g-defaults' runs and the
+# hard problem, with the same harness and time limits. It reads 3B of its 35B
+# parameters a token, so it should decode about twice and prefill about three
+# times as fast as Bonsai (docs/measurements.md, "Ornith 35B-A3B"), if 2 bits
+# keep its quality. Compare with the same lines of 16g-defaults and 16g-hard:
+# bonsai eval list <problem> shows every run of a problem. Needs Pi and the
+# model: bonsai setup --download ornith (10.3 GB). About 5-7 h if the speed-up
+# holds, at most 26.
+#
+# Start or continue:  bonsai eval run 16g-ornith
+# Progress:           bonsai eval list 16g-ornith
+#
+# Reboot first and keep other apps closed. The ornith profiles are estimates until
+# the benchmarks below have run: `ornith` should wire ~12.7 GB, like `fast`.
+
+# A suite's own profile, for one benchmark only: every layer on the GPU and a
+# 32K window, ~13.2 GB by the estimate, close to the cliff (keep the desktop
+# still). Against `ornith` it shows what keeping experts on the CPU costs.
+profile ornith-gpu32 {"model": "ornith", "context": 32768, "kv": "f16", "cpu_moe": 0, "wired_gb": 13.2, "experimental": true, "use": "every layer on the GPU, for a benchmark"}
+
+# 1. Speed and memory (about 1.5 h): the three profiles that keep experts of 4,
+#    14 and none of the layers on the CPU. Look at peak wired against the estimates
+#    and at "read back from disk": experts on the CPU are not wired, so macOS
+#    can evict them and has to read them again.
+bench -p ornith --sizes 4000,16000,32000,46000
+bench -p ornith-lite --sizes 4000,16000,32000,46000
+bench -p ornith-gpu32 --sizes 4000,16000,28000
+
+# 2. 16g-defaults' easy problem in one session, on the MoE profile with room
+#    for a browser (Bonsai's `lite` there).
+parson-array-find --mode single -p ornith-lite --harness pi --no-compact --max-minutes 240
+
+# 3. The easy and the medium problem in the task loop on `ornith` (Bonsai's `fast`
+#    there: 3.9 h and 44/44 on the medium one on an M1 Pro).
+parson-array-find -p ornith --harness pi --max-minutes 90
+parson-json-pointer -p ornith --harness pi --max-minutes 420
+
+# 4. 16g-hard's hard problem (Bonsai on `fast`: 5.4-7.2 h, 124/124): where a
+#    weaker model shows first, in later tasks that build on earlier sessions.
+parson-json-patch -p ornith --harness pi --max-minutes 720
+
+# Not lines, by hand if you need them: 16g-variety's problems on the MoE, and
+# Kilo's task profile for it:
+#   bonsai eval run sqlite-reports -p ornith --harness pi
+#   bonsai eval run parson-json-pointer -p ornith-long --harness kilo

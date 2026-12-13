@@ -32,6 +32,8 @@ class ModelTableTests(unittest.TestCase):
     def test_every_file_is_pinned_and_named_after_its_packing(self):
         for key, m in cfg.MODELS.items():
             self.assertEqual(m.key, key)
+            if m.repo != cfg.MODEL_REPO:        # another model (test_models)
+                continue
             self.assertRegex(m.sha256, r"^[0-9a-f]{64}$")
             self.assertIn(m.label.split()[0], m.file)
             self.assertEqual(m.mtp, m.file.endswith("-mtp.gguf"))
@@ -41,7 +43,8 @@ class ModelTableTests(unittest.TestCase):
         self.assertAlmostEqual((cfg.MODELS["bonsai"].size - cfg.MODELS["bonsai-ptq1"].size) / 1e9, 1.68, 2)
 
     def test_only_q2_0_runs_on_upstream_llama_cpp(self):
-        self.assertEqual([k for k, m in cfg.MODELS.items() if m.runtime == "upstream"], ["bonsai"])
+        self.assertEqual([k for k, m in cfg.MODELS.items() if m.runtime == "upstream" and m.repo == cfg.MODEL_REPO],
+                         ["bonsai"])
 
 
 class ProfileTests(unittest.TestCase):
@@ -104,7 +107,7 @@ class SettingsTests(IsolatedTest):
     def test_unknown_weights_are_ignored_and_new_keys_not_written(self):
         self.write({"weights": "bonsai-q4"})
         s = Settings.load()
-        self.assertEqual({p.model for p in s.profiles.values()}, {"bonsai"})
+        self.assertEqual({p.model for p in s.profiles.values() if p.weights.repo == cfg.MODEL_REPO}, {"bonsai"})
         s.save()
         self.assertNotIn("prismml_server", json.loads(Settings.path().read_text()))
 

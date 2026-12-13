@@ -120,6 +120,29 @@ and can't do.
   both and the packings; `bonsai bench` and bench lines show how many drafted
   tokens were kept, and runs and benches record the file, the drafts and which
   llama-server ran them.
+- A second model to compare with Bonsai: Ornith-1.5 35B-A3B, a mixture of
+  experts at IQ2_XXS (10.3 GB, pinned like Bonsai's files).
+  `bonsai setup --download ornith` downloads it; `setup` alone names it and
+  leaves it out. Its profiles `ornith` (48K f16, for tasks), `ornith-lite` (room
+  for a browser) and `ornith-long` (96K, for Kilo) keep the experts of 4, 14 and
+  8 layers on the CPU (`cpu_moe`, llama-server's `--n-cpu-moe`), so that they
+  wire an estimated 12.7, 10.7 and 12.8 GB. They are experimental until
+  measured (docs/measurements.md, "Ornith 35B-A3B"). Neither model shows in
+  Kilo until downloaded. They run on Homebrew's
+  llama.cpp with the GGUF's own chat template. `bonsai profile add --from ornith`
+  asks how many layers' experts go to the CPU and keeps the model and its
+  sampling.
+- And Qwen4-35B-A3B (UD-IQ2_XXS), the newer one: two files, the model (11.9
+  GB) and its 20B n-gram table (11.5 GB), which llama.cpp keeps on the SSD and
+  reads as needed. `bonsai setup --download qwen4` fetches both and checks
+  each against its pin. Profiles `qwen4`, `qwen4-lite` and `qwen4-long` keep
+  the experts of 10, 18 and 14 layers on the CPU (an estimated 12.7, 10.9 and
+  12.7 GB wired). It needs llama.cpp b12969 or later, and bonsai says so before
+  starting an older one; the server's default effort is `high` for it, a level
+  its template knows (docs/measurements.md, "Qwen4 35B-A3B").
+- `bonsai bench` warns when memory was read back from disk during a request:
+  experts kept on the CPU are a mapped file that macOS may evict. Bench
+  samples record it (`paged_in_gb`).
 
 ### Docs
 
@@ -230,6 +253,9 @@ and can't do.
 
 ### Evals
 
+- `16g-ornith` and `16g-qwen4`: is a 2-bit MoE as reliable as Bonsai, and
+  how much faster? Benchmarks of each model's profiles, then `16g-defaults`'
+  runs and the hard problem on it. A run records its model file (`weights`) and `cpu_moe` in run.json.
 - `runs/dev/`, `passes/dev/` and `benches/dev/` hold results from
   development. Commands find their runs by id when no other run matches,
   `bonsai eval report` writes them a page of their own (`runs/dev/README.md`),

@@ -1056,7 +1056,7 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
         "bonsai": __version__, "machine": f"{chip} · {mem:.0f} GB" if mem else str(chip),
         "machine_tag": tag, "macos": cfg.macos_version() or None,
         "llama_server": eval_run.llama_version(suite.settings, profile) or None,
-        "weights": profile.model, "spec": profile.spec or None,
+        "weights": profile.model, "spec": profile.spec or None, "cpu_moe": profile.cpu_moe or None,
         "server_flags": cfg.SERVER_FLAGS,
         "idle_wired_gb": round(idle.wired / 2**30, 2) if idle else None,
         "idle_swap_gb": round(idle.swap_used / 2**30, 2) if idle else None,
