@@ -19,12 +19,10 @@ so sharing should take one command. It:
 """
 from __future__ import annotations
 
-import getpass
 import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import tempfile
 from datetime import datetime
@@ -33,7 +31,8 @@ from pathlib import Path
 from .. import config as cfg
 from .. import server, ui
 from ..secretscan import scan_text
-from .collection import REPO_URL, EvalError, effective_info, resolve_run
+from .collection import REPO_URL, EvalError, effective_info, resolve_run, run_files, scrub_personal
+from .collection import personal as collection_personal
 
 UPSTREAM = REPO_URL.removeprefix("https://github.com/")
 DONE = ("complete", "timeout", "stopped")
@@ -107,35 +106,13 @@ def _resolve(root: Path, refs: list[str]) -> list[Path]:
 # --------------------------------------------------------------------------
 # Checks
 
-def _personal() -> list[tuple[str, re.Pattern, str]]:
-    """(kind, pattern, replacement) for what identifies you or your Mac."""
-    out = [("home folder", re.compile(re.escape(str(Path.home()))), "~")]
-    host = socket.gethostname()
-    hosts = {host, host.split(".")[0]}
-    if cfg.is_mac():
-        for key in ("ComputerName", "LocalHostName"):
-            try:
-                hosts.add(subprocess.run(["scutil", "--get", key], capture_output=True, text=True,
-                                         timeout=5).stdout.strip())
-            except (OSError, subprocess.SubprocessError):
-                pass
-    generic = {"localhost", "mac", "macbook", "admin", "user", "root", "runner", "staff"}
-    words = [(getpass.getuser(), "user name", "<user>")] + [(h, "computer name", "<computer>") for h in sorted(hosts)]
-    for word, kind, alias in sorted(words, key=lambda w: -len(w[0])):   # the longest first: "MBP-von-Jakob"
-        if len(word) >= 4 and word.lower() not in generic:
-            out.append((kind, re.compile(r"(?<![\w-])" + re.escape(word) + r"(?![\w-])", re.I), alias))
-    return out
-
-
 def _secrets() -> list[tuple[str, re.Pattern]]:
     key = server.api_key(create=False)
     return [("bonsai's local API key", re.compile(re.escape(key)))] if key else []
 
 
 def _files(path: Path) -> list[Path]:
-    if path.is_file():
-        return [path]
-    return sorted(p for p in path.rglob("*") if p.is_file() and "repo" not in p.relative_to(path).parts[:1])
+    return run_files(path) if path.is_dir() else [path]
 
 
 def _where(path: Path, f: Path, n: int, kind: str) -> str:
@@ -147,7 +124,7 @@ def check(paths: list[Path]) -> tuple[list[str], list[str], list[str]]:
     """(problems that stop sharing, personal details that can be replaced, notes).
     Findings name the file and line, never what matched."""
     problems, personal_hits, notes = [], [], []
-    personal, extra = _personal(), _secrets()
+    personal, extra = collection_personal(), _secrets()
     for path in paths:
         info = _info(path)
         name = path.name
@@ -179,20 +156,7 @@ def check(paths: list[Path]) -> tuple[list[str], list[str], list[str]]:
 
 def redact(paths: list[Path]) -> int:
     """Replace the home folder, user and computer names in these files; returns files changed."""
-    personal, changed = _personal(), 0
-    for path in paths:
-        for f in _files(path):
-            try:
-                text = f.read_text()
-            except (OSError, UnicodeDecodeError):
-                continue
-            new = text
-            for _, rx, alias in personal:
-                new = rx.sub(alias, new)
-            if new != text:
-                f.write_text(new)
-                changed += 1
-    return changed
+    return scrub_personal(paths)
 
 
 # --------------------------------------------------------------------------

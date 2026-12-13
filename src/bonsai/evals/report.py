@@ -12,7 +12,7 @@ from ..secretscan import scan_tree
 from ..summary import session_result, session_table
 from .checks import hidden_access, run_checks
 from .collection import (NOISE_PATHSPEC, EvalError, NoSandbox, _write_info, effective_info, git, is_allowed,
-                         load_problem, read_info, run_dirs, require_clean_git, resolve_run, scrub)
+                         load_problem, read_info, run_dirs, require_clean_git, resolve_run, scrub, scrub_personal)
 from .timing import run_stats, time_lines
 
 
@@ -354,6 +354,9 @@ def finalize(rdir: Path, root: Path, unsafe: bool = False) -> None:
     _write_info(rdir, info)
     drop_sessions(rdir)
     report(rdir, root, unsafe)
+    # Last, over every file the run wrote, whatever the harness or mode: `ls -l` output
+    # in a log carries the user name, which no path replacement catches.
+    scrub_personal([rdir])
 
 
 def drop_sessions(rdir: Path) -> None:

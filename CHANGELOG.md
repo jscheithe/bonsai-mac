@@ -154,6 +154,10 @@ and can't do.
 
 ### Evals
 
+- A run replaces your user and computer names with `<user>` and `<computer>`
+  in all its files when it ends, for every harness and mode, like the home
+  folder before. `ls -l` output in agent logs carried the user name, and only
+  `bonsai eval share` replaced it.
 - `bonsai eval run … --mode single --no-compact` ends the session at a full
   context instead of compacting (status `stopped`). `16g-defaults`' single
   session uses it with a 4-hour limit instead of 60 minutes: in its December

@@ -73,7 +73,9 @@ feature checks must fail, and with <code>check/reference.patch</code> applied ev
     ([[evals.collection.require_clean_git]]), commits leftovers, exports <code>changes.patch</code> and <code>commits.txt</code>
     without build noise ([[evals.report.export_changes]]), copies logs and plan files out of <code>repo/.bonsai/</code>,
     replacing machine paths with <code>&lt;repo&gt;</code> and <code>~</code> ([[evals.collection.scrub]]), and computes
-    [[evals.report.metrics]].</li>
+    [[evals.report.metrics]]. Once the report is written, [[evals.collection.scrub_personal]] replaces your user and
+    computer names in every file of the run (not its working copy) with <code>&lt;user&gt;</code> and
+    <code>&lt;computer&gt;</code>: <code>ls -l</code> output in a log carries the user name.</li>
   <li><strong>Check and report.</strong> [[evals.report.report]] runs the checks, compares changed files with
     <code>allowed_files</code>, scans for secrets and for peeking at hidden checks, and writes <code>report.md</code>
     and the final <code>run.json</code>.</li>

@@ -406,6 +406,51 @@ class EvalTests(_EvalBase):
         with self.assertRaises(evals.collection.EvalError):
             evals.collection.find_root(Path("/"))
 
+    def test_no_file_of_a_run_names_the_user_in_any_mode(self):
+        """`ls -l` output carries the user name: finalize replaces it in every file the run
+        wrote, whatever the mode or harness, as `bonsai eval share` would."""
+        ls = "drwxr-xr-x  12 alice  staff  384 10 Dez 00:23 ."
+        (self.tmp / "script.json").write_text(json.dumps([{
+            "shell": [f"echo hello > hello.txt && echo '{ls}' > notes.txt"],
+            "events": [{"type": "text", "part": {"type": "text", "text": f"{ls} in {self.home}/x"}},
+                       {"type": "step_finish", "part": {"tokens": {"total": 900, "input": 800, "output": 100}}}],
+        }]))
+
+        def multi(opts, settings):
+            (opts.directory / "hello.txt").write_text("hello\n")
+            logs = opts.directory / ".bonsai" / "logs"
+            logs.mkdir(parents=True)
+            (logs / "iter-01.jsonl").write_text(json.dumps({"output": ls}) + "\n")
+            return 0
+        with mock.patch.object(evals.collection.getpass, "getuser", return_value="alice"), \
+                mock.patch.object(evals.run, "run_task", side_effect=multi):
+            for mode in ("single", "multi"):
+                rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode=mode)
+                self.assertEqual(rc, 0, out)
+        rdirs = sorted((self.root / "runs").iterdir())
+        self.assertEqual(len(rdirs), 2)
+        for rdir in rdirs:
+            files = evals.collection.run_files(rdir)
+            self.assertTrue(any(f.parent.name == "logs" for f in files), rdir.name)
+            for f in files:
+                text = f.read_text()
+                self.assertNotIn("alice", text, f)
+                self.assertNotIn(str(self.home), text, f)
+        self.assertIn("12 <user>  staff", (rdirs[0] / "changes.patch").read_text()
+                      + (rdirs[1] / "changes.patch").read_text())
+        # the agent's working copy is left as it was
+        self.assertTrue(any("alice" in (r / "repo" / "notes.txt").read_text()
+                            for r in rdirs if (r / "repo" / "notes.txt").exists()))
+
+    def test_personal_names_are_whole_words(self):
+        with mock.patch.object(evals.collection.getpass, "getuser", return_value="alice"), \
+                mock.patch.object(evals.collection.socket, "gethostname", return_value="alices-mbp.local"), \
+                mock.patch.object(evals.collection.cfg, "is_mac", return_value=False):
+            f = self.tmp / "log.txt"
+            f.write_text(f"alice staff {self.home}/a malice alices-mbp Alice\n")
+            self.assertEqual(evals.collection.scrub_personal([f]), 1)
+            self.assertEqual(f.read_text(), "<user> staff ~/a malice <computer> <user>\n")
+
     def test_integrity_markers(self):
         markers = evals.checks.integrity_markers(self.root, "hello")
         self.assertIn("problems/hello", markers)

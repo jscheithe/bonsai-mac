@@ -8,7 +8,7 @@ from unittest import mock
 
 import helpers  # noqa: F401  (puts src/ on the path)
 from bonsai import config as cfg
-from bonsai.evals import share
+from bonsai.evals import collection, share
 
 
 def git(repo, *args):
@@ -56,9 +56,9 @@ class ShareTests(unittest.TestCase):
         (bench / "2026-12-03-1300-m1pro-16g-lite.json").write_text(json.dumps(
             {"kind": "bench", "status": "complete", "profile": "lite", "machine": "Apple M1 Pro · 16 GB",
              "results": [{"decode_tps": 8.4, "peak_wired_gb": 10.6}, {"decode_tps": 4.5, "peak_wired_gb": 10.5}]}))
-        self.patches = [mock.patch.object(share.getpass, "getuser", return_value="alice"),
-                        mock.patch.object(share.socket, "gethostname", return_value="alice-mbp.local"),
-                        mock.patch.object(share.cfg, "is_mac", return_value=False),
+        self.patches = [mock.patch.object(collection.getpass, "getuser", return_value="alice"),
+                        mock.patch.object(collection.socket, "gethostname", return_value="alice-mbp.local"),
+                        mock.patch.object(collection.cfg, "is_mac", return_value=False),
                         mock.patch.object(share.server, "api_key", return_value=""),
                         mock.patch.object(share, "_url", return_value=str(self.upstream)),
                         mock.patch.object(share.shutil, "which", return_value=None)]

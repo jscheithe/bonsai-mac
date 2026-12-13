@@ -10,12 +10,15 @@
 from __future__ import annotations
 
 import fnmatch
+import getpass
 import json
 import re
+import socket
 import subprocess
 import textwrap
 from pathlib import Path, PurePosixPath
 
+from .. import config as cfg
 from .. import gitsafe, ui
 from ..config import Settings
 from ..proc import pid_alive
@@ -190,6 +193,53 @@ def scrub(text: str, repo: Path) -> str:
                         (str(Path.home()), "~")):
         text = text.replace(real, alias)
     return text
+
+
+def personal() -> list[tuple[str, re.Pattern, str]]:
+    """(kind, pattern, replacement) for what names you or your Mac: the home folder,
+    and the user and computer names as whole words (`ls -l` output carries the user name)."""
+    out = [("home folder", re.compile(re.escape(str(Path.home()))), "~")]
+    host = socket.gethostname()
+    hosts = {host, host.split(".")[0]}
+    if cfg.is_mac():
+        for key in ("ComputerName", "LocalHostName"):
+            try:
+                hosts.add(subprocess.run(["scutil", "--get", key], capture_output=True, text=True,
+                                         timeout=5).stdout.strip())
+            except (OSError, subprocess.SubprocessError):
+                pass
+    generic = {"localhost", "mac", "macbook", "admin", "user", "root", "runner", "staff"}
+    words = [(getpass.getuser(), "user name", "<user>")] + [(h, "computer name", "<computer>") for h in sorted(hosts)]
+    for word, kind, alias in sorted(words, key=lambda w: -len(w[0])):   # the longest first: "MBP-von-Jakob"
+        if len(word) >= 4 and word.lower() not in generic:
+            out.append((kind, re.compile(r"(?<![\w-])" + re.escape(word) + r"(?![\w-])", re.I), alias))
+    return out
+
+
+def run_files(rdir: Path) -> list[Path]:
+    """A run's own files: everything but its working copy (repo/) and links."""
+    return sorted(p for p in rdir.rglob("*") if p.is_file() and not p.is_symlink()
+                  and p.relative_to(rdir).parts[0] != "repo")
+
+
+def scrub_personal(paths: list[Path], patterns: list | None = None) -> int:
+    """Replace the home folder, user and computer names in these run folders or files
+    with ~, <user> and <computer>; returns the number of files changed."""
+    patterns = personal() if patterns is None else patterns
+    changed = 0
+    for path in paths:
+        for f in run_files(path) if path.is_dir() else [path]:
+            try:
+                text = f.read_text()
+            except (OSError, UnicodeDecodeError):
+                continue
+            new = text
+            for _, rx, alias in patterns:
+                new = rx.sub(alias, new)
+            if new != text:
+                f.write_text(new)
+                changed += 1
+    return changed
 
 
 REPO_URL = "https://github.com/jscheithe/bonsai-mac"

@@ -246,9 +246,9 @@ bonsai eval share 1411-m1pro      # or name runs (any unique part of the id)
 
 It checks each run (finished, `report.md` written), then scans every file for
 API keys and for what names you or your Mac: your home folder, user name and
-computer name. `ls -l` output in a log carries your user name, for example.
-Those it offers to replace with `~`, `<user>` and `<computer>`; a possible key
-stops it. Then it commits just those files on top of the repository's main
+computer name. A run replaces these with `~`, `<user>` and `<computer>` in its
+own files when it ends, `ls -l` output in a log included, so this finds them
+only in older runs and offers the same replacement; a possible key stops it. Then it commits just those files on top of the repository's main
 branch, pushes them to a branch (forking the repository if you can't push to
 it) and opens the pull request with [gh](https://cli.github.com). Your working
 copy and current branch stay as they are. Without `gh` it leaves a local branch
