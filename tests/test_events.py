@@ -178,6 +178,46 @@ class EventTests(unittest.TestCase):
         self.assertNotIn("raw harness line", "\n".join(normal))
         self.assertIn("raw harness line", "\n".join(verbose))
 
+    def test_both_views_show_an_element_the_same_way(self):
+        long = "the request exceeds the available context size, try increasing it " * 3
+        for ev in ({"type": "error", "error": {"data": {"message": long}}},
+                   {"type": "text", "part": {"type": "compaction"}},
+                   {"type": "tool_use", "part": {"tool": "edit", "state": {
+                       "status": "error", "input": {"filePath": "/p/a.c"}, "error": "no match",
+                       "output": "no match", "time": {"start": 0, "end": 2500}}}}):
+            normal, verbose = events.render(ev), events.render(ev, verbose=True)
+            self.assertEqual(normal, verbose[:len(normal)], ev["type"])     # verbose only adds
+        bash = {"type": "tool_use", "part": {"tool": "bash", "state": {
+            "status": "completed", "input": {"command": "make"}, "output": "x\nlast words",
+            "metadata": {"exit": 2}, "time": {"start": 0, "end": 300}}}}
+        self.assertEqual(events.render(bash)[0], events.render(bash, verbose=True)[0])
+        self.assertIn("last words", events.render(bash)[0])
+        self.assertNotIn("0.3s", events.render(bash, verbose=True)[0])     # quick tools: no time
+
+    def test_a_faint_rule_starts_each_step(self):
+        def tool(name="read"):
+            return {"type": "tool_use", "part": {"tool": name, "state": {
+                "status": "completed", "input": {"filePath": "/p/a.c", "command": "make"}}}}
+        think = {"type": "reasoning", "part": {"text": "next"}}
+        fin, start = {"type": "step_finish", "part": {}}, {"type": "step_start", "part": {}}
+        rule = events.STEP_RULE
+
+        def shown(evs):
+            view = events.View()
+            return ["RULE" if rule in l else l.split()[0] for ev in evs for l in view.lines(ev)]
+        # Pi: thinking, step_finish, then the step's tool calls; a step may only call tools
+        self.assertEqual(shown([think, fin, tool(), tool(), think, fin, tool(), fin, tool()]),
+                         ["∴", "→", "→", "RULE", "∴", "→", "RULE", "→"])
+        # Kilo: step_start, thinking, tool calls, step_finish
+        self.assertEqual(shown([start, think, tool(), fin, start, think, tool(), fin, start, tool(), fin]),
+                         ["∴", "→", "RULE", "∴", "→", "RULE", "→"])
+        # heartbeat lines and session summaries don't start a step
+        status = {"type": "status", "text": "⏱ 10m"}
+        view = events.View(verbose=True)
+        lines = [l for ev in (think, tool(), status, think) for l in view.lines(ev)]
+        self.assertEqual(sum(rule in l for l in lines), 1)
+        self.assertIn(rule, lines[3])
+
     def test_verbose_replays_logged_status_and_session_summary(self):
         status = {"type": "status", "text": "    ⏱ 10m00s  step 3 · ctx 25.2K/96K (26%)"}
         end = {"type": "session_end",
@@ -185,7 +225,7 @@ class EventTests(unittest.TestCase):
                "rows": [["work", "8 steps · 10 tool calls"], ["speed", "5.7 t/s average"]],
                "lines": ["committed"]}
         self.assertEqual(events.render(status), [])
-        self.assertEqual(events.render(end), [])
+        self.assertEqual(events.render(end), events.render(end, verbose=True))   # in both views
         status_out = "\n".join(events.render(status, verbose=True))
         end_out = "\n".join(events.render(end, verbose=True))
         self.assertIn("10m00s", status_out)

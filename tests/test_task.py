@@ -1295,7 +1295,8 @@ class WatchTests(IsolatedTest):
         self.assertIn("more lines", out)
         self.assertNotIn("10m00s", out)
         self.assertNotIn("Tests passed: 427", out)
-        self.assertNotIn("T0 done", out)
+        self.assertIn("T0 done", out)                 # the session summary is in both views
+        self.assertIn("16 steps", out)
         self.assertNotIn("warning: a raw harness line", out)
 
     def test_finds_a_single_session_eval_run(self):

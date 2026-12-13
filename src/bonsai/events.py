@@ -227,9 +227,13 @@ def _tool_seconds(part: dict) -> float | None:
     return None
 
 
+SLOW_TOOL_SECONDS = 1.0     # a tool line shows how long the tool took from here on
+
+
 def tool_summary(part: dict, root: str = "", verbose: bool = False) -> tuple[str, str]:
     """(detail, suffix) for a tool_use part. `verbose` keeps commands, patterns and
-    titles whole instead of fitting them to one short line."""
+    titles whole instead of fitting them to one short line; the suffix (status, the
+    last line of a failure, the time a slow tool took) is the same in both views."""
     tool = part.get("tool") or "?"
     state = part.get("state") or {}
     inp = state.get("input") or {}
@@ -258,7 +262,7 @@ def tool_summary(part: dict, root: str = "", verbose: bool = False) -> tuple[str
         code = meta.get("exit")
         if isinstance(code, int):
             suffix = ui.leaf(ui.OK) if code == 0 else ui.error_text(f"exit {code}")
-            if code != 0 and not verbose:
+            if code != 0:
                 tail = [ui.safe(l) for l in str(state.get("output") or meta.get("output") or "").splitlines()
                         if ui.safe(l).strip()]
                 if tail:
@@ -276,18 +280,12 @@ def tool_summary(part: dict, root: str = "", verbose: bool = False) -> tuple[str
         raw = title or json.dumps(inp)
         detail = ui.safe(raw if verbose else raw[:200])
     if state.get("status") == "error":
-        code = meta.get("exit")
-        if verbose:
-            # The full error text is in the output block below; keep the line short.
-            suffix = ui.error_text(ui.FAIL + (f" exit {code}" if isinstance(code, int) else ""))
-        else:
-            msg = _first_line(state.get("error") or "failed")
-            suffix = ui.error_text(f"{ui.FAIL} {ui.shorten(msg, 70)}")
-    if verbose:
-        seconds = _tool_seconds(part)
-        if seconds is not None:
-            suffix += ui.muted(("  " if suffix else "") + (ui.duration(seconds) if seconds >= 60
-                                                           else f"{seconds:.1f}s"))
+        msg = _first_line(state.get("error") or "failed")
+        suffix = ui.error_text(f"{ui.FAIL} {ui.shorten(msg, 70)}")
+    seconds = _tool_seconds(part)
+    if seconds is not None and seconds >= SLOW_TOOL_SECONDS:
+        suffix += ui.muted(("  " if suffix else "") + (ui.duration(seconds) if seconds >= 60
+                                                       else f"{seconds:.1f}s"))
     return detail, suffix
 
 
@@ -468,11 +466,22 @@ def _session_end(ev: dict) -> list[str]:
     return out
 
 
+def _wrapped(prefix: str, text: str, style=lambda t: t) -> list[str]:
+    """`prefix` and `text` wrapped under it; continuation lines start under the text."""
+    pieces = _wrap(text, ui.width() - ui.visible_len(prefix))
+    return [prefix + style(pieces[0])] + [" " * ui.visible_len(prefix) + style(p) for p in pieces[1:]]
+
+
+COMPACTION_NOTE = ("context compacted — the summary may be lossy; "
+                   "the plan in .bonsai/ is the source of truth")
+
+
 def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
-    """Lines to print for one event (often none)."""
+    """Lines to print for one event (often none). Both views show an element the same way;
+    `verbose` only adds: every thought line, whole commands, tool output and diffs, the
+    heartbeat lines and raw harness diagnostics."""
     kind = ev.get("type")
     part = ev.get("part") or {}
-    pad = PAD
     if kind == "tool_use":
         out = _tool_lines(part, root, verbose)
         if verbose:
@@ -486,7 +495,7 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
             return []
         return [f"{PAD}{ui.muted(w)}" for w in _wrap(text, ui.width() - len(PAD))]
     if kind == "session_end":
-        return _session_end(ev) if verbose else []
+        return _session_end(ev)
     if kind == "steer":     # a message from `bonsai steer` (or the runner's), as the agent received it
         text = ui.safe(part.get("text") or "").strip()
         who = "you:"
@@ -497,27 +506,54 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
                 + [f"{PAD}{' ' * (len(who) + 3)}{p}" for p in pieces[1:]])
     if kind == "text":
         if is_compaction(ev):
-            note = ("context compacted — the summary may be lossy; "
-                    "the plan in .bonsai/ is the source of truth")
-            if verbose:
-                room = ui.width() - len(PAD) - 2
-                pieces = _wrap(note, room)
-                return [f"{pad}{ui.warn_text('⟳')} {ui.warn_text(pieces[0])}"] + \
-                       [f"{pad}  {ui.warn_text(p)}" for p in pieces[1:]]
-            return [f"{pad}{ui.warn_text('⟳')} {ui.warn_text('context compacted')} "
-                    f"{ui.muted('— the summary may be lossy; the plan in .bonsai/ is the source of truth')}"]
+            return _wrapped(f"{PAD}{ui.warn_text('⟳')} ", COMPACTION_NOTE, ui.warn_text)
         return _message(part.get("text"))
     if kind == "reasoning":
         return _thinking(part.get("text"), verbose)
     if kind == "error":
-        msg = error_message(ev)
-        if verbose:
-            prefix = f"{pad}{ui.error_text(ui.FAIL)} {ui.error_text('error:')} "
-            pieces = _wrap(msg, ui.width() - ui.visible_len(prefix))
-            return [prefix + pieces[0]] + \
-                   [" " * ui.visible_len(prefix) + p for p in pieces[1:]]
-        return [f"{pad}{ui.error_text(ui.FAIL)} {ui.error_text('error:')} {msg}"]
+        return _wrapped(f"{PAD}{ui.error_text(ui.FAIL)} {ui.error_text('error:')} ", error_message(ev))
     return []
+
+
+def raw_line(line: str, verbose: bool = False) -> list[str]:
+    """A line of the harness's output that is not an event: a diagnostic, shown with `verbose`."""
+    if not verbose or not line.strip():
+        return []
+    return [f"{PAD}{ui.faint(ui.safe(line.rstrip()))}"]
+
+
+STEP_RULE = "┄" * 3        # between one step's tool calls and the next step
+
+
+class View:
+    """Renders the events of one session in order, as `bonsai task` and `bonsai watch` show
+    them, with a faint rule where a new step starts so that a step's thinking and text read
+    together with the tool calls they lead to.
+
+    A step's events come as: thinking and text, then its tool calls. Pi reports a step's
+    step_finish before its tool calls, Kilo after them and opens the next with step_start.
+    So a step starts at thinking or text after a tool call, or at any shown event after a
+    step boundary that followed a tool call (a step that only calls tools)."""
+
+    def __init__(self, root: str = "", verbose: bool = False):
+        self.root, self.verbose = root, verbose
+        self._after_tool = False      # the last shown agent event was a tool call
+        self._boundary = False        # and a step ended or began since
+
+    def lines(self, ev: dict) -> list[str]:
+        kind = ev.get("type")
+        if kind in ("step_start", "step_finish"):
+            self._boundary = self._boundary or self._after_tool
+            return []
+        out = render(ev, self.root, self.verbose)
+        if not out or kind not in ("reasoning", "text", "tool_use", "steer", "error"):
+            return out
+        new_step = self._after_tool and (self._boundary or kind != "tool_use")
+        self._after_tool, self._boundary = kind == "tool_use", False
+        return ([f"{PAD}{ui.faint(STEP_RULE)}"] if new_step else []) + out
+
+    def raw(self, line: str) -> list[str]:
+        return raw_line(line, self.verbose)
 
 
 def live_detail(stats: Stats, context_limit: int = 0) -> str:
@@ -554,16 +590,28 @@ def render_log(path: str | os.PathLike, root: str = "",
                verbose: bool = False) -> tuple[list[str], Stats]:
     """Render a whole session log in order. With `verbose`, non-JSON diagnostics from
     the harness are kept too instead of being skipped like noise."""
-    lines, stats = [], Stats()
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            for raw in fh:
-                ev = parse(raw)
-                if ev:
-                    stats.add(ev)
-                    lines += render(ev, root, verbose)
-                elif verbose and raw.strip():
-                    lines.append(f"{PAD}{ui.faint(ui.safe(raw.rstrip()))}")
-    except OSError:
-        pass
+    lines, stats, _ = render_log_view(path, View(root, verbose))
     return lines, stats
+
+
+def render_log_view(path: str | os.PathLike, view: View,
+                    growing: bool = False) -> tuple[list[str], Stats, int]:
+    """render_log with a View that `bonsai watch` goes on with as the log grows: the lines,
+    the statistics and the bytes read (`growing`: complete lines only, the rest is still
+    being written)."""
+    lines, stats, pos = [], Stats(), 0
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return lines, stats, 0
+    cut = data.rfind(b"\n") + 1 if growing else len(data)
+    for raw in data[:cut].decode("utf-8", errors="replace").splitlines():
+        ev = parse(raw)
+        if ev:
+            stats.add(ev)
+            lines += view.lines(ev)
+        else:
+            lines += view.raw(raw)
+    pos = cut
+    return lines, stats, pos

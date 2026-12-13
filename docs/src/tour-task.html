@@ -119,7 +119,8 @@ Eval reports get the same sessions table.</p>
     <code>logs/iter-NN.jsonl</code> and puts it on a queue; stderr goes to <code>iter-NN.stderr.log</code>.</li>
   <li>The main thread takes lines from the queue, parses them ([[events.parse]]), updates the statistics
     ([[events.Stats.add]]: steps, tool calls, context size, tokens per second, compactions) and prints the rendered
-    lines ([[events.render]]) above a live spinner.</li>
+    lines above a live spinner: an [[events.View]] renders each event with [[events.render]] and starts each model
+    step with a faint rule. <code>bonsai watch</code> uses the same View, live and when it replays a log.</li>
   <li>After each event, <code>should_end</code> is asked whether to stop. For task runs that is
     [[task.first_of]] combining three guards:
     <ul>

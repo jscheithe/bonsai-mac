@@ -124,37 +124,39 @@ def watch(directory: Path, settings: Settings, tui: bool = False, replay: int = 
                    ui.muted("Ctrl-C to stop")))
     stats = events.Stats()
 
+    view = events.View(root, verbose)
+
     def replay_lines(path: Path) -> int:
         nonlocal stats
-        shown, stats = events.render_log(path, root, verbose)
+        shown, stats, pos = events.render_log_view(path, view, growing=True)
         if len(shown) > replay:
             ui.say(f"    {ui.faint(f'… {len(shown) - replay} earlier lines')}")
         for line in shown[-replay:]:
             ui.say(line)
-        return path.stat().st_size
+        return pos
 
     def pump(path: Path, pos: int, st: events.Stats) -> int:
         """Render complete new lines from `path` into the terminal, updating `st`."""
         try:
             if path.stat().st_size <= pos:
                 return pos
-            with open(path, encoding="utf-8", errors="replace") as fh:
+            with open(path, "rb") as fh:
                 fh.seek(pos)
                 chunk = fh.read()
         except OSError:
             return pos
         # Only consume complete lines.
-        cut = chunk.rfind("\n") + 1
-        pos += len(chunk[:cut].encode("utf-8"))
-        for line in chunk[:cut].splitlines():
+        cut = chunk.rfind(b"\n") + 1
+        for line in chunk[:cut].decode("utf-8", errors="replace").splitlines():
             ev = events.parse(line)
             if ev:
                 st.add(ev)
-                for out in events.render(ev, root, verbose):
-                    ui.say(out)
-            elif verbose and line.strip():
-                ui.say(f"{events.PAD}{ui.faint(ui.safe(line.rstrip()))}")
-        return pos
+                out = view.lines(ev)
+            else:
+                out = view.raw(line)
+            for text in out:
+                ui.say(text)
+        return pos + cut
 
     _header(current, project, True)
     pos = replay_lines(current)
@@ -168,6 +170,7 @@ def watch(directory: Path, settings: Settings, tui: bool = False, replay: int = 
             if newest and newest != current:
                 pos = pump(current, pos, stats)   # the session summary is the last line of the old log
                 current, pos, stats = newest, 0, events.Stats()
+                view = events.View(root, verbose)
                 _header(current, project, True)
             pos = pump(current, pos, stats)
             if runner_of(project) is None:

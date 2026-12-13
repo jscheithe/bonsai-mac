@@ -66,11 +66,12 @@ def stats(steps, tools, context, peak, speeds, tokens_in=0, tokens_out=0, startu
 def main() -> None:
     task = Task("T2", "write the token decoder helper (~0, ~1, invalid escapes)", "in_progress", "small", 8, [], {})
     print(task_header(task, 3))
+    view = events.View(ROOT)
     for i, ev in enumerate(SESSION):
         if i == 3:   # the periodic status line (every 10 minutes by default)
             mem = server.Memory(wired=int(11.6 * GB), free=int(2.4 * GB), swap_used=0, pressure="normal")
             print(status_line(600, stats(4, 2, 29_800, 29_800, [6.1, 6.0, 5.9, 5.8]), WINDOW, mem))
-        for line in events.render(ev, ROOT):
+        for line in view.lines(ev):
             print(line)
     end = stats(6, 5, 31_200, 31_200, [6.1, 6.0, 5.9, 5.8, 5.9, 5.9], 31_400, 2_900, 44)
     end.add_memory(int(11.7 * GB), int(2.2 * GB), 0, "normal", 0)

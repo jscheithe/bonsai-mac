@@ -151,6 +151,18 @@ and can't do.
   `WallpaperAerialsExtension`): both runs that went past 14 GB wired started
   next to 3.7-3.9 GB of it. The hint for profiles that wire 13 GB or more now
   shows in eval runs too, and suggests `-p lite` with Pi (`-p long` with Kilo).
+- A faint rule (`┄┄┄`) starts each model step in `bonsai task`, `bonsai watch`
+  and the transcript `eval analyze` reads, so a step's thinking and text read
+  together with the tool calls they lead to. The order was already right; the
+  thinking under a tool line belongs to the next step and starts by commenting
+  on that tool's result, which read like text after its tool call.
+- `bonsai watch` and `bonsai watch --verbose` show each element the same way;
+  `--verbose` only adds (every thought line, whole commands, tool output and
+  diffs, heartbeat lines, raw harness lines). Both now show the session summary
+  between sessions, wrap errors and the compaction note, give a failed tool its
+  reason on the tool line and a tool that took 1 s or more its time. Live view,
+  replay and follow share one renderer (`events.View`), and the replay no
+  longer skips lines written while it read the log.
 
 ### Evals
 

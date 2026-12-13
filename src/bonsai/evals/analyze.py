@@ -78,8 +78,9 @@ def condensed_transcript(rdir: Path) -> str:
         evs, st = events.read_log(p)
         out.append(f"\n### {p.stem} ({st.steps} steps, {st.tools} tools, peak ctx {st.peak_context}, "
                    f"compactions {st.compactions})\n")
+        view = events.View("<repo>")
         for ev in evs:
-            for line in events.render(ev, "<repo>", verbose=False):
+            for line in view.lines(ev):
                 out.append(ui.strip_ansi(line))
     return "\n".join(out)
 

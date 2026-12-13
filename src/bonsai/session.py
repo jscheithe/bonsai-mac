@@ -2,7 +2,7 @@
 
 The task loop (task.py), single-session eval runs and `bonsai eval analyze` all
 run sessions through run_session(). It tees the events to a log, renders them
-(events.render), keeps the statistics (events.Stats) and samples memory. Callers
+(events.View), keeps the statistics (events.Stats) and samples memory. Callers
 decide when a session should end (`should_end`, `deadline`); ending one that way
 is not a failure (RunResult.ended_early). Pi's JSON events are translated to the
 same shape by harness.PiAdapter before they reach the log and the renderer.
@@ -196,6 +196,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
 
         t = threading.Thread(target=reader, daemon=True)
         t.start()
+        view = events.View(root, verbose)
         spinner = ui.Spinner(label).begin()
         last_beat = last_mem = last_event = time.monotonic()
         last_kind = ""
@@ -242,8 +243,8 @@ def run_session(launch, log_path: Path, *, root: str = "",
                 if line:
                     ev = events.parse(line)
                     if ev is None:
-                        if verbose and line.strip():
-                            ui.say("    " + ui.faint(line.rstrip()))
+                        for out in view.raw(line):
+                            ui.say(out)
                         continue
                     stats.add(ev, after_end=bool(ended))
                     last_event = time.monotonic()
@@ -252,7 +253,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
                         stats.first_step_s = time.monotonic() - start
                     if ended and events.is_abort(ev):
                         continue   # our own abort, already announced ("ending the session: …")
-                    for out in events.render(ev, root, verbose):
+                    for out in view.lines(ev):
                         ui.say(out)
                     if should_end and not ended:
                         ended = end(should_end(ev) or "")
