@@ -216,6 +216,11 @@ and can't do.
   - `sales-report`: a messy sales export cleaned and analysed, delivered as
     answers.json and a report whose figures must be the true ones (25
     checks).
+  - `ledger-import-vague`: a vague prompt ("sort out the import" of a small
+    expense book, two failing exports as samples, no options). 20 checks of
+    what a user would expect without being told: the samples and unseen
+    formats, safe failure, no duplicates on a second import, tests and the
+    README. Scored by group; where two answers are reasonable, both pass.
 - Suites have clearer names, and one to start with. The 16 GB ones start with
   `16g-` (bigger Macs get `24g-…`, `32g-…`), the cloud ones with `cloud-`.
   `bonsai eval list` shows `16g-defaults` first and marks it: one night of the

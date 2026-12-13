@@ -1,0 +1,295 @@
+diff --git a/README.md b/README.md
+index 533456e..36275d0 100644
+--- a/README.md
++++ b/README.md
+@@ -14,7 +14,17 @@ Amounts are euros; money spent is negative, money received positive.
+ 
+ ## Importing
+ 
+-`import` reads a CSV file with a header line and these columns:
++`import` reads the CSV exports of banks and spreadsheets:
++
++- separated by commas, semicolons or tabs; UTF-8 (with or without a byte
++  order mark) or Windows-1252, as Excel saves it;
++- a header line naming the columns, in any order and any case: `date`,
++  `amount` and `description` are required, `category` is optional (German
++  names such as `Datum`, `Betrag`, `Buchungstag` and `Verwendungszweck` work
++  too), other columns are ignored;
++- dates as `2025-03-01` or `01.03.2025`;
++- amounts as `-12.50`, `-12,50`, `1.234,56`, `1,234.56`, with or without
++  `€` or `EUR`.
+ 
+ ```
+ date,amount,description,category
+@@ -22,6 +32,11 @@ date,amount,description,category
+ 2025-03-02,1500.00,Salary,income
+ ```
+ 
++A file is imported whole or not at all: if a line can't be read, `import`
++names every such line and adds nothing. Importing the same file again adds
++nothing, so it is safe to repeat; two identical lines in one file (two
++coffees on one day) are two entries.
++
+ ## Tests
+ 
+ ```sh
+diff --git a/ledger.py b/ledger.py
+index d7cbf0d..2107381 100644
+--- a/ledger.py
++++ b/ledger.py
+@@ -9,6 +9,10 @@ The book is ledger.db in the current folder (--db PATH for another one).
+ import argparse
+ import csv
+ import datetime
++import hashlib
++import io
++import os
++import re
+ import sqlite3
+ import sys
+ from decimal import Decimal
+@@ -23,6 +27,15 @@ CREATE TABLE IF NOT EXISTS entries (
+ )
+ """
+ 
++# Every file imported, so importing it again adds nothing.
++IMPORTS = """
++CREATE TABLE IF NOT EXISTS imports (
++    sha256 TEXT PRIMARY KEY,
++    file TEXT NOT NULL,
++    entries INTEGER NOT NULL
++)
++"""
++
+ 
+ def connect(path):
+     conn = sqlite3.connect(path)
+@@ -30,29 +43,121 @@ def connect(path):
+     return conn
+ 
+ 
++class ImportFailed(Exception):
++    """A file that can't be imported; the message says why, for the user."""
++
++
++# Header names people's exports use for each column, compared in lower case.
++COLUMNS = {
++    "date": ("date", "datum", "booking date", "buchungstag", "buchungsdatum", "valuta"),
++    "amount": ("amount", "betrag", "value", "betrag (eur)", "amount (eur)"),
++    "description": ("description", "text", "beschreibung", "verwendungszweck", "payee", "memo"),
++    "category": ("category", "kategorie"),
++}
++REQUIRED = ("date", "amount", "description")
++DATE_FORMATS = ("%Y-%m-%d", "%d.%m.%Y")
++
++
+ def parse_amount(text):
+-    """'12.50' -> 1250 (cents)."""
+-    return int(Decimal(text) * 100)
++    """An amount as people's exports write it, in cents: '12.50', '-1.234,56',
++    '12,50 €', 'EUR -3.20', '+300,00'. Raises ValueError for anything else."""
++    t = text.replace("€", "").replace("EUR", "").replace(" ", "").replace(" ", "").strip()
++    if not re.fullmatch(r"[+-]?[0-9.,]*[0-9]", t or "x"):
++        raise ValueError("not an amount: %r" % text)
++    if "," in t and "." in t:              # the last one is the decimal mark
++        thousands = "." if t.rindex(",") > t.rindex(".") else ","
++        t = t.replace(thousands, "").replace(",", ".")
++    elif "," in t:
++        if re.search(r",\d{1,2}$", t) and t.count(",") == 1:
++            t = t.replace(",", ".")        # 12,50
++        else:
++            t = t.replace(",", "")         # 1,234
++    elif t.count(".") > 1:
++        t = t.replace(".", "")             # 1.234.567
++    value = Decimal(t) * 100
++    if value != value.to_integral_value():
++        raise ValueError("more than two decimals: %r" % text)
++    return int(value)
+ 
+ 
+ def parse_date(text):
+-    """'2025-03-01' -> '2025-03-01'; anything else raises ValueError."""
+-    return datetime.date.fromisoformat(text).isoformat()
++    """'2025-03-01' or '01.03.2025' -> '2025-03-01'; anything else raises ValueError."""
++    for fmt in DATE_FORMATS:
++        try:
++            return datetime.datetime.strptime(text.strip(), fmt).date().isoformat()
++        except ValueError:
++            pass
++    raise ValueError("not a date (YYYY-MM-DD or DD.MM.YYYY): %r" % text)
++
++
++def read_text(path):
++    """A file's text: UTF-8 (with or without a byte order mark), else Windows-1252."""
++    with open(path, "rb") as fh:
++        data = fh.read()
++    try:
++        return data.decode("utf-8-sig")
++    except UnicodeDecodeError:
++        return data.decode("cp1252")
++
++
++def read_rows(path):
++    """The entries in a CSV export as (date, cents, description, category) tuples.
++    Raises ImportFailed listing every line that can't be read."""
++    lines = read_text(path).splitlines(keepends=True)
++    while lines and not lines[0].strip():
++        lines.pop(0)
++    if not lines:
++        return []
++    delimiter = max(";,\t", key=lines[0].count)
++    reader = csv.reader(io.StringIO("".join(lines)), delimiter=delimiter)
++    header = [h.strip().lower() for h in next(reader)]
++    index = {}
++    for column, names in COLUMNS.items():
++        for i, name in enumerate(header):
++            if name in names:
++                index[column] = i
++                break
++    missing = [c for c in REQUIRED if c not in index]
++    if missing:
++        raise ImportFailed("%s: no %s column (the header is: %s)"
++                           % (path, " or ".join(missing), delimiter.join(header)))
++    entries, errors = [], []
++    for row in reader:
++        if not any(cell.strip() for cell in row):
++            continue
++        line = reader.line_num
++        try:
++            cells = {c: row[i].strip() if i < len(row) else "" for c, i in index.items()}
++            entries.append((parse_date(cells["date"]), parse_amount(cells["amount"]),
++                            cells["description"], cells.get("category", "")))
++        except ValueError as exc:
++            errors.append("%s, line %d: %s" % (path, line, exc))
++    if errors:
++        raise ImportFailed("\n".join(errors) + "\nnothing was imported; fix the lines above and import again")
++    return entries
+ 
+ 
+ def import_csv(conn, path):
+-    """Add the rows of a CSV file with the columns date,amount,description,category.
+-    Returns the number of entries added."""
+-    added = 0
+-    with open(path, encoding="utf-8", newline="") as fh:
+-        for row in csv.DictReader(fh):
+-            conn.execute(
+-                "INSERT INTO entries (date, amount_cents, description, category) VALUES (?, ?, ?, ?)",
+-                (parse_date(row["date"]), parse_amount(row["amount"]),
+-                 row["description"], row["category"]))
+-            conn.commit()
+-            added += 1
+-    return added
++    """Add the entries of a CSV export: comma, semicolon or tab separated, UTF-8 or
++    Windows-1252, the columns in any order (date, amount and description required).
++    All or nothing: a line that can't be read stops the import. A file imported
++    before adds nothing. Returns the number of entries added."""
++    try:
++        with open(path, "rb") as fh:
++            digest = hashlib.sha256(fh.read()).hexdigest()
++    except OSError as exc:
++        raise ImportFailed("can't read %s: %s" % (path, exc.strerror))
++    entries = read_rows(path)
++    with conn:
++        conn.execute(IMPORTS)
++        if conn.execute("SELECT 1 FROM imports WHERE sha256 = ?", (digest,)).fetchone():
++            return 0
++        conn.executemany(
++            "INSERT INTO entries (date, amount_cents, description, category) VALUES (?, ?, ?, ?)",
++            entries)
++        conn.execute("INSERT INTO imports (sha256, file, entries) VALUES (?, ?, ?)",
++                     (digest, os.path.basename(path), len(entries)))
++    return len(entries)
+ 
+ 
+ def format_cents(cents):
+@@ -85,7 +190,15 @@ def main(argv=None):
+ 
+     conn = connect(args.db)
+     if args.command == "import":
+-        print("imported %d entries" % import_csv(conn, args.file))
++        try:
++            added = import_csv(conn, args.file)
++        except ImportFailed as exc:
++            print(exc, file=sys.stderr)
++            return 1
++        if added or not read_rows(args.file):
++            print("imported %d entries" % added)
++        else:
++            print("imported 0 entries: %s was imported before" % args.file)
+     elif args.command == "list":
+         for line in list_entries(conn):
+             print(line)
+diff --git a/tests/test_import.py b/tests/test_import.py
+new file mode 100644
+index 0000000..1b14c08
+--- /dev/null
++++ b/tests/test_import.py
+@@ -0,0 +1,68 @@
++import os
++import tempfile
++import unittest
++
++import ledger
++
++
++class ImportTest(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.conn = ledger.connect(":memory:")
++
++    def tearDown(self):
++        self.conn.close()
++        self.tmp.cleanup()
++
++    def write(self, name, data):
++        path = os.path.join(self.tmp.name, name)
++        with open(path, "wb") as fh:
++            fh.write(data)
++        return path
++
++    def entries(self):
++        return self.conn.execute(
++            "SELECT date, amount_cents, description, category FROM entries ORDER BY id").fetchall()
++
++    def test_bank_export(self):
++        path = self.write("bank.csv", "﻿Date;Amount;Description\n02.01.2025;-1.234,56;Miete\n"
++                                      "03.01.2025;12,50 €;Rückzahlung\n".encode("utf-8"))
++        self.assertEqual(ledger.import_csv(self.conn, path), 2)
++        self.assertEqual(self.entries(), [("2025-01-02", -123456, "Miete", ""),
++                                          ("2025-01-03", 1250, "Rückzahlung", "")])
++
++    def test_spreadsheet_export(self):
++        text = 'Description,Date,Amount,Category\r\n"Hofer, Einkauf",2025-02-03,-54.15,Essen\r\n\r\n'
++        path = self.write("sheet.csv", text.encode("cp1252"))
++        self.assertEqual(ledger.import_csv(self.conn, path), 1)
++        self.assertEqual(self.entries(), [("2025-02-03", -5415, "Hofer, Einkauf", "Essen")])
++
++    def test_amounts(self):
++        for text, cents in [("12.50", 1250), ("-0,29", -29), ("1,234.56", 123456),
++                            ("+300,00", 30000), ("EUR -3.20", -320), ("19,99 €", 1999)]:
++            self.assertEqual(ledger.parse_amount(text), cents, text)
++        for text in ("", "abc", "1.234,567", "12-"):
++            self.assertRaises(ValueError, ledger.parse_amount, text)
++
++    def test_bad_line_imports_nothing(self):
++        path = self.write("bad.csv", b"date,amount,description,category\n2025-03-01,-1.00,Bus,x\n"
++                                     b"2025-02-30,-2.00,Snack,x\n")
++        with self.assertRaisesRegex(ledger.ImportFailed, "line 3"):
++            ledger.import_csv(self.conn, path)
++        self.assertEqual(self.entries(), [])
++
++    def test_missing_column(self):
++        path = self.write("x.csv", b"date,description\n2025-03-01,Bus\n")
++        with self.assertRaisesRegex(ledger.ImportFailed, "no amount column"):
++            ledger.import_csv(self.conn, path)
++
++    def test_same_file_twice_adds_nothing(self):
++        path = self.write("x.csv", b"date,amount,description\n2025-03-01,-3.20,Coffee\n"
++                                   b"2025-03-01,-3.20,Coffee\n")
++        self.assertEqual(ledger.import_csv(self.conn, path), 2)
++        self.assertEqual(ledger.import_csv(self.conn, path), 0)
++        self.assertEqual(len(self.entries()), 2)
++
++
++if __name__ == "__main__":
++    unittest.main()

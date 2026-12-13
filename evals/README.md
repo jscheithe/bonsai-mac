@@ -130,7 +130,7 @@ bonsai eval run 16g-defaults --dry-run # what it would run
 | `16g-defaults` | **start here, the one to run and share**: bonsai's defaults on the easy and the medium problem, and benchmarks of both default profiles. One night, about 6–7 h (at most 13). |
 | `16g-all` | every problem once on `bonsai task`'s default: one row per problem. About a day, up to two. |
 | `16g-hard` | the hard problem on the task default, the Python architecture problem on the default, and the hard problem on `long`. About 1–1.5 days; `fast64` is no longer a line (it crashed a 16 GB Mac). |
-| `16g-breadth` | beyond parson and C: SQL reports, an accessible page, a test suite and a data report, each on the task default and in one session. About 12–20 h. |
+| `16g-breadth` | beyond parson and C: SQL reports, an accessible page, a test suite, a data report and a vague request, each on the task default and in one session. About 14–24 h. |
 | `16g-profiles` | benchmarks of every built-in profile, no agent: after a macOS or llama.cpp update, or for a profile of your own. 5–6 h. |
 | `16g-harness` | Kilo vs Pi on the same profile, with repeats, on the medium and the easy problem. 1–1.5 days. |
 | `cloud-qwen3.8-27b` | the full-precision model Bonsai 2.5 compresses, so the cost of ternary compression shows |
@@ -386,6 +386,7 @@ validated against the baseline, the reference and deliberately broken references
 | `sales-report` | easy to medium: a year of a shop's messy sales export analysed, written up as a report | no code to deliver: the export's known problems to clean, 17 figures in answers.json and a report whose tables and figures must be the true ones (25 checks) |
 | `semver-tests` | easy to medium: the test suite of an untested module (semantic versions and npm ranges) | writing tests, not code: scored by how many of 49 hidden one-place bugs the agent's tests catch, plus whether the suite passes on the module (50 checks) |
 | `signup-a11y` | easy to medium: a static signup page made accessible, and its validation in JavaScript | frontend without a framework: HTML, CSS and an ES module; accessibility points checked from the markup and styles (contrast computed), validation by Node tests (35 checks; Node 22, which `bonsai setup` installs for Pi) |
+| `ledger-import-vague` | easy to medium: "sort out the import" of a small expense book, with two failing bank and spreadsheet exports | how the agent reads a vague request: scored by what a user would expect without saying so (unseen formats, safe failure, no duplicates on a second import, tests, README), by group (20 checks; Python 3.9, standard library) |
 | `orderdesk-refactor` | medium to large: a Python module becomes a package of six modules, plus JSON storage | design across sessions: one-way imports, abstract bases with the tests' own subclasses, injected clock and storage, the old API kept as a thin layer (71 checks; Python 3.9, standard library) |
 
 ## Runs
