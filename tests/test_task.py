@@ -730,6 +730,7 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(rc, 0, out)
         self.assertIn("⏱", out)                                       # periodic line, also without a TTY
         self.assertIn("wired 12.6 GB, 0.8 GB free", out)                # the short form fits 120 columns
+        self.assertIn("ctx 41.0K/86K (46%)", out)    # against where the session ends (long: 96K less 10K)
         self.assertIn("pressure warn", out)
         self.assertIn("6.5 t/s average", out)                          # after the session
         self.assertIn("wired peak 12.6 GB", out)

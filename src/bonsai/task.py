@@ -773,7 +773,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                           abort=(lambda sid2: kilo.abort_session(daemon, sid2, str(plan.project))) if daemon else None,
                           log_root=plan.project, status_every=session.status_interval(settings),
                           memory_log=plan.logs / f"memory-{n:02d}.jsonl", harness=h.name, nudge=nudge,
-                          memory_guard=mguard)
+                          memory_guard=mguard, ends_at=cguard.limit)
         iterations += 1
         if folder_moved(plan.project, identity):
             ui.fail(f"{ui.home_path(plan.project)} was moved, replaced or deleted during this session")

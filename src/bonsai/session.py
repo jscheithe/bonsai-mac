@@ -87,7 +87,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
                 should_end=None, abort=None, deadline: float | None = None,
                 log_root: Path | None = None, status_every: float | None = None,
                 memory_log: Path | None = None, harness: str = "kilo", nudge=None,
-                memory_guard=None) -> RunResult:
+                memory_guard=None, ends_at: int = 0) -> RunResult:
     """Start `launch` (a harness.Launch, or a plain argv list), tee its JSON events to
     `log_path`, render a live view.
 
@@ -108,6 +108,8 @@ def run_session(launch, log_path: Path, *, root: str = "",
     was about this session.
     `memory_guard(memory)` is asked after every memory reading and may return a reason to
     end the session, like `should_end`.
+    `ends_at`: the context at which bonsai ends the session (task sessions); the live
+    context is shown against it instead of the window, so 80% means what the nudge means.
     """
     if isinstance(launch, list):
         argv, env, cwd, prompt, sid, inbox = launch, None, None, None, "", None
@@ -273,7 +275,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
                                               "text": "steering queued: " + msg}, ensure_ascii=False) + "\n")
                 if deadline is not None and not ended and time.monotonic() >= deadline:
                     ended = end(TIME_LIMIT)
-                spinner.update(detail=events.live_detail(stats, context_limit))
+                spinner.update(detail=events.live_detail(stats, ends_at or context_limit))
                 now = time.monotonic()
                 if mem is not None and now - last_mem >= MEMORY_SAMPLE_SECS:
                     last_mem = now
@@ -283,7 +285,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
                         ended = end(memory_guard(mem) or "")
                 if status_every and now - last_beat >= status_every:
                     last_beat = now
-                    status = status_line(spinner.elapsed, stats, context_limit, mem, baseline_swap)
+                    status = status_line(spinner.elapsed, stats, ends_at or context_limit, mem, baseline_swap)
                     ui.say(status)
                     write_log(json.dumps({"type": "status", "timestamp": int(time.time() * 1000),
                                           "text": ui.strip_ansi(status)}, ensure_ascii=False) + "\n")
