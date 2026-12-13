@@ -41,7 +41,10 @@ calls, peak context, speed and what comes next. At the end a table lists every s
     terminal. With Pi, the message reaches the agent after its current tool calls, before the model's next request,
     and shows in the output as <code>↪ you:</code>; if the session is just ending, the next one gets it. With Kilo,
     type into <code>bonsai watch --tui</code> instead. Steering nudges a session; to change the plan itself, stop the
-    run and edit <code>.bonsai/PLAN.md</code>.</li>
+    run and edit <code>.bonsai/PLAN.md</code>. A steering message makes the server drop the agent's earlier
+    reasoning and read the whole session again: several minutes at 25K, and a smaller context afterwards
+    (<a href="https://github.com/jscheithe/bonsai-mac/blob/main/docs/measurements.md#steering-re-reads-the-session">measurements</a>).
+    bonsai sends one itself when a session passes 80% of its limit.</li>
   <li><strong>Follow it</strong> from any terminal with <code>bonsai watch</code> (<code>--verbose</code> shows every
     thought, command, output and diff) or <code>bonsai status</code>. It finds the running task or eval run from any
     folder. With Kilo, <code>bonsai watch --tui</code> opens the running session in Kilo's own view.</li>

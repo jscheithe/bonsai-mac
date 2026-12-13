@@ -90,6 +90,23 @@ parson-json-pointer eval, and every line is bonsai's own output.</sub>
 Each choice is explained with its numbers in the [docs](https://jscheithe.github.io/bonsai-mac/)
 and [measurements](docs/measurements.md).
 
+## What the model can do
+
+From unattended runs scored by hidden checks on one 16 GB M1 Pro
+([details](evals/capabilities.md)):
+
+- **A precise spec in an existing codebase**, in C, Python, SQL or JavaScript: each of
+  eight eval problems reached a full or near-full score, from one function (under an
+  hour) to JSON Patch for a C library (124/124 checks, 5-7 hours) and a Python module
+  redesigned as six layered modules.
+- **Tests that find bugs**: a suite it wrote for an untested module caught 47 of 49
+  injected bugs.
+- **Weak spots**: it misreads a detail now and then (a column name, an error message),
+  doesn't stop to follow an instruction until its current check is done, and runs at
+  6-9 tokens per second, most of it reasoning.
+- **One session or a task**: a job that fit the window ran about three times faster as
+  one session (one run); `bonsai task` is for what doesn't fit, or runs overnight.
+
 ## Tips and tricks
 
 What we learned running a 27B model on a 16 GB Mac for days on end; the numbers are in

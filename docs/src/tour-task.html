@@ -137,11 +137,12 @@ Eval reports get the same sessions table.</p>
         after midnight instead, and the next one resumes the task.</li>
     </ul></li>
   <li>With Pi, <code>nudge</code> is asked too: [[task.ContextNudge]] sends one steering message, like
-    <code>bonsai steer</code>, once a step passes [[task.NUDGE_SHARE]] of the context limit: run the task's
-    verify command and mark the task done if it passes, otherwise checkpoint the exact next step. The agent can't see
-    how full its context is, and in the December runs the sessions that filled it had checkpointed last 13-35K
-    tokens earlier, or never; six of ten had passed their verify command long before. It shows as
-    <code>↪ bonsai:</code>, and the session's record in <code>iterations.jsonl</code> has <code>nudged</code>.</li>
+    <code>bonsai steer</code>, once a step passes [[task.NUDGE_SHARE]] of the context limit: if the task is finished and its
+    verify command passes, mark it done, otherwise checkpoint the exact next step. The agent can't see how full its
+    context is. Being a user message, it also makes the server drop the session's earlier reasoning and read the
+    session again (6-7 minutes, about 8K tokens freed; see measurements). It shows as <code>↪ bonsai:</code>, and
+    the session's record in <code>iterations.jsonl</code> has <code>nudged</code>. The status line shows the context
+    against the session's limit, not the window, so the nudge comes at 80%.</li>
   <li>After every memory reading (every [[session.MEMORY_SAMPLE_SECS]] s), <code>memory_guard</code> is asked too:
     [[task.MemoryGuard]] ends the session when the kernel reports critical pressure, or wired memory is within
     [[task.MEMORY_HEADROOM_GB]] GB of the physical memory, for [[task.MEMORY_STRIKES]] readings in a row. The loop then
@@ -178,7 +179,8 @@ files; run the task's <code>verify</code> command; then
 [[plan.Plan.checkpoint]] <em>inside the sandbox</em>: it appends to the journal, updates the task, and replies "STOP
 NOW". The runner sees the status change through [[task.OneTaskGuard]] and ends the session two steps later.</p>
 <p>T0 is special: its session writes the task list (as many small tasks as the goal needs, each worth a session of 10–40 minutes and each with a <code>verify</code>
-command and an <code>estimate_pct</code>) into <code>state.json</code> and <code>PLAN.md</code> and edits no source
+command that runs what the task changes, and an <code>estimate_pct</code>; a task that implements code adds a first
+test of it) into <code>state.json</code> and <code>PLAN.md</code> and edits no source
 files.</p>
 
 <h2 id="status">Task and plan states</h2>

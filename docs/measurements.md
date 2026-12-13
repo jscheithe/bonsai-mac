@@ -67,13 +67,17 @@ small differences rank nothing.
   as long as one session; sized to the goal, it took 40-46 minutes in 2-3 tasks.
   In December implementation tasks took a median of 10K tokens and 28 minutes,
   test tasks 6K and 17. *Finer*: every task pays a session start and a fresh
-  read of the plan. *Coarser*: more sessions fill their window.
+  read of the plan. *Coarser*: more sessions fill their window. Since 0.5.1 an
+  implementation task adds a first test of its code, so its verify runs it: all
+  five context-full sessions of the 16g-all pass were implementation tasks whose
+  verify (`make`) didn't, and spent the window on throwaway check programs.
 - **Ending a session: a little before the window is full.** Pi's compaction is
   off for tasks, so a session ends 2K tokens before the next step might not fit
   (window less the 2K budget, 2K for the answer and a 2K margin: ~43K on
-  `fast`). At 80% of that the agent is told to mark the task done if its check
-  passes, or to checkpoint: none of December's ten context-full sessions had
-  checkpointed in its last 13-35K tokens.
+  `fast`). At 80% of that bonsai sends one message: mark the task done if it is
+  finished and its check passes, else checkpoint the next step. In the 16g-all
+  pass the agent mostly finished the check it was in first; what helped was a
+  side effect, see [Steering re-reads the session](#steering-re-reads-the-session).
 - **Memory guard: 1 GB.** A session ends, and the model server pauses for a
   minute, when wired memory comes within 1 GB of the physical memory or the
   kernel reports critical pressure, for two readings 15 s apart. Normal `fast`
@@ -233,6 +237,13 @@ and `evals/passes/harness-16g/<pass>/analysis.md`; the tables in the
   that filled their context all ran checks beyond their task, six after the
   task's verify command had passed. Write-ups:
   `evals/passes/{local,next,hard}-16g/2026-12-0*/analysis.md`.
+- **Second round (16g-breadth, 16g-all; Pi on `fast`, 0.5.1).** The four new
+  problems work on macOS; a single session did signup-a11y in 1.2 h, the loop in
+  3.3-3.5 h, with the same score. Repeats: json-pointer 3.6 h (44/44), json-patch
+  7.2 h (123/124). No memory pause; wired at most 13.2 GB. Every context-full
+  session was a json-patch implementation task checking its untested code with
+  throwaway programs, which found real bugs in at least four sessions. Write-ups:
+  `evals/passes/16g-{breadth,all}/*/analysis.md`.
 - **Plans were too fine for small jobs.** On the one-function problem the
   planners made 8-10 tasks to reach the prompt's "8-20" and took 1h35m-2h15m
   where one session took 48-49 minutes. The prompt now sizes the plan to the goal.
@@ -380,6 +391,22 @@ think briefly (median 331 characters), but the 27 steps (11%) that ran into the
 2,048-token budget hold half of all reasoning. Decode took 11.9 of the 13.9
 hours, so reasoning took roughly half the run's time. `medium` (debug-16g) and
 `low` (next-16g, 697 tokens per step, the most of its pass) did not shorten it.
+
+## Steering re-reads the session
+
+llama-server runs with `--no-reasoning-preserve`: the chat template keeps an
+assistant turn's reasoning only after the last user message. A task session has
+one user message, so its reasoning stays and the prompt cache grows step by step.
+A steering message (the context nudge, or `bonsai steer`) is a user message: from
+then on every earlier turn is sent without its reasoning, the prompt differs from
+the cache right after the system prompt, and the model's recurrent state can't
+step back that far, so the server reads the whole session again.
+
+In the 16g-all pass each of the 19 nudges cost 18-30K tokens of prefill, 6-7.5
+minutes (2.3 h in all), and shrank the context by 0.7-13.7K (7.6K on average).
+That freed room let 5 tasks finish instead of filling their window. A new message
+in `bonsai code` with Pi takes the same path (not measured yet).
+`--reasoning-preserve` would avoid the re-read and lose the trim; untried.
 
 ## Compaction
 
