@@ -219,7 +219,7 @@ def personal() -> list[tuple[str, re.Pattern, str]]:
                 pass
     generic = {"localhost", "mac", "macbook", "admin", "user", "root", "runner", "staff"}
     words = [(getpass.getuser(), "user name", "<user>")] + [(h, "computer name", "<computer>") for h in sorted(hosts)]
-    for word, kind, alias in sorted(words, key=lambda w: -len(w[0])):   # the longest first: "MBP-von-Jakob"
+    for word, kind, alias in sorted(words, key=lambda w: -len(w[0])):   # the longest first: "MBP-von-Anna" before "anna"
         if len(word) >= 4 and word.lower() not in generic:
             out.append((kind, re.compile(r"(?<![\w-])" + re.escape(word) + r"(?![\w-])", re.I), alias))
     return out

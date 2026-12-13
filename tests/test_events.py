@@ -283,6 +283,7 @@ class UntrustedTextTests(unittest.TestCase):
             {"type": "tool_use", "part": {"tool": "webfetch", "state": {"input": {"url": evil}}}},
             {"type": "tool_use", "part": {"tool": evil, "state": {"title": evil, "status": "error",
                                                                  "error": evil}}},
+            {"type": "session_end", "outcome": evil, "failed": True, "rows": [[evil, evil]], "lines": [evil]},
         ]
         for ev in evs:
             out = events.render(ev, "/p", verbose=True)

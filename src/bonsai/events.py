@@ -453,11 +453,12 @@ def _session_end(ev: dict) -> list[str]:
     rows = ev.get("rows") or []
     rows = [r for r in rows if isinstance(r, (list, tuple)) and len(r) >= 2]
     if rows:
-        pad = max(len(str(r[0])) for r in rows)
+        rows = [(ui.safe(key), value) for key, value, *_ in rows]   # the log is in the project
+        pad = max(len(key) for key, _ in rows)
         room = max(20, ui.width() - len(PAD) - pad - 2)
         for key, value in rows:
             pieces = _wrap(str(value), room)
-            out.append(f"{PAD}{ui.muted(str(key).ljust(pad))}  {ui.safe(pieces[0])}")
+            out.append(f"{PAD}{ui.muted(key.ljust(pad))}  {ui.safe(pieces[0])}")
             out += [" " * (len(PAD) + pad + 2) + ui.safe(p) for p in pieces[1:]]
     for line in ev.get("lines") or []:
         text = ui.safe(str(line)).strip()

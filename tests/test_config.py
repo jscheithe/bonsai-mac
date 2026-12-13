@@ -53,6 +53,14 @@ class SettingsTests(IsolatedTest):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(data))
 
+    def test_state_and_logs_are_private(self):
+        state = cfg.state_dir()
+        state.mkdir(parents=True, mode=0o755)
+        state.chmod(0o755)
+        cfg.keep_private()
+        self.assertEqual(state.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(cfg.log_dir().stat().st_mode & 0o777, 0o700)
+
     def test_defaults_without_file(self):
         s = cfg.Settings.load()
         self.assertEqual(s.port, cfg.DEFAULT_PORT)

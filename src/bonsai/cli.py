@@ -966,6 +966,7 @@ def main(argv: list[str] | None = None) -> int:
         print_help()
         return 0
     if args.func not in (cmd_checkpoint, cmd_version):
+        cfg.keep_private()
         checkout = stale_checkout(cwd)
         if checkout:
             ui.warn(f"the bonsai you are running is not the code in {ui.home_path(checkout)}")

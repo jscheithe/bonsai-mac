@@ -63,6 +63,12 @@ and can't do.
   project's `bonsai code` sessions and steering inboxes, or
   `~/.config/git/credentials`, where git's store helper keeps tokens: of
   `~/.config/git` only `config`, `ignore` and `attributes`.
+- bonsai's state and log folders are readable only by you (every command
+  checks): they hold `bonsai code` sessions and the server's log, and other
+  accounts on a Mac can enter your home folder by default.
+- A session summary in a log (`.bonsai/logs/`, which the agent can write) is
+  printed without escape sequences in its labels too, now that `bonsai watch`
+  shows it in the normal view.
 
 ### Profiles
 

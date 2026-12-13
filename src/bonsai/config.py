@@ -65,6 +65,20 @@ def log_dir() -> Path:
     return state_dir() / "logs"
 
 
+def keep_private() -> None:
+    """bonsai's state and log folders, readable only by you. They hold `bonsai code`
+    sessions, the server's log and key; other accounts on a Mac can enter your home
+    folder and the folders you make there. Made if missing, tightened if looser."""
+    for d in {state_dir(), log_dir()}:
+        try:
+            if not d.exists():
+                d.mkdir(parents=True, mode=0o700)
+            elif not d.is_symlink() and d.stat().st_uid == os.getuid() and d.stat().st_mode & 0o077:
+                d.chmod(0o700)
+        except OSError:
+            pass        # read-only here (inside a sandbox): the next command outside does it
+
+
 def kilo_config_dir() -> Path:
     return _xdg("XDG_CONFIG_HOME", ".config") / "kilo"
 
