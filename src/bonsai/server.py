@@ -592,8 +592,8 @@ def parse_memory(vm_stat: str, swapusage: str, total: int = 0, level: str = "") 
 
 
 # --------------------------------------------------------------------------
-# Login item (launchd): `bonsai autostart on` made one before 0.5.1; `bonsai uninstall`
-# removes one that is left.
+# Login item (launchd): `bonsai autostart on` made one before 0.6.0. It removes itself at the
+# next login (cli._retire_login_item); `bonsai uninstall` removes one that is left.
 
 def launch_agent_path() -> Path:
     return Path.home() / "Library/LaunchAgents" / f"{LAUNCH_LABEL}.plist"
@@ -608,10 +608,12 @@ def autostart_enabled() -> bool:
 
 
 def autostart_off() -> bool:
+    """Remove the login item. The file goes first: run from the item itself, `bootout` ends
+    this process."""
     path = launch_agent_path()
+    removed = path.exists()
+    if removed:
+        path.unlink()
     if cfg.is_mac():
         _launchctl("bootout", f"gui/{os.getuid()}/{LAUNCH_LABEL}")
-    if path.exists():
-        path.unlink()
-        return True
-    return False
+    return removed

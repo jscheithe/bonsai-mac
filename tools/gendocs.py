@@ -659,7 +659,7 @@ tokens for Pi and ~{cfg.KILO_PROMPT_TOKENS:,} for Kilo.</p>
 <tr><td><code>~/.local/state/bonsai/bench/</code></td><td><code>bonsai bench</code> results</td><td>{link(targets, 'bench.run')}</td></tr>
 <tr><td><code>~/Library/Logs/bonsai/</code> (macOS) or <code>~/.local/state/bonsai/logs/</code></td><td><code>server.log</code>, <code>setup.log</code></td><td>{link(targets, 'config.log_dir')}</td></tr>
 <tr><td><code>~/.local/share/bonsai/models/</code></td><td>the downloaded GGUF</td><td><code>bonsai setup</code></td></tr>
-<tr><td><code>~/Library/LaunchAgents/{esc('dev.bonsai.server')}.plist</code></td><td>login item (before 0.5.1)</td><td>{link(targets, 'server.autostart_off')}</td></tr>
+<tr><td><code>~/Library/LaunchAgents/{esc('dev.bonsai.server')}.plist</code></td><td>login item (before 0.6.0)</td><td>{link(targets, 'server.autostart_off')}</td></tr>
 <tr><td><code>~/.config/kilo/config.json</code></td><td><code>provider.bonsai</code> and <code>sandbox</code> keys (the rest is yours)</td><td>{link(targets, 'kilo.write_provider')}, {link(targets, 'kilo.enable_sandbox')}</td></tr>
 <tr><td><code>~/.config/kilo/agent/bonsai-task.md</code>, <code>command/bonsai-next.md</code></td><td>the agent and slash command</td><td>{link(targets, 'kilo.install_agent_files')}</td></tr>
 <tr><td><code>&lt;project&gt;/.bonsai/</code></td><td>a task plan, its logs and lock</td><td>see <a href="plan-files.html">The plan in .bonsai/</a></td></tr>

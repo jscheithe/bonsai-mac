@@ -48,10 +48,8 @@ and can't do.
   are gone. Sessions older runs left in Kilo stay until you delete them there.
 - Dropped: `bonsai autostart` (`code`, `task` and `eval` start the server
   when they need it, and at login it loaded no model), `task --no-daemon` and
-  `status -v`. If you turned autostart on, turn it off before upgrading
-  (`bonsai autostart off`): the login item runs an option that is gone.
-  Afterwards: `launchctl bootout gui/$(id -u)/dev.bonsai.server` and delete
-  `~/Library/LaunchAgents/dev.bonsai.server.plist`.
+  `status -v`. A login item from `bonsai autostart on` removes itself at the
+  next login.
 - `bonsai --help` groups 13 commands as Work, Evaluate, Model and More, and
   ends with examples of `code`, `task` and `eval run`. `steer` confirms in one
   line, long hints wrap to the terminal, and `bonsai profile` wraps a

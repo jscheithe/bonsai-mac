@@ -59,8 +59,9 @@ so nothing can swap it out during a long run.</p>
 
 <h2 id="autostart">Login item</h2>
 <p>There is none: <code>code</code>, <code>task</code> and <code>eval</code> start the server when they need it.
-Before 0.5.1, <code>bonsai autostart on</code> wrote a launchd agent; <code>bonsai uninstall</code> removes one
-that is left ([[server.autostart_off]]).</p>
+Before 0.6.0, <code>bonsai autostart on</code> wrote a launchd agent that runs
+<code>bonsai start --foreground</code>. That option is gone, so the agent removes itself at the next login
+([[cli._retire_login_item]]); <code>bonsai uninstall</code> removes one that is left ([[server.autostart_off]]).</p>
 
 <h2 id="memory">Reading memory</h2>
 <p>[[server.memory]] runs <code>vm_stat</code> and <code>sysctl</code>, and [[server.parse_memory]] turns the output

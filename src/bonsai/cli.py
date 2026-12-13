@@ -920,8 +920,20 @@ def _one_dash_long(argv: list[str], names: set[str]) -> str:
     return ""
 
 
+def _retire_login_item() -> int:
+    """What the login item of `bonsai autostart on` (before 0.6.0) runs at every login. That
+    option is gone: launchd would restart the failing command every 10 seconds, so the item
+    removes itself instead, and exits 0 so launchd lets it be."""
+    print("bonsai: `bonsai autostart` is gone (code, task and eval start the server); "
+          f"removing its login item {server.launch_agent_path()}", file=sys.stderr)
+    server.autostart_off()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["start", "--foreground"]:
+        return _retire_login_item()
     if argv[:1] == ["__complete"]:          # what the shell's tab completion asks
         from .completion import complete
         return complete(argv[1:])

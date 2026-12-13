@@ -16,6 +16,18 @@ class CliTests(IsolatedTest):
         for word in ("setup", "code", "task", "start", "stop", "status", "watch", "bench", "eval"):
             self.assertIn(word, out)
 
+    def test_a_login_item_from_before_0_6_removes_itself(self):
+        # `bonsai autostart on` made a launchd item running `bonsai start --foreground`, an
+        # option that is gone; failing, launchd would restart it every 10 seconds.
+        from bonsai import server
+        item = server.launch_agent_path()
+        item.parent.mkdir(parents=True)
+        item.write_text("<plist/>")
+        with mock.patch.object(server, "_launchctl"):
+            rc, _ = self.capture(cli.main, ["start", "--foreground"])
+        self.assertEqual(rc, 0)
+        self.assertFalse(item.exists())
+
     def test_every_command_help_looks_like_the_main_help(self):
         import argparse
 
