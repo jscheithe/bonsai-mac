@@ -199,6 +199,7 @@ Next: T0 - Break the goal into small tasks
 ## Policy
 - One task per session. Target <= {target}% of the context window per task, never more than {ceiling}%.
 - One task: one function, one test group or one fix, ~10-40 minutes. Size the plan to the goal (one function with tests: 2-4 tasks).
+- A task's verify runs what it changed: a task that implements code adds a first test of it (a smoke test is enough).
 - Tests run in the task that writes them: register new tests with the runner in that same task.
 - Checkpoint with `bonsai checkpoint` after each unit of work and before stopping.
 
