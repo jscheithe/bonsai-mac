@@ -10,8 +10,8 @@ problem, most likely together with a moving wallpaper's video buffers).
 Around them: profiles you make with `bonsai profile add`, suites with clear
 names and one to start with (`16g-defaults`), `bonsai eval list <problem|suite>` and a page
 of every run (written by `bonsai eval report`), a README with tips for 16 GB and
-how to contribute results from other Macs, and a smaller command line: 12
-commands in the help instead of 17, plainer option names, shorter output.
+how to contribute results from other Macs, and a smaller command line: 13
+commands instead of 16, plainer option names, shorter output.
 
 Then the `16g-breadth` and `16g-all` passes (`evals/passes/dev/16g-*/`): the four
 new problems work on macOS, `fast` holds, and every session that filled its
@@ -33,27 +33,35 @@ and can't do.
   working under its own name.
 - Reinstall from the clone after pulling (`uv tool install --editable .
   --force`): bonsai warns when the checkout differs from the code it runs.
-- Options renamed to say what they do; the old names still work, unlisted:
-  `--effort` for `--variant` (`code`, `task`, `eval run` and suite lines),
-  `task --new` for `--restart` (like `eval run --new`), `--max-sessions` for
-  `--max-iter`, and `start --pin` for `--only` (`status` says "pinned to").
-  `bonsai code` takes the project only as `bonsai code [dir]`.
-- `bonsai profile` alone lists the profiles; `profiles` still works.
+- Options renamed to say what they do: `--effort` for `--variant` (`code`,
+  `task`, `eval run` and suite lines), `task --new` for `--restart` (like
+  `eval run --new`), `--max-sessions` for `--max-iter`, and `start --pin` for
+  `--only` (`status` says "pinned to"). `bonsai code` takes the project only
+  as `bonsai code [dir]`. The old names are gone, so scripts that use them
+  need the new ones.
+- `bonsai profile` alone lists the profiles; `bonsai profiles` is gone.
 - `bonsai eval report` without a run reports every finished run that has none
   (what `--all` did; `--force` rewrites them all).
+- A task run deletes the harness's copies of its sessions (Pi's files in
+  `.bonsai/harness/pi/`, Kilo's session list) when it ends, but the newest;
+  bonsai's logs keep every event. So `bonsai clean` and `task --keep-failed`
+  are gone. Sessions older runs left in Kilo stay until you delete them there.
 - Dropped: `bonsai autostart` (`code`, `task` and `eval` start the server
-  when they need it, and at login it loaded no model; `bonsai stop` and
-  `uninstall` remove an old login item), `task --no-daemon` and `status -v`.
-- `bonsai --help` groups the commands as Work, Evaluate, Model and More, and
-  ends with examples of `code`, `task` and `eval run`. `steer` confirms in one line, long hints
-  wrap to the terminal, and the profiles' "use" texts fit a 100-column
-  table (32 characters at most).
+  when they need it, and at login it loaded no model), `task --no-daemon` and
+  `status -v`. If you turned autostart on, turn it off before upgrading
+  (`bonsai autostart off`): the login item runs an option that is gone.
+  Afterwards: `launchctl bootout gui/$(id -u)/dev.bonsai.server` and delete
+  `~/Library/LaunchAgents/dev.bonsai.server.plist`.
+- `bonsai --help` groups 13 commands as Work, Evaluate, Model and More, and
+  ends with examples of `code`, `task` and `eval run`. `steer` confirms in one
+  line, long hints wrap to the terminal, and `bonsai profile` wraps a
+  profile's "use" text (64 characters at most) once instead of cutting it off.
 
 ### Profiles
 
 - `fast` stays the task default with Pi. `lite` is now the suggestion for a
   task while you use the Mac with Pi (3.3 h on the reference job at 11 GB, in
-  the hint for 13 GB profiles and the guide); `long` is for
+  the hint for 13 GB profiles, `bonsai profile` and the guide); `long` is for
   tasks that outgrow 48K and stays Kilo's default.
 - `fast64` stays experimental, now described as at the memory cliff: 13.5 GB
   wired in its first task run, slower than `fast`, and it crashed a 16 GB Mac

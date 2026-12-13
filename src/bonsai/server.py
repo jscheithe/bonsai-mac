@@ -431,16 +431,6 @@ def start_detached(settings: Settings, only: str | None = None, wait: float = 30
     raise ServerError(f"llama-swap did not answer on port {settings.port} within {wait:.0f}s; see {log}")
 
 
-def run_foreground(settings: Settings, only: str | None = None) -> None:
-    """Replace this process with llama-swap (used by the login item)."""
-    prep = prepare(settings, only)
-    argv = swap_argv(prep, settings)
-    trim_log(log_file())   # launchd appends this process's output to it
-    pid_file().write_text(json.dumps({"pid": os.getpid(), "port": settings.port, "only": only,
-                                      "started": time.time(), "foreground": True}) + "\n")
-    os.execv(argv[0], argv)
-
-
 def current_mode() -> str | None:
     """'all', a profile name when pinned, or None if we did not start it."""
     info = _read_pidinfo()
@@ -602,8 +592,8 @@ def parse_memory(vm_stat: str, swapusage: str, total: int = 0, level: str = "") 
 
 
 # --------------------------------------------------------------------------
-# Login item (launchd): `bonsai autostart on` made one before 0.5.1; `stop` and
-# `uninstall` remove it.
+# Login item (launchd): `bonsai autostart on` made one before 0.5.1; `bonsai uninstall`
+# removes one that is left.
 
 def launch_agent_path() -> Path:
     return Path.home() / "Library/LaunchAgents" / f"{LAUNCH_LABEL}.plist"

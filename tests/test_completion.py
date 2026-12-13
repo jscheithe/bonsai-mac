@@ -61,7 +61,7 @@ class CompletionTests(IsolatedTest):
         self.assertEqual(self.names("code", ""), ["__dirs__"])        # the shell completes folders
         self.assertEqual(self.names("profile", ""), ["add", "edit", "remove", "reset"])
         self.assertIn("--effort", self.names("task", "--e"))
-        self.assertNotIn("--variant", self.names("task", "--"))      # the old name works, unlisted
+        self.assertNotIn("--variant", self.names("task", "--"))
         self.assertEqual(self.names("completion", ""), ["zsh", "bash"])
 
     def test_setup_shows_how_and_uninstall_cleans_up(self):

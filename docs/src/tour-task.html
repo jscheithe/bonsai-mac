@@ -84,8 +84,8 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
     that run programs ([[gitsafe.new_risky]]); normalise the plan; append a record to
     <code>logs/iterations.jsonl</code> ([[task.record_iteration]]).</li>
   <li><strong>Judge the outcome.</strong> Time limit reached → exit 2. Ctrl-C → exit 130 (resume with
-    <code>bonsai task</code>). A failed session (non-zero exit, or an error before any step) is counted, its Kilo
-    session deleted unless <code>--keep-failed</code>; two in a row → exit 1. Otherwise print the outcome line
+    <code>bonsai task</code>). A failed session (non-zero exit, or an error before any step) is counted, its harness
+    session deleted; two in a row → exit 1. Otherwise print the outcome line
     ([[task.outcome_line]]) and the session's numbers below it ([[summary.session_details]]: work, tokens with
     the cached share, speed, memory peaks), and after T0 warn if the plan looks too coarse ([[task.plan_quality_notes]]).</li>
   <li><strong>Commit</strong> (with <code>--commit</code>): [[task.git_commit]] adds and commits everything, through

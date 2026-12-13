@@ -459,6 +459,8 @@ class TaskLoopTests(IsolatedTest):
         rc, out = self.run_task("Build it", max_iter=2)
         self.assertEqual(rc, 2)
         self.assertIn("--max-sessions 2", out)
+        recs = [json.loads(x) for x in (self.project / ".bonsai" / "logs" / "iterations.jsonl").read_text().splitlines()]
+        self.assertEqual([bool(r.get("session_deleted")) for r in recs], [True, False])   # the newest stays
         # resuming continues the numbering and the plan
         self.script(step("bonsai checkpoint --task T2 --status done"),
                     step("bonsai checkpoint --task T3 --status done"))
@@ -1061,20 +1063,20 @@ class ActiveRunTests(IsolatedTest):
 
 
 class CleanTests(IsolatedTest):
-    def test_clean_deletes_all_but_newest(self):
+    def test_a_run_keeps_only_its_newest_session(self):
         p = Plan(self.tmp / "proj")
         p.create("g")
         p.logs.mkdir(parents=True)
         recs = [{"n": i, "task": f"T{i}", "title": "t", "session_id": f"ses_{i}"} for i in range(3)]
         (p.logs / "iterations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
         with mock.patch.object(task.kilo, "require_kilo", return_value=Path("/bin/kilo")), \
+                mock.patch("bonsai.config.find_kilo", return_value=Path("/bin/kilo")), \
                 mock.patch.object(task.kilo, "delete_session", return_value=True) as delete:
-            rc, out = self.capture(clean.clean, p.project, keep=1, assume_yes=True)
-        self.assertEqual(rc, 0)
+            self.assertEqual(clean.tidy(p), 2)
+            self.assertEqual(clean.tidy(p), 0)                        # recorded: not asked again
         self.assertEqual([c.args[1] for c in delete.call_args_list], ["ses_0", "ses_1"])
-        again, out = self.capture(clean.clean, p.project, keep=1, assume_yes=True)
-        self.assertEqual(again, 0)
-        self.assertIn("bonsai clean --all", out)                   # where the other sessions are
+        kept = [json.loads(x) for x in (p.logs / "iterations.jsonl").read_text().splitlines()]
+        self.assertEqual([r.get("session_deleted", False) for r in kept], [True, True, False])
 
     def test_session_list_from_kilo(self):
         from helpers import FIXTURES
@@ -1090,27 +1092,6 @@ class CleanTests(IsolatedTest):
                                                '{"id": "ses_b", "title": "t", "status": {"type": "busy"}}, '
                                                '{"id": "ses_c", "title": "t"}]')
         self.assertEqual([x.running for x in as_json], [False, True, False])
-
-    def test_clean_all_finds_bonsai_sessions_by_title(self):
-        from helpers import FIXTURES
-        sessions = task.kilo.parse_session_list((FIXTURES / "kilo-session-list.txt").read_text())
-        with mock.patch.object(task.kilo, "require_kilo", return_value=Path("/bin/kilo")), \
-                mock.patch.object(task.kilo, "list_sessions", return_value=sessions), \
-                mock.patch.object(task.kilo, "delete_session", return_value=True) as delete:
-            rc, out = self.capture(clean.clean_all)                  # no terminal, no -y: shows them only
-            delete.assert_not_called()
-            self.assertIn("5 Kilo sessions from bonsai", out)
-            self.assertIn("leaving 1 that is still running", out)
-            rc, out = self.capture(clean.clean_all, assume_yes=True)
-        self.assertEqual(rc, 0, out)
-        deleted = {c.args[1] for c in delete.call_args_list}
-        titles = {x.id: x.title for x in sessions}
-        self.assertEqual(len(deleted), 5)
-        kept = [t for i, t in titles.items() if i not in deleted]
-        self.assertEqual(sorted(kept), sorted(["Bonsai TUI refresh issue investigation",
-                                               "Thetis.app libxcrun architecture mismatch error",
-                                               "New session - 2026-11-30T19:51:17.720Z",
-                                               "repo #02 T1: Something still in progress"]))
 
 
 if __name__ == "__main__":

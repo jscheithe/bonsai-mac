@@ -69,7 +69,7 @@ checkpoint. Where depends on the harness:</p>
   <li><strong>A lean session.</strong> [[harness.build_argv]] runs Pi in RPC mode (see <a href="#steering">steering</a>)
     and adds <code>--offline --no-approve --no-extensions
     --no-mcp --no-skills --no-prompt-templates --no-context-files</code>, a session id bonsai chooses (so
-    <code>bonsai clean</code> can find the file later) and the task title as the session name. Task sessions are
+    the run can delete the file when it ends) and the task title as the session name. Task sessions are
     stored in the project's <code>.bonsai/harness/pi/sessions</code>.</li>
   <li><strong>The fence.</strong> Pi has no sandbox of its own. [[harness.sandbox_for]] wraps the whole process in
     Seatbelt ([[sandbox.seatbelt_profile]]): writes only to the project and its agent directory, reads of the home

@@ -41,7 +41,7 @@ PI_MIN_NODE = (22, 19)
 PI_TOOLS = "bash,read,grep,find,ls,edit,write"
 PI_THINKING = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 PI_SESSION_PREFIX = "bonsai-"
-PI_STATE = Path(".bonsai") / "harness" / "pi"     # task sessions, in the project (`bonsai clean`)
+PI_STATE = Path(".bonsai") / "harness" / "pi"     # task sessions, in the project (clean.tidy)
 # Pi's own prompt (~1K), its seven tool definitions and the worker prompt, measured as the
 # cached part of the first request of a session (harness-16g: 3.5K plus the session's prompt).
 PI_PROMPT_TOKENS = 4_000
@@ -429,7 +429,7 @@ def agent_dir(project: Path, kind: str = "task") -> Path:
 
 
 def session_dir(project: Path, kind: str = "task") -> Path:
-    """Task sessions stay with the project (`bonsai clean` removes them); `bonsai code`
+    """Task sessions stay with the project (a run deletes them when it ends); `bonsai code`
     keeps its sessions with its config, so `--continue` works and the project stays clean."""
     return project / PI_STATE / "sessions" if kind == "task" else agent_dir(project, kind) / "sessions"
 

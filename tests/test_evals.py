@@ -184,9 +184,8 @@ class EvalTests(_EvalBase):
         rc, out = self.capture(cli.main, ["eval", "--evals", str(self.root), "report"])
         self.assertEqual(rc, 0, out)                                  # nothing named: every run, and the page
         self.assertTrue((self.root / "runs" / "README.md").exists())
-        for argv, msg in ((["eval", "--evals", str(self.root), "report", "x", "--all"], "name a run or suite"),
-                          (["eval", "--evals", str(self.root), "report", "x", "--force"],
-                           "--force goes with reporting every run")):
+        for argv, msg in ((["eval", "--evals", str(self.root), "report", "x", "--force"],
+                           "--force goes with reporting every run"),):
             rc, out = self.capture(cli.main, argv)
             self.assertEqual(rc, 1, argv)
             self.assertIn(msg, out)
@@ -1200,13 +1199,6 @@ class SuiteTests(_EvalBase):
         with mock.patch.object(self.suites, "run", return_value=0) as suite_run:
             rc, out = self.capture(cli.main, [*ev, "run", "nightly", "--dry-run"])
         self.assertTrue(suite_run.call_args.kwargs["list_only"])
-
-    def test_the_old_suite_command_says_where_it_went(self):
-        from bonsai import cli
-        rc, out = self.capture(cli.main, ["eval", "suite", "nightly", "--list"])
-        self.assertEqual(rc, 2)
-        self.assertIn("bonsai eval run nightly", out)
-        self.assertIn("bonsai eval list nightly", out)
 
     def test_a_suite_waits_for_another_local_run(self):
         other = [{"project": str(self.tmp / "x"), "pid": 4242, "local": True, "profile": "max"}]

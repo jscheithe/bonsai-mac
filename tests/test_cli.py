@@ -24,8 +24,7 @@ class CliTests(IsolatedTest):
             for a in parser._actions:
                 if isinstance(a, argparse._SubParsersAction):
                     for name, sub in a.choices.items():
-                        if sub.prog.split()[-1] == name:       # not an alias (`profiles`)
-                            yield from walk(sub, words + [name])
+                        yield from walk(sub, words + [name])
         for words in list(walk(cli.build_parser(), []))[1:]:
             with self.assertRaises(SystemExit):
                 rc, out = self.capture(cli.main, words + ["--help"])
@@ -48,20 +47,13 @@ class CliTests(IsolatedTest):
     def test_code_takes_the_task_model_and_harness_options(self):
         parser = self._parser(["code"])
         options = {o for a in parser._actions for o in a.option_strings}
-        for option in ("--harness", "--model", "--variant", "--unsafe-no-sandbox"):
+        for option in ("--harness", "--model", "--effort", "--unsafe-no-sandbox"):
             self.assertIn(option, options)
-
-    def test_code_takes_the_folder_as_d_too(self):                  # the old way, no longer shown
-        parser = self._parser(["code"])
-        a = parser.parse_args(["-d", "/tmp"])
-        self.assertEqual((a.dir_opt, a.dir), ("/tmp", "."))
-        a = parser.parse_args(["/tmp"])
-        self.assertEqual((a.dir_opt, a.dir), (None, "/tmp"))
 
     def test_code_kilo_gets_the_model_and_extra_args(self):
         from types import SimpleNamespace as N
         target = N(profile=None, model_ref="kilo/deepseek/x")
-        a = N(dir=".", dir_opt=None, profile=None, model="kilo/deepseek/x", harness="kilo", variant=None,
+        a = N(dir=".", profile=None, model="kilo/deepseek/x", harness="kilo", variant=None,
               unsafe_no_sandbox=False, extra_args=["--continue"])
         with mock.patch("bonsai.preflight.require_kilo_setup", return_value=Path("/bin/kilo")), \
                 mock.patch("bonsai.preflight.resolve_target", return_value=target), \
@@ -76,7 +68,7 @@ class CliTests(IsolatedTest):
     def test_code_pi_uses_the_pi_tui_and_its_own_config(self):
         from types import SimpleNamespace as N
         target = N(profile=mock.Mock(), model_ref="bonsai/bonsai-lite")
-        a = N(dir=".", dir_opt=None, profile=None, model="", harness="pi", variant="low",
+        a = N(dir=".", profile=None, model="", harness="pi", variant="low",
               unsafe_no_sandbox=False, extra_args=[])
         cwd = Path(".").resolve()
         with mock.patch("bonsai.harness.Pi.require", return_value=Path("/bin/pi")), \
@@ -170,39 +162,18 @@ class CliTests(IsolatedTest):
             self.capture(cli.main, ["eval", "new"])
         self.assertEqual(stop.exception.code, 2)
 
-    def test_autostart_is_gone_and_stop_removes_an_old_login_item(self):
-        rc, out = self.capture(cli.main, ["autostart", "on"])
-        self.assertEqual(rc, 2)
-        self.assertIn("`bonsai autostart` is gone", out)
-        with mock.patch.object(cli.server, "is_up", return_value=False), \
-                mock.patch.object(cli.server, "stop", return_value=False), \
-                mock.patch.object(cli, "_stop_kilo_daemon"), \
-                mock.patch.object(cli.server, "autostart_enabled", return_value=True), \
-                mock.patch.object(cli.server, "autostart_off", return_value=True) as off:
-            rc, out = self.capture(cli.main, ["stop"])
-        self.assertEqual(rc, 0)
-        off.assert_called_once()
-        self.assertIn("removed the login item", out)
-
-    def test_old_option_names_still_work(self):
-        parser = cli.build_parser()
-        a = parser.parse_args(["task", "--restart", "--max-iter", "3", "--variant", "low", "goal"])
-        self.assertEqual((a.restart, a.max_iter, a.variant), (True, 3, "low"))
-        a = parser.parse_args(["task", "--new", "--max-sessions", "4", "--effort", "medium", "goal"])
-        self.assertEqual((a.restart, a.max_iter, a.variant), (True, 4, "medium"))
-        self.assertEqual(parser.parse_args(["task"]).max_iter, 30)
-        self.assertEqual(parser.parse_args(["start", "--only", "fast"]).only, "fast")
-        self.assertEqual(parser.parse_args(["start", "--pin", "fast"]).only, "fast")
-        self.assertEqual(parser.parse_args(["eval", "run", "x", "--variant", "low"]).variant, "low")
-        out = "\n".join(clihelp.help_lines(self._parser(["task"])))
-        for old in ("--restart", "--max-iter", "--variant", "--no-daemon"):
-            self.assertNotIn(old, out)
-
     def test_profile_alone_lists_the_profiles(self):
-        for word in ("profile", "profiles"):
-            rc, out = self.capture(cli.main, [word])
-            self.assertEqual(rc, 0)
-            self.assertIn("96K", out)
+        rc, out = self.capture(cli.main, ["profile"])
+        self.assertEqual(rc, 0)
+        self.assertIn("96K", out)
+        from bonsai import ui
+        for cols in (100, 70):                     # the "use" text wraps once, or gets its own line
+            with mock.patch.object(ui, "width", return_value=cols):
+                rc, out = self.capture(cli.main, ["profile"])
+            lines = [ui.strip_ansi(line) for line in out.splitlines()]
+            self.assertLessEqual(max(map(len, lines)), cols, cols)
+            self.assertIn("← code", out)            # the tag is never split
+            self.assertIn("16 GB Mac", out)         # nothing cut off
 
     def test_a_single_dash_long_option_says_to_use_two(self):
         rc, out = self.capture(cli.main, ["code", "-harness", "pi"])
@@ -251,12 +222,6 @@ class CliTests(IsolatedTest):
         self.assertEqual(rc, 0)
         from bonsai import __version__
         self.assertIn(f"bonsai {__version__}", out)
-
-    def test_profiles(self):
-        rc, out = self.capture(cli.main, ["profiles"])
-        self.assertEqual(rc, 0)
-        self.assertIn("lite", out)
-        self.assertIn("96K", out)
 
     def test_checkpoint_command(self):
         proj = self.tmp / "p"

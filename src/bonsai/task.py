@@ -56,7 +56,6 @@ class TaskOptions:
     max_minutes: float = cfg.TASK_MAX_MINUTES
     commit: bool = False
     verbose: bool = False
-    keep_failed: bool = False
     unsafe_no_sandbox: bool = False
     assume_yes: bool = False        # start even if another local run uses the model server
     quiet_preflight: bool = False   # the caller (bonsai eval) already showed these checks
@@ -668,6 +667,11 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
         ui.hint("bonsai stopped without running git or writing there; inspect .bonsai/ before resuming")
         return 1
     finally:
+        try:
+            from .clean import tidy
+            tidy(plan)              # the harness's copies of the sessions but the newest; the logs keep them
+        except (OSError, ValueError, KeyboardInterrupt):
+            pass
         plan.release_lock()
         runners.unregister()
         if caffeinate:
@@ -842,8 +846,8 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             if target.profile is not None and preflight.SERVER_GONE in str(why):
                 preflight.explain_server_failure()
             ui.hint(f"log: {ui.home_path(log_path)}")
-            if s.session_id and not opts.keep_failed and h.delete_session(plan.project, s.session_id):
-                ui.hint(f"removed the failed {h.title} session (--keep-failed keeps it)")
+            if s.session_id and h.delete_session(plan.project, s.session_id):
+                ui.hint(f"removed the failed {h.title} session (the log above keeps it)")
             if fails >= 2:
                 exit_code, reason = 1, "two failed sessions in a row"
                 break

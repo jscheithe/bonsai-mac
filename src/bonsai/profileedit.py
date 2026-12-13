@@ -106,7 +106,7 @@ def _yes_no(text: str, p: Profile) -> bool:
     raise Invalid("yes or no")
 
 
-USE_MAX = 32   # the profile table fits 100 columns
+USE_MAX = 64   # `bonsai profile` wraps it once in a 100-column terminal
 
 
 def _use(text: str, p: Profile) -> str:

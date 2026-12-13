@@ -58,11 +58,9 @@ so nothing can swap it out during a long run.</p>
 </ul>
 
 <h2 id="autostart">Login item</h2>
-<p>Before 0.5.1, <code>bonsai autostart on</code> wrote a launchd agent that runs <code>bonsai start
---foreground</code> at login, which execs llama-swap in place ([[server.run_foreground]]). It was dropped because
-<code>code</code>, <code>task</code> and <code>eval</code> start the server when they need it, and at login it
-loaded no model. An old login item keeps working; <code>bonsai stop</code> and <code>bonsai uninstall</code>
-remove it ([[server.autostart_off]]).</p>
+<p>There is none: <code>code</code>, <code>task</code> and <code>eval</code> start the server when they need it.
+Before 0.5.1, <code>bonsai autostart on</code> wrote a launchd agent; <code>bonsai uninstall</code> removes one
+that is left ([[server.autostart_off]]).</p>
 
 <h2 id="memory">Reading memory</h2>
 <p>[[server.memory]] runs <code>vm_stat</code> and <code>sysctl</code>, and [[server.parse_memory]] turns the output

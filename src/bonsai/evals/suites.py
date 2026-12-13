@@ -108,7 +108,7 @@ def _parser(default_harness: str = "") -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=("multi", "single"), default="multi")
     p.add_argument("-p", "--profile", default="")
     p.add_argument("-m", "--model", default="")
-    p.add_argument("--effort", "--variant", dest="variant", default="high")   # as in `eval run`
+    p.add_argument("--effort", dest="variant", default="high")
     p.add_argument("--max-minutes", type=float, default=0)
     p.add_argument("--harness", choices=harnesses.NAMES, default=None)
     p.add_argument("--no-compact", action="store_true")
@@ -146,7 +146,7 @@ class Entry:
             parts += ["-m", self.model]
         else:
             parts += ["-p", self.profile or "(default)"]
-        if self.variant != "high":
+        if self.variant != "high":          # spelled as run.json files record it
             parts += ["--variant", self.variant]
         if self.max_minutes:
             parts += ["--max-minutes", f"{self.max_minutes:g}"]

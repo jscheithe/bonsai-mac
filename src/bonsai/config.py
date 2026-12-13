@@ -132,16 +132,16 @@ PROFILES: dict[str, Profile] = {
     p.name: p
     for p in (
         Profile("lite", 49152, "q4_0", 8192, 2048, 10.6, "8.4 → 4.5 tok/s",
-                "leaves ~4 GB for a browser"),
+                "leaves ~4 GB for a browser; tasks while you use the Mac"),
         Profile("fast", 49152, "f16", 8192, 2048, 13.3, "8.5 → 7.4 tok/s",
-                "fastest; close big apps"),
+                "fastest; close browsers and big apps"),
         Profile("long", 98304, "q4_0", 8192, 2048, 12.2, "7.0 → 3.3 tok/s",
-                "tasks that outgrow 48K"),
+                "tasks that outgrow 48K; Kilo's task default"),
         Profile("fast64", 65536, "f16", 8192, 2048, 13.5, "8.5 → 6.2 tok/s",
-                "crashed a 16 GB Mac",
+                "f16 at 64K; at the memory cliff, crashed a 16 GB Mac",
                 experimental=True, ubatch=256),
         Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "8.3 → 2.5 tok/s",
-                "can stall a 16 GB Mac", experimental=True),
+                "largest window; slower than long, can stall a 16 GB Mac", experimental=True),
     )
 }
 
