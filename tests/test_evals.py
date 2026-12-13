@@ -216,6 +216,7 @@ class EvalTests(_EvalBase):
         leftover.mkdir()
         done = fake_run("2026-01-04-hello-single-long", "complete")
         live = fake_run("2026-01-05-hello-multi-long", "running")
+        dev = fake_run("dev/2025-12-01-hello-multi-long", "failed")   # results from development stay
 
         rc, out = self.capture(evals.clean.clean, self.root, [])  # no terminal, no -y: only shows them
         self.assertEqual(rc, 0)
@@ -228,7 +229,8 @@ class EvalTests(_EvalBase):
                 mock.patch.object(evals.clean.kilo, "delete_session", side_effect=lambda k, sid: deleted.append(sid)):
             rc, out = self.capture(evals.clean.clean, self.root, [], assume_yes=True)
         self.assertEqual(rc, 0, out)
-        self.assertEqual([p.name for p in sorted(runs.iterdir())], [done.name, live.name])
+        self.assertEqual([p.name for p in sorted(runs.iterdir())], [done.name, live.name, "dev"])
+        self.assertTrue(dev.exists())
         self.assertEqual(deleted, ["ses_a", "ses_b"])
         self.assertEqual(outside.read_text(), "keep me")
         self.assertFalse(interrupted.exists() or leftover.exists())
@@ -1446,6 +1448,31 @@ class SummaryTests(IsolatedTest):
         self.assertIn("| interrupted | 1/1 | – |", text)
         all_runs = text[text.index("## All runs"):]
         self.assertLess(all_runs.index("2026-12-04"), all_runs.index("2026-12-01"))     # newest first
+
+    def test_runs_from_development_have_their_own_page_and_are_found_last(self):
+        from bonsai.evals import summary
+        from bonsai.evals.collection import resolve_run, run_dirs
+        self.assertNotIn("runs/dev", summary.render(self.root))
+        rid = "2026-11-20-0900-m1pro-16g-hello-multi-pi-fast"
+        self._run(f"dev/{rid}", "Apple M1 Pro · 16 GB", "m1pro-16g")
+        (self.root / "runs" / "dev" / rid / "run.json").write_text(
+            (self.root / "runs" / "dev" / rid / "run.json").read_text().replace(f"dev/{rid}", rid))
+        self.assertEqual(len(run_dirs(self.root)), 4)
+        self.assertEqual([r.name for r in run_dirs(self.root, dev=True)], [rid])
+        self.assertEqual(resolve_run(self.root, "2026-11-20").name, rid)
+        self.assertEqual(resolve_run(self.root, rid).parent.name, "dev")
+        with self.assertRaises(evals.collection.EvalError):        # four in runs/ match: the dev run doesn't count
+            resolve_run(self.root, "hello-multi")
+        main, dev = summary.render(self.root), summary.render(self.root, dev=True)
+        self.assertIn("[runs/dev/README.md](dev/README.md)", main)
+        self.assertNotIn(rid[:15], main)
+        self.assertIn("# Eval runs from development", dev)
+        self.assertIn(f"[{rid[:15]}]({rid}/report.md)", dev)
+        self.assertIn("[evals/README.md](../../README.md)", dev)
+        self.assertIn("1 runs and 0 benchmarks", dev)
+        self.assertEqual(self.capture(summary.write, self.root)[0], 0)
+        self.assertEqual(summary.path(self.root, dev=True).read_text(), dev)
+        self.assertEqual(self.capture(summary.write, self.root, check=True)[0], 0)
 
     def test_written_unchanged_and_checked(self):
         from bonsai.evals import summary

@@ -47,9 +47,9 @@ def _prompt_lead(path: Path, limit: int = 500) -> tuple[str, int]:
     return (lead if len(lead) <= limit else lead[:limit - 1].rsplit(" ", 1)[0] + " …"), len(text.split())
 
 
-def _problem_runs(root: Path, name: str) -> list[tuple[Path, dict]]:
+def _problem_runs(root: Path, name: str, dev: bool = False) -> list[tuple[Path, dict]]:
     out = []
-    for rdir in run_dirs(root):
+    for rdir in run_dirs(root, dev):
         try:
             info = read_info(rdir)
         except (OSError, ValueError):
@@ -135,7 +135,7 @@ def problem_info(root: Path, name: str, settings: Settings) -> int:
         source = f"{repo}/ in the problem folder, {len(files)} files, commit {spec.get('commit', '?')}"
     else:
         source = f"{repo} at {spec.get('commit', '?')}"
-    totals = _hidden_total(runs)
+    totals = _hidden_total(runs + _problem_runs(root, name, dev=True))   # test counts: any run will do
     checks = [c.get("name", "?") + (ui.muted(f" ({totals[c.get('name')]})") if c.get("name") in totals else "")
               for c in spec.get("checks") or []]
     limit = spec.get("max_minutes")

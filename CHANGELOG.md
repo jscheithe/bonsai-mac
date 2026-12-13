@@ -154,6 +154,10 @@ and can't do.
 
 ### Evals
 
+- `runs/dev/`, `passes/dev/` and `benches/dev/` hold results from
+  development. Commands find their runs by id when no other run matches,
+  `bonsai eval summary` writes them a page of their own (`runs/dev/README.md`),
+  and no pass counts them. `bonsai eval clean` leaves them alone.
 - A run replaces your user and computer names with `<user>` and `<computer>`
   in all its files when it ends, for every harness and mode, like the home
   folder before. `ls -l` output in agent logs carried the user name, and only

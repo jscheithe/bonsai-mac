@@ -26,7 +26,14 @@ evals/
     checks/              the output of every check
     analysis.md          an AI interpretation (`bonsai eval analyze`)
     repo/                the working copy (not tracked)
+  runs/dev/, passes/dev/, benches/dev/
+                         results from developing bonsai and the suites, kept
+                         for their analyses; runs/dev/README.md sums them up
 ```
+
+The `dev/` folders hold everything from before the clean passes of each suite
+on the M1 Pro 16 GB. Commands still find those runs by id, but no pass counts
+them and `runs/README.md` leaves them out, so a suite's next pass starts fresh.
 
 A *problem* is not a *task*: tasks are the `T0` … `TN` steps of the plan that
 multi-session mode (`bonsai task`) splits a problem into.
@@ -225,7 +232,8 @@ runs aggregated by problem, mode and setup (how many passed every check, hidden
 tests, time, sessions, speed, peak wired memory) and the benchmarks by profile
 and prompt size, then every run in one table, newest first, linked to its
 report. `bonsai eval summary` writes it from `run.json` and the benchmark files,
-without a model; `--check` says whether it is up to date.
+without a model; `--check` says whether it is up to date. The runs in
+`runs/dev/` get a page of their own there, linked from this one.
 
 It is a Markdown file in `runs/` because GitHub shows a folder's README under
 its file list, so whoever opens the runs sees it first, and because the

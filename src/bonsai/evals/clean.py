@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import kilo, ui
 from .. import config as cfg
-from .collection import EvalError, _tracked, effective_info, read_info, resolve_run
+from .collection import DEV, EvalError, _tracked, effective_info, read_info, resolve_run
 from .report import _run_sessions
 
 
@@ -61,7 +61,7 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
     if refs:
         for ref in refs:
             folder = runs_dir / ref
-            if folder.is_dir() and not (folder / "run.json").exists():
+            if folder.is_dir() and not (folder / "run.json").exists() and ref != DEV:
                 found.append((folder, "no run.json"))
                 continue
             rdir = resolve_run(root, ref)
@@ -75,7 +75,7 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
             found.append((rdir, status))
     elif runs_dir.is_dir():
         for folder in sorted(runs_dir.iterdir(), key=lambda f: f.name, reverse=True):   # newest first
-            if not folder.is_dir() or folder.is_symlink():
+            if not folder.is_dir() or folder.is_symlink() or folder.name == DEV:
                 continue
             if not (folder / "run.json").exists():
                 found.append((folder, "no run.json"))    # e.g. the clone failed
@@ -94,7 +94,7 @@ def clean(root: Path, refs: list[str], force: bool = False, assume_yes: bool = F
         _repo_hint(root)
         return 0
     for folder, _ in found:
-        if folder.is_symlink() or folder.resolve().parent != runs_dir.resolve():
+        if folder.is_symlink() or folder.resolve().parent not in (runs_dir.resolve(), (runs_dir / DEV).resolve()):
             raise EvalError(f"{folder} is not a folder in {ui.home_path(runs_dir)}; not deleting it")
 
     sizes = {f: _folder_size(f) for f, _ in found}
@@ -140,7 +140,7 @@ def _repo_candidates(root: Path, refs: list[str]) -> list[tuple[Path, str]]:
     """Runs whose working copy can go: finished or failed, with report.md written (so the
     patch, logs and plan are exported), no process on them. With refs: those runs only."""
     from .collection import is_live, resolve_runs, run_dirs
-    rdirs = resolve_runs(root, refs) if refs else run_dirs(root)
+    rdirs = resolve_runs(root, refs) if refs else run_dirs(root) + run_dirs(root, dev=True)
     out = []
     for rdir in rdirs:
         repo = rdir / "repo"

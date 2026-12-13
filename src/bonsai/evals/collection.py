@@ -4,6 +4,8 @@
     evals/runs/<run-id>/                 one run: run.json, report.md, changes.patch,
                                          logs/, plan/, checks/  (all path-free text)
     evals/runs/<run-id>/repo/            the working copy with its own git history
+    evals/{runs,passes,benches}/dev/     results from developing bonsai and the suites:
+                                         read like the others, but outside every pass
 
 `bonsai eval` with no subcommand (overview) and `bonsai eval list` live here too.
 """
@@ -12,6 +14,7 @@ from __future__ import annotations
 import fnmatch
 import getpass
 import json
+import os
 import re
 import socket
 import subprocess
@@ -114,23 +117,29 @@ def effective_info(rdir: Path, info: dict | None = None, live: set[Path] | None 
     return info
 
 
-def run_dirs(root: Path) -> list[Path]:
-    """Every run folder with a run.json, newest first. Run ids start with the date and time
-    they started (YYYY-MM-DD-HHMM), so their names sort by age."""
-    d = root / "runs"
+DEV = "dev"   # runs/dev/, passes/dev/, benches/dev/: results from before the clean passes
+
+
+def run_dirs(root: Path, dev: bool = False) -> list[Path]:
+    """Every run folder with a run.json, newest first: those in runs/, or with `dev` those in
+    runs/dev/. Run ids start with the date and time they started (YYYY-MM-DD-HHMM), so their
+    names sort by age."""
+    d = root / "runs" / DEV if dev else root / "runs"
     return sorted((p for p in d.iterdir() if (p / "run.json").exists()), key=lambda p: p.name,
                   reverse=True) if d.is_dir() else []
 
 
 def _match(root: Path, ref: str) -> list[Path]:
-    """The runs `ref` names: a run folder, a run id, or any part of run ids (newest first)."""
+    """The runs `ref` names: a run folder, a run id, or any part of run ids (newest first).
+    A run in runs/dev/ only when no run in runs/ matches."""
     p = Path(ref)
     if p.is_dir() and (p / "run.json").exists():
         return [p.resolve()]
-    cand = root / "runs" / ref
-    if (cand / "run.json").exists():
-        return [cand]
-    return [d for d in run_dirs(root) if ref in d.name]
+    for d in (root / "runs", root / "runs" / DEV):
+        if (d / ref / "run.json").exists():
+            return [d / ref]
+    return ([d for d in run_dirs(root) if ref in d.name]
+            or [d for d in run_dirs(root, dev=True) if ref in d.name])
 
 
 def resolve_run(root: Path, ref: str) -> Path:
@@ -348,6 +357,10 @@ def list_runs(root: Path, settings: Settings | None = None) -> int:
         suites.suites_table(root, settings or Settings.load())
     runs = run_dirs(root)
     ui.heading("Runs" + (f"  {ui.muted('newest first')}" if len(runs) > 1 else ""))
+    dev = len(run_dirs(root, dev=True))
+    if dev:
+        ui.hint(f"and {dev} from development in {ui.home_path(root / 'runs' / DEV)}: summed up in its README.md, "
+                "found by id like the others")
     if not runs:
         ui.hint("none yet: bonsai eval run <problem>")
         return 0
@@ -385,8 +398,9 @@ def _tracked(root: Path, folders: list[Path]) -> int:
                              capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return 0
-    names = {Path(line).parts[1] for line in res.stdout.splitlines() if len(Path(line).parts) > 1}
-    return sum(1 for f in folders if f.name in names)
+    files = {Path(line) for line in res.stdout.splitlines()}
+    parents = {p for f in files for p in f.parents}
+    return sum(1 for f in folders if Path(os.path.relpath(f.resolve(), root.resolve())) in parents)
 
 
 def _write_info(rdir: Path, info: dict) -> None:

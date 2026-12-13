@@ -13,7 +13,12 @@ runs, hidden checks, reports and suites. Code: the [[evals]] package, one module
   passes/&lt;name&gt;/&lt;id&gt;.json      one pass through a suite, with its status
   passes/&lt;name&gt;/&lt;id&gt;/report.md one page per pass (<code>bonsai eval report &lt;suite&gt;</code>), analysis.md beside it
   runs/&lt;run-id&gt;/                 one run: run.json, report.md, changes.patch, logs/, plan/, checks/
-  runs/&lt;run-id&gt;/repo/            the working copy (git-ignored)</code></pre>
+  runs/&lt;run-id&gt;/repo/            the working copy (git-ignored)
+  runs/dev/, passes/dev/, benches/dev/  results from development, before the clean passes</code></pre>
+<p>The <code>dev/</code> folders keep the results from developing bonsai and the suites. [[evals.collection.run_dirs]]
+lists them only when asked (<code>dev=True</code>) and [[evals.collection.resolve_run]] finds one by id when no other run
+matches, so they can be reported and analysed again; a suite's passes read only <code>passes/&lt;suite&gt;/</code> and
+<code>runs/</code>, so none of them counts towards a new pass.</p>
 <p>A <em>problem</em> is what an eval asks the agent to solve. It is deliberately not called a task: tasks are the
 <code>T0</code> … <code>TN</code> entries of the plan that multi-session mode (<code>bonsai task</code>) splits the
 problem into.</p>
@@ -138,7 +143,8 @@ so the actual cost is known before sending the rest.</p>
 (the M1 Pro 16 GB first, [[evals.summary.FIRST_MACHINE]]) with the agent runs grouped by problem, mode and setup and the
 benchmarks by profile and prompt size, then every run in one table. It is counted from <code>run.json</code> and the
 benchmark files, with no date in it, so it changes only when the results do ([[evals.summary.render]]). It is a README
-so that GitHub shows it under the runs' file list. <code>bonsai eval share</code> leaves it out, because every pull
+so that GitHub shows it under the runs' file list. The runs in <code>runs/dev/</code> and the benchmarks in
+<code>benches/dev/</code> get a page of their own, <code>runs/dev/README.md</code>, linked from the main one. <code>bonsai eval share</code> leaves it out, because every pull
 request would change it; it is rewritten after results are merged.</p>
 
 <h2 id="suites">Suites</h2>

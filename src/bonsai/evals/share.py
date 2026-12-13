@@ -31,7 +31,7 @@ from pathlib import Path
 from .. import config as cfg
 from .. import server, ui
 from ..secretscan import scan_text
-from .collection import REPO_URL, EvalError, effective_info, resolve_run, run_files, scrub_personal
+from .collection import DEV, REPO_URL, EvalError, effective_info, resolve_run, run_files, scrub_personal
 from .collection import personal as collection_personal
 
 UPSTREAM = REPO_URL.removeprefix("https://github.com/")
@@ -73,6 +73,8 @@ def _unshared(root: Path, top: Path) -> set[Path]:
             rel = path.relative_to(root.resolve())
         except ValueError:
             continue
+        if DEV in rel.parts[1:2]:
+            continue                                  # results from development: in git already
         if rel.parts[0] == "runs" and len(rel.parts) >= 3 and rel.parts[2] != "repo":
             found.add(root / "runs" / rel.parts[1])
         elif rel.parts[0] == "benches" and path.suffix == ".json":
