@@ -18,7 +18,7 @@ command-like single words (<code>bonsai task list</code> is a mistake, not a goa
 <p>[[task.run_task]] does everything that can fail quickly before it touches the model server:</p>
 <ol class="steps">
   <li><strong>Plan bookkeeping.</strong> A goal in a folder that already has a plan is refused (resume with
-    <code>bonsai task</code>, or <code>--restart</code>); no goal and no plan is refused too.</li>
+    <code>bonsai task</code>, or <code>--new</code>); no goal and no plan is refused too.</li>
   <li><strong>Lock.</strong> [[plan.Plan.lock_owner]] reads the pid in <code>.bonsai/lock</code> and checks the
     process is alive. A live owner means another runner is working here.</li>
   <li><strong>Harness.</strong> [[harness.choose]] picks Pi or Kilo, and [[harness.Harness.require]] stops if it isn't
@@ -43,7 +43,7 @@ needed and loads the profile ([[preflight.ensure_server]]), so the first session
 Then:</p>
 <ul>
   <li>with a goal: [[plan.Plan.create]] writes <code>state.json</code> with one task, <strong>T0</strong> ("break the
-    goal into small tasks"), plus <code>PLAN.md</code> and an empty <code>JOURNAL.jsonl</code>; <code>--restart</code>
+    goal into small tasks"), plus <code>PLAN.md</code> and an empty <code>JOURNAL.jsonl</code>; <code>--new</code>
     first moves the old plan to <code>.bonsai/archive/</code> ([[plan.Plan.archive]]);</li>
   <li>[[plan.Plan.ensure_gitignore]] keeps logs, lock and archive out of your git history;</li>
   <li>[[plan.Plan.acquire_lock]] writes this process's pid with <code>O_EXCL</code>;</li>

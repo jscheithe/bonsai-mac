@@ -607,7 +607,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--keep-model", action="store_true", help="keep the downloaded model")
 
     sp = add("start", cmd_start, "Start the model server. Profiles load on first use; name one to load it now.")
-    sp.add_argument("profile", nargs="?", help="profile to load right away (see `bonsai profiles`)")
+    sp.add_argument("profile", nargs="?", help="profile to load right away (see `bonsai profile`)")
     sp.add_argument("--pin", dest="only", metavar="PROFILE",
                     help="serve only this profile, so no other request can swap it out (good for long runs)")
     sp.add_argument("--restart", action="store_true", help="restart if already running")
@@ -626,9 +626,9 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("name", help="its name: lower-case letters, digits and dashes")
     e.add_argument("--from", dest="base", metavar="PROFILE", help="the profile to start from (default: lite)")
     e = psub.add_parser("edit", help="change a profile's values (a built-in one too: only the changes are kept)")
-    e.add_argument("profile", help="the profile (see `bonsai profiles`)")
+    e.add_argument("profile", help="the profile (see `bonsai profile`)")
     e = psub.add_parser("remove", help="remove one of your profiles (built-in ones stay)")
-    e.add_argument("profile", help="the profile (see `bonsai profiles`)")
+    e.add_argument("profile", help="the profile (see `bonsai profile`)")
     e = psub.add_parser("reset", help="give a built-in profile its built-in values again")
     e.add_argument("profile", help="the built-in profile")
 
@@ -990,7 +990,7 @@ def main(argv: list[str] | None = None) -> int:
     except cfg.ConfigError as exc:
         ui.fail(str(exc))
         if "profile" in str(exc):
-            ui.hint("see them with: bonsai profiles")
+            ui.hint("see them with: bonsai profile")
         return 2
     except KeyboardInterrupt:
         ui.say("")

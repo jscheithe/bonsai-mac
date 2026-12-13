@@ -209,7 +209,7 @@ analysis especially: in debug-16g the per-run AI analyses were mostly right but
 miscounted start-up time and misnamed one leak's cause.
 
 ```sh
-bonsai eval report <run>          # rerun the checks, rewrite report.md (--all: every run without one)
+bonsai eval report <run>          # rerun the checks, rewrite report.md (alone: every run without one)
 bonsai eval analyze <run>         # write analysis-prompt.md, to paste into any model
 bonsai eval analyze <run> --model anthropic/claude-sonnet-4-5   # or let a cloud model write analysis.md
                                   # (through Kilo if installed, else your own Pi and its sign-ins)

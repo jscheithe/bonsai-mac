@@ -28,6 +28,19 @@ class CliTests(IsolatedTest):
         self.assertEqual(rc, 0)
         self.assertFalse(item.exists())
 
+    def test_hints_and_docs_name_commands_that_exist(self):
+        # 0.6.0 renamed and dropped commands; a hint naming an old one sends people nowhere.
+        import re
+        root = Path(__file__).resolve().parents[1]
+        known = {n.split()[0] for _, rows in cli.COMMANDS for n, _ in rows} | {"checkpoint", "version", "help"}
+        gone = {"autostart"}            # named only to say what happened to it
+        files = [*(root / "src").rglob("*.py"), *(root / "docs/src").glob("*.html"),
+                 *(root / p for p in ("README.md", "evals/README.md", "docs/measurements.md"))]
+        wrong = [f"{f.relative_to(root)}: {m.group(0)}" for f in files
+                 for m in re.finditer(r"(?:`|<code>)bonsai ([a-z][a-z-]*)", f.read_text())
+                 if m.group(1) not in known | gone]
+        self.assertEqual(wrong, [])
+
     def test_every_command_help_looks_like_the_main_help(self):
         import argparse
 
