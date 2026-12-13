@@ -18,7 +18,6 @@ import os
 import re
 import socket
 import subprocess
-import textwrap
 from pathlib import Path, PurePosixPath
 
 from .. import config as cfg
@@ -270,10 +269,10 @@ def overview(root: Path, settings: Settings) -> int:
     problems = problem_names(root)
     runs = run_dirs(root)
     ui.title(f"Evals  {ui.muted(ui.home_path(root))}")
-    for line in textwrap.wrap("An eval runs one problem (a repository at a pinned commit, a prompt and hidden checks) "
-                              "on one model, then checks the result in a sandbox and writes a report, so setups can "
-                              "be compared.", min(96, ui.width() - 6)):
-        ui.say("    " + line)
+    for line in ui.wrap("    An eval runs one problem (a repository at a pinned commit, a prompt and hidden checks) "
+                        "on one model, then checks the result in a sandbox and writes a report, so setups can "
+                        "be compared.", min(100, ui.width() - 2)):
+        ui.say(line)
     suite_bits = []
     for name in suites.names(root):
         try:

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 import statistics
-import textwrap
 from pathlib import Path
 
 from .. import ui
@@ -22,8 +21,9 @@ SUMMARY_COUNTS = re.compile(r"(\d+) passed(?:, (\d+) failed)?")
 
 
 def _wrap(text: str, indent: int = 4) -> None:
-    for line in textwrap.wrap(" ".join(text.split()), max(40, min(ui.width(), 100) - indent)):
-        ui.say(" " * indent + line)
+    """Prose, indented, in lines of at most 100 columns."""
+    for line in ui.wrap(" " * indent + " ".join(text.split()), min(ui.width(), 100)):
+        ui.say(line)
 
 
 def _split_description(text: str) -> tuple[str, str]:
@@ -156,7 +156,7 @@ def problem_info(root: Path, name: str, settings: Settings) -> int:
     if lead:
         prompt_file = spec.get("prompt") or "PROMPT.md"
         ui.heading("The prompt  " + ui.muted(f"{words} words, {prompt_file}"))
-        for line in textwrap.wrap(lead, max(40, min(ui.width(), 100) - 6)):
+        for line in ui.wrap(lead, min(ui.width(), 100) - 6):
             ui.say("    " + ui.muted("│ ") + line)
     ui.heading(f"Results  {ui.muted(f'{len(runs)} runs in runs/')}" if runs else "Results")
     _results(runs)

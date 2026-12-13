@@ -1,8 +1,9 @@
 """Terminal output: one palette, a few building blocks, and a small bonsai.
 
 Everything that prints to the user goes through here, so colours and symbols
-stay consistent across commands. Colour is used only on a TTY and honours
-NO_COLOR / FORCE_COLOR.
+stay consistent across commands, and every line fits the terminal: `_emit` wraps
+what is too long with `wrap`, the one wrapping function. Colour is used only on a
+TTY and honours NO_COLOR / FORCE_COLOR.
 """
 from __future__ import annotations
 
@@ -93,7 +94,145 @@ def visible_len(text: str) -> int:
 
 
 def width() -> int:
+    """Columns to fill: the terminal's, but at least 60 (narrower terminals wrap what
+    bonsai prints a second time) and at most 120 (longer lines are hard to read)."""
     return max(60, min(shutil.get_terminal_size((100, 24)).columns, 120))
+
+
+# --------------------------------------------------------------------------
+# Wrapping
+
+_SGR = re.compile(r"\x1b\[[0-9;]*m")
+# What a line can start with before its text: a status symbol, a bar or a list marker.
+# Continuation lines start under the text after it.
+_MARKER = re.compile(r"^(?:[^\w\s]{1,2}|\d{1,2}[.)])$")
+SEP = "·"     # between items of a line ("8.5 t/s · 8.1 at the end"): a line breaks there first
+
+
+def _marker_indent(tokens: list[str]) -> int:
+    """Columns before a line's text: its leading spaces and up to two markers ("│ - item")."""
+    col, i = 0, 0
+    if tokens and tokens[0].isspace():
+        col, i = len(tokens[0]), 1
+    for _ in range(2):
+        if i + 1 < len(tokens) and _MARKER.match(strip_ansi(tokens[i])) and strip_ansi(tokens[i]) != SEP:
+            col += visible_len(tokens[i]) + len(tokens[i + 1])
+            i += 2
+        else:
+            break
+    return col
+
+
+def _open_codes(text: str, active: list[str]) -> list[str]:
+    """The colour codes still in effect after `text`, starting from `active`."""
+    for code in _SGR.findall(text):
+        active = [] if code in ("\x1b[0m", "\x1b[m") else active + [code]
+    return active
+
+
+def _cut(text: str, n: int) -> tuple[str, str]:
+    """`text` split after `n` visible characters; escape codes are never cut in half."""
+    seen, pos = 0, 0
+    while pos < len(text) and seen < n:
+        m = _ANSI.match(text, pos)
+        if m:
+            pos = m.end()
+            continue
+        seen, pos = seen + 1, pos + 1
+    while pos < len(text) and _ANSI.match(text, pos):     # codes right after the cut stay with it
+        pos = _ANSI.match(text, pos).end()
+    return text[:pos], text[pos:]
+
+
+def wrap(text: str, limit: int | None = None, indent: int | str | None = None,
+         exact: bool = False) -> list[str]:
+    """`text` as lines of at most `limit` visible columns (default: `width()`).
+
+    Lines that fit stay as they are. A longer one breaks at spaces, between items first
+    (parts set apart by " · " or two or more spaces), and goes on under its text: after
+    `indent` columns or the prefix `indent` (e.g. a coloured bar), by default after its
+    leading spaces and markers ("  ! ", "    │ - "). A word longer than the room is never
+    split: a path or command stays whole on a line of its own, so that it can be copied.
+    With `exact`, lines break at exactly the room without changing a character (commands,
+    tool output, diffs). Colours carry over the breaks."""
+    limit = width() if limit is None else limit
+    out = []
+    for line in str(text).split("\n"):
+        if visible_len(line) <= limit:
+            out.append(line)
+            continue
+        tokens = [t for t in re.split(r"( +)", line) if t]
+        lead = indent if indent is not None else _marker_indent(tokens)
+        lead = " " * lead if isinstance(lead, int) else lead
+        if visible_len(lead) > limit // 2:
+            lead = " " * (limit // 2)
+        room = limit - visible_len(lead)
+        out += _wrap_exact(line, limit, lead) if exact else _wrap_words(tokens, limit, lead, room)
+    return out
+
+
+def _wrap_exact(line: str, limit: int, lead: str) -> list[str]:
+    out, active, first = [], [], True
+    while line:
+        piece, line = _cut(line, limit if first else limit - visible_len(lead))
+        start = "" if first else lead + "".join(active)
+        active = _open_codes(piece, active)
+        out.append(start + piece + ("\x1b[0m" if active and line else ""))
+        first = False
+    return out
+
+
+def _wrap_words(tokens: list[str], limit: int, lead: str, room: int) -> list[str]:
+    out: list[str] = []
+    cur, used, empty, gap, active = "", 0, True, "", []
+
+    def brk():
+        nonlocal cur, used, empty, gap
+        out.append(cur.rstrip() + ("\x1b[0m" if active else ""))
+        cur, used, empty, gap = lead + "".join(active), visible_len(lead), True, ""
+
+    def put(tok):
+        nonlocal cur, used, empty, gap, active
+        cur, used, empty, gap = cur + gap + tok, used + len(gap) + visible_len(tok), False, ""
+        active = _open_codes(tok, active)
+
+    def item_after(i: int) -> int:
+        """Columns of the item that starts after token i: up to the next " · " or wide gap."""
+        j = i + 1
+        while j < len(tokens) and tokens[j].startswith(" "):
+            j += 1
+        k = j
+        while k < len(tokens) and strip_ansi(tokens[k]) != SEP and not tokens[k].startswith("  "):
+            k += 1
+        return visible_len("".join(tokens[j:k]).rstrip(" "))
+
+    for i, tok in enumerate(tokens):
+        if tok.startswith(" "):
+            if empty and not out:                  # the line's own leading spaces
+                cur, used = cur + tok, used + len(tok)
+            elif not empty:
+                gap = tok
+                # a wide gap ends an item ("resume it:  bonsai task"): the next one goes whole
+                # on the next line if it doesn't fit here
+                item = item_after(i)
+                if len(tok) >= 2 and used + len(tok) + item > limit and item <= room:
+                    brk()
+            continue
+        w = visible_len(tok)
+        if not empty and strip_ansi(tok) == SEP and used + len(gap) + w <= limit:
+            # an item ends here; if the next one doesn't fit on this line, it starts the next
+            item = item_after(i)
+            after = len(tokens[i + 1]) if i + 1 < len(tokens) and tokens[i + 1].startswith(" ") else 0
+            if used + len(gap) + w + after + item > limit and item <= room:
+                put(tok)
+                brk()
+                continue
+        if not empty and used + len(gap) + w > limit:
+            brk()
+        put(tok)
+    if not empty:
+        out.append(cur.rstrip())
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -106,10 +245,11 @@ DOT = "·"
 BULLET = "•"
 
 
-def _emit(line: str, stream=None) -> None:
+def _emit(line: str, stream=None, indent: int | str | None = None) -> None:
+    """Print `line`, wrapped to the terminal (see `wrap`)."""
     stream = stream or sys.stdout
     Spinner.clear_active()
-    print(line, file=stream, flush=True)
+    print("\n".join(wrap(line, indent=indent)), file=stream, flush=True)
 
 
 def say(text: str = "") -> None:
@@ -144,12 +284,7 @@ def hint(text: str) -> None:
         cmd, gap, tail = (re.split(r"(\s{2,}|\s·\s)", m.group(2), maxsplit=1) + ["", ""])[:3]
         _emit(f"    {muted(m.group(1)) if m.group(1).strip() else m.group(1)}{accent(cmd)}{gap}{muted(tail)}".rstrip())
         return
-    if "\033" in text or len(text) <= width() - 4:
-        _emit(f"    {muted(text)}")
-        return
-    import textwrap
-    for line in textwrap.wrap(text, width() - 4, break_on_hyphens=False, break_long_words=False):
-        _emit(f"    {muted(line)}")
+    _emit(f"    {muted(text)}")
 
 
 def title(text: str) -> None:
@@ -180,7 +315,7 @@ def kv(rows: Sequence[tuple[str, str]], indent: int = 4) -> None:
         return
     pad = max(len(k) for k, _ in rows)
     for k, v in rows:
-        _emit(" " * indent + muted(k.ljust(pad)) + "  " + v)
+        _emit(" " * indent + muted(k.ljust(pad)) + "  " + v, indent=indent + pad + 2)
 
 
 def table(headers: Sequence[str], rows: Iterable[Sequence[str]], align: str = "", indent: int = 2,

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import FAKE_KILO, IsolatedTest
+from helpers import FAKE_KILO, IsolatedTest, terminal, too_wide
 
 from bonsai import clean, events, kilo, preflight, proc, runners, session, summary, task
 from bonsai.config import Settings
@@ -125,6 +125,27 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(len(records), 3)
         self.assertEqual(json.loads(records[0])["session_id"], "ses_test0")
         self.assertIsNone(Plan(self.project).lock_owner())
+
+    def test_a_run_fits_a_narrow_terminal(self):
+        """The live view, each session's summary, T0's note on its plan, a failed session
+        and the end of the run, at the narrowest width bonsai lays out for."""
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        said = "a sentence the model wrote that goes on for longer than any terminal is wide " * 2
+        talk = step()["events"] + [{"type": "reasoning", "part": {"text": said}},
+                                   {"type": "text", "part": {"text": f"{said}\n- {said}"}}]
+        err = [{"type": "error", "error": {"name": "APIError", "data": {"message": "Connection refused " * 8}}}]
+        self.script(
+            step(f"{add} T1 T2", "bonsai checkpoint --task T0 --status done --result '2 tasks'", events=talk),
+            step(exit=1, events=err),
+            step("bonsai checkpoint --task T1 --status done --command true --result ok"),
+            step("bonsai checkpoint --task T2 --status done --command true --result ok"),
+        )
+        with terminal(60):
+            rc, out = self.run_task("Build it, " * 20)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("T0 produced only 2 tasks", out)
+        self.assertIn("Connection refused", out)
+        self.assertEqual(too_wide(out, 60), [], out)
 
     def test_next_session_is_named_after_the_real_next_task(self):
         self.script(step(f"{sys.executable} {self.tmp / 'forgetful.py'}"),

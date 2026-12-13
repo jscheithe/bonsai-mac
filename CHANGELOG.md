@@ -56,6 +56,13 @@ and can't do.
   ends with examples of `code`, `task` and `eval run`. `steer` confirms in one
   line, long hints wrap to the terminal, and `bonsai profile` wraps a
   profile's "use" text (64 characters at most) once instead of cutting it off.
+- Every line bonsai prints fits the terminal (60 to 120 columns): one function,
+  `ui.wrap`, wraps all of it, breaks between " · " items first and goes on
+  under the text after a `!`, `✓`, bar or label. Before, each view wrapped in
+  its own way, and warnings, failures and session summaries didn't wrap at all
+  (T0's note on a short plan ran past the edge). A path or command longer than
+  a line stays whole. Below 63 columns `--help` puts each description under its
+  command. Tests render the main views at 60 and 80 columns.
 
 ### Security
 

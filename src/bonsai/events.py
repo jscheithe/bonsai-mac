@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import textwrap
 from dataclasses import dataclass, field
 
 from . import ui
@@ -311,30 +309,16 @@ def _lines(text) -> list[str]:
     return [l for l in (ui.safe(l).rstrip() for l in text.splitlines()) if l.strip()]
 
 
-_LIST_ITEM = re.compile(r"^(\s*(?:[-*•]|\d+[.)])\s+)")
-
-
-def _wrap(line: str, room: int) -> list[str]:
-    """One line of the agent's message, wrapped to `room` columns; a list item's
-    continuation lines start under its text."""
-    m = _LIST_ITEM.match(line)
-    indent = " " * (len(m.group(1)) if m else len(line) - len(line.lstrip()))
-    return textwrap.wrap(line, max(20, room), subsequent_indent=indent, break_on_hyphens=False,
-                         drop_whitespace=True) or [line]
-
-
-def _hard_wrap(line: str, room: int) -> list[str]:
-    """Break one line at exactly `room` columns without changing a character of it."""
-    room = max(1, room)
-    return [line[i:i + room] for i in range(0, len(line), room)] or [""]
+def _barred(bar: str, line: str, style=lambda t: t, exact: bool = False) -> list[str]:
+    """One line of text behind `bar`, wrapped (`ui.wrap`) with the bar on every line."""
+    room = max(20, ui.width() - len(PAD) - 2)
+    return [f"{PAD}{bar} {style(w)}" for w in ui.wrap(line, room, exact=exact)]
 
 
 def _message(text) -> list[str]:
     """The agent's text: every line, wrapped, never shortened. It is what the agent tells
     you (its report, an edge case it is unsure about), so none of it is left out."""
-    bar = ui.leaf("│")
-    room = ui.width() - len(PAD) - 2
-    return [f"{PAD}{bar} {w}" for l in _lines(text) for w in _wrap(l, room)]
+    return [w for l in _lines(text) for w in _barred(ui.leaf("│"), l)]
 
 
 def _thinking(text, verbose: bool) -> list[str]:
@@ -345,7 +329,7 @@ def _thinking(text, verbose: bool) -> list[str]:
         return []
     bar, room = ui.faint("∴"), ui.width() - len(PAD) - 2
     if verbose:
-        return [f"{PAD}{bar} {ui.muted(w)}" for l in lines for w in _wrap(l, room)]
+        return [w for l in lines for w in _barred(bar, l, ui.muted)]
     first, hidden, last = head_tail(lines)
     out = [f"{PAD}{bar} {ui.muted(ui.shorten(l, room))}" for l in first]
     if hidden:
@@ -374,14 +358,12 @@ def _tool_lines(part: dict, root: str, verbose: bool) -> list[str]:
     # lines wrap instead of being shortened, with the status on the last line.
     detail = ui.strip_ansi(str(detail))
     raw = detail.splitlines() or [""]
-    room = max(20, ui.width() - ui.visible_len(head))
-    tail_room = ui.visible_len(tail)
-    indent = " " * ui.visible_len(head)
+    indent = ui.visible_len(head)
     out = []
     for i, line in enumerate(raw):
-        limit = max(20, room - (tail_room if i == len(raw) - 1 else 0))
-        for piece in _hard_wrap(line, limit):
-            out.append((head if not out else indent) + piece)
+        last = i == len(raw) - 1
+        limit = max(indent + 20, ui.width() - (ui.visible_len(tail) if last else 0))
+        out += ui.wrap((head if not out else " " * indent) + line, limit, indent, exact=True)
     out[-1] += tail
     return out
 
@@ -405,7 +387,6 @@ def _tool_output(part: dict) -> list[str]:
     if not output and not diff:
         return []
     bar = ui.faint("│")
-    room = max(20, ui.width() - len(PAD) - 2)
     lines = []
     if output:
         raw = [ui.safe(l).rstrip() for l in output.splitlines()]
@@ -413,27 +394,28 @@ def _tool_output(part: dict) -> list[str]:
             raw.pop()
         while raw and not raw[0].strip():
             raw.pop(0)
-        lines += [f"{PAD}{bar} {ui.muted(piece)}" for l in raw for piece in _hard_wrap(l, room)]
+        lines += [w for l in raw for w in _barred(bar, l, ui.muted, exact=True)]
     if diff:
         if lines:
             lines.append(f"{PAD}{bar}")
         raw = [ui.safe(l).rstrip() for l in diff.splitlines()]
         while raw and not raw[-1].strip():
             raw.pop()
-        lines += [f"{PAD}{bar} {_diff_line(l)}" for l in raw]
+        lines += [w for l in raw for w in _barred(bar, l, lambda w, l=l: _diff_line(w, l), exact=True)]
     return lines
 
 
-def _diff_line(line: str) -> str:
+def _diff_line(piece: str, line: str) -> str:
+    """`piece` of a diff's `line`, coloured by the whole line's kind."""
     if line.startswith(("+++", "---", "Index:", "===")):
-        return ui.muted(line)
+        return ui.muted(piece)
     if line.startswith("+"):
-        return ui.leaf(line)
+        return ui.leaf(piece)
     if line.startswith("-"):
-        return ui.error_text(line)
+        return ui.error_text(piece)
     if line.startswith("@@"):
-        return ui.accent(line)
-    return ui.muted(line)
+        return ui.accent(piece)
+    return ui.muted(piece)
 
 
 def _session_end(ev: dict) -> list[str]:
@@ -441,36 +423,27 @@ def _session_end(ev: dict) -> list[str]:
     out = []
     outcome = ui.safe(ev.get("outcome") or "").strip()
     if outcome:
-        head_pad = "  "
         if ev.get("failed"):
-            prefix = f"{head_pad}{ui.error_text(ui.FAIL)} "
-            pieces = _wrap(outcome, ui.width() - ui.visible_len(prefix))
-            out.append(prefix + ui.safe(pieces[0]))
-            out += [" " * ui.visible_len(prefix) + ui.safe(p) for p in pieces[1:]]
+            out += _wrapped(f"  {ui.error_text(ui.FAIL)} ", outcome)
         else:
-            pieces = _wrap(outcome, ui.width() - len(head_pad))
-            out += [f"{head_pad}{ui.safe(p)}" for p in pieces]
+            out += ui.wrap(f"  {outcome}")
     rows = ev.get("rows") or []
     rows = [r for r in rows if isinstance(r, (list, tuple)) and len(r) >= 2]
     if rows:
         rows = [(ui.safe(key), value) for key, value, *_ in rows]   # the log is in the project
         pad = max(len(key) for key, _ in rows)
-        room = max(20, ui.width() - len(PAD) - pad - 2)
         for key, value in rows:
-            pieces = _wrap(str(value), room)
-            out.append(f"{PAD}{ui.muted(key.ljust(pad))}  {ui.safe(pieces[0])}")
-            out += [" " * (len(PAD) + pad + 2) + ui.safe(p) for p in pieces[1:]]
+            out += ui.wrap(f"{PAD}{ui.muted(key.ljust(pad))}  {ui.safe(value)}", indent=len(PAD) + pad + 2)
     for line in ev.get("lines") or []:
         text = ui.safe(str(line)).strip()
         if text:
-            out.append(f"{PAD}{ui.muted(text)}")
+            out += ui.wrap(f"{PAD}{ui.muted(text)}")
     return out
 
 
 def _wrapped(prefix: str, text: str, style=lambda t: t) -> list[str]:
     """`prefix` and `text` wrapped under it; continuation lines start under the text."""
-    pieces = _wrap(text, ui.width() - ui.visible_len(prefix))
-    return [prefix + style(pieces[0])] + [" " * ui.visible_len(prefix) + style(p) for p in pieces[1:]]
+    return ui.wrap(prefix + style(text), indent=ui.visible_len(prefix))
 
 
 COMPACTION_NOTE = ("context compacted — the summary may be lossy; "
@@ -494,7 +467,7 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
         text = ui.safe(ev.get("text") or "").strip()
         if not text:
             return []
-        return [f"{PAD}{ui.muted(w)}" for w in _wrap(text, ui.width() - len(PAD))]
+        return ui.wrap(f"{PAD}{ui.muted(text)}")
     if kind == "session_end":
         return _session_end(ev)
     if kind == "steer":     # a message from `bonsai steer` (or the runner's), as the agent received it
@@ -502,9 +475,7 @@ def render(ev: dict, root: str = "", verbose: bool = False) -> list[str]:
         who = "you:"
         if text.startswith(RUNNER_NOTE):
             who, text = "bonsai:", text[len(RUNNER_NOTE):].strip()
-        pieces = _wrap(text or "(empty)", ui.width() - len(PAD) - len(who) - 3)
-        return ([f"{PAD}{ui.accent('↪ ' + who)} {pieces[0]}"]
-                + [f"{PAD}{' ' * (len(who) + 3)}{p}" for p in pieces[1:]])
+        return _wrapped(f"{PAD}{ui.accent('↪ ' + who)} ", text or "(empty)")
     if kind == "text":
         if is_compaction(ev):
             return _wrapped(f"{PAD}{ui.warn_text('⟳')} ", COMPACTION_NOTE, ui.warn_text)

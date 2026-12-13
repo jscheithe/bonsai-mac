@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import argparse
 import os
-import textwrap
 import sys
 from pathlib import Path
 
 from . import __version__, kilo, server, ui
 from . import config as cfg
-from .clihelp import ARGV, HELP_COL, help_lines, incomplete_lines
+from .clihelp import ARGV, help_lines, incomplete_lines, name_rows
 from .config import Settings
 from .plan import Plan, PlanError
 
@@ -58,8 +57,8 @@ def print_help() -> None:
     ])
     for section, rows in COMMANDS:
         ui.say(f"  {ui.style(section, 'trunk')}")
-        for name, desc in rows:
-            ui.say(f"    {ui.accent(name.ljust(HELP_COL))}{desc}")
+        for line in name_rows([(ui.accent(name), desc) for name, desc in rows]):
+            ui.say(line)
         ui.say("")
     ui.say(f"  {ui.style('Examples', 'trunk')}")
     for cmd, note in EXAMPLES:
@@ -275,7 +274,7 @@ def cmd_profiles(a, s: Settings) -> int:
     narrow = room < 30
     rows = []
     for row, use in zip(cells, uses):
-        lines = textwrap.wrap(use, ui.width() - 10 if narrow else room) or [""]
+        lines = ui.wrap(use, ui.width() - 10 if narrow else room) or [""]
         if len(lines) > 2:
             lines = [lines[0], ui.shorten(" ".join(lines[1:]), ui.width() - 10 if narrow else room)]
         if narrow:

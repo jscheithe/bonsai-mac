@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import FAKE_KILO, IsolatedTest
+from helpers import FAKE_KILO, IsolatedTest, flat
 
 import bonsai.evals.analyze  # noqa: F401  (loads each part of the package)
 import bonsai.evals.authoring  # noqa: F401
@@ -158,7 +158,7 @@ class EvalTests(_EvalBase):
         self.assertEqual(rc, 1, out)                                  # the broken run.json is reported
         self.assertIn("every finished run already has a report", out)
         self.assertIn("--force rewrites", out)
-        self.assertIn(f"bonsai eval report {live.name}", out)
+        self.assertIn(f"bonsai eval report {live.name}", flat(out))
         self.assertIn(bad.name, out)
 
         bad.joinpath("run.json").unlink()                             # not a run any more
@@ -566,7 +566,7 @@ class AnalyzeManyTests(_EvalBase):
             rc, out = self.capture(evals.analyze.analyze_many, self.root, ["hello"],
                                    model="deepseek/deepseek-v4.1-flash-1017")
         self.assertEqual(rc, 1)
-        self.assertIn("did you mean: kilo/deepseek/deepseek-v4.1-flash-1017", out)
+        self.assertIn("did you mean: kilo/deepseek/deepseek-v4.1-flash-1017", flat(out))
         self.assertFalse((old / "analysis-prompt.md").exists())
         self.assertFalse((new / "analysis-prompt.md").exists())
 
@@ -1206,7 +1206,7 @@ class SuiteTests(_EvalBase):
             rc, out = self.capture(self.suites.run, self.root, "nightly", Settings.load(), assume_yes=True)
         self.assertEqual(rc, 1)
         run.assert_not_called()
-        self.assertIn("perhaps an earlier start of this suite", out)
+        self.assertIn("perhaps an earlier start of this suite", flat(out))
 
     def test_bench_lines(self):
         from bonsai import bench

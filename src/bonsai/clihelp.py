@@ -3,7 +3,6 @@ command shows instead of an error: its help, with the problems or runs it can be
 from __future__ import annotations
 
 import argparse
-import textwrap
 from pathlib import Path
 
 from . import ui
@@ -36,7 +35,7 @@ def _problem_choices(parser) -> list[str]:
             rows.append((ui.accent(name), ui.error_text(str(exc))))
     first = "parson-array-find" if "parson-array-find" in names else names[0]
     example = f"{parser.prog} {first}" + (" --dry-run" if parser.prog.endswith(" run") else "")
-    return ["", f"  {ui.style('Problems', 'trunk')}", *_rows(rows, col=max(len(n) for n in names) + 2),
+    return ["", f"  {ui.style('Problems', 'trunk')}", *name_rows(rows, col=max(len(n) for n in names) + 2),
             "", f"    {ui.muted('for example:')} {ui.accent(example)}"]
 
 
@@ -58,7 +57,7 @@ def _run_choices(parser, newest: int = 6) -> list[str]:
         rows.append((ui.accent(r.name), f"{info.get('status', '?')} · {verdict}"))
     lines = ["", f"  {ui.style('Recent runs', 'trunk')}" + (f"  {ui.muted(f'newest {newest} of {len(runs)}')}"
                                                            if len(runs) > newest else ""),
-             *_rows(rows, col=max(ui.visible_len(n) for n, _ in rows) + 2)]
+             *name_rows(rows, col=max(ui.visible_len(n) for n, _ in rows) + 2)]
     stamp = "-".join(runs[0].name.split("-")[:4])   # date and time: unique enough
     lines += ["", f"    {ui.muted('for example:')} {ui.accent(f'{parser.prog} {stamp}')}"
               f"  {ui.muted('(any unique part of a run id)')}"]
@@ -119,20 +118,19 @@ def usage_line(parser: argparse.ArgumentParser) -> str:
     return " ".join(parts + [_positional(a) for a in acts if not a.option_strings])
 
 
-def _rows(rows: list, indent: int = 4, col: int = HELP_COL) -> list[str]:
-    """Name/description rows like the top-level help, descriptions wrapped to the terminal."""
-    width, col = col, indent + col
-    room = max(30, ui.width() - col)
+def name_rows(rows: list, indent: int = 4, col: int = HELP_COL) -> list[str]:
+    """Name/description rows like the top-level help, descriptions wrapped in their column.
+    A long name gets its description on the next line; in a terminal too narrow for the
+    column, every description goes under its name."""
+    narrow = ui.width() - indent - col < 28
     out = []
     for name, desc in rows:
-        wrapped = textwrap.wrap(desc, room) or [""]
-        pad = width - ui.visible_len(name)
-        if pad < 2:                       # a long name gets the description on the next line
+        pad = col - ui.visible_len(name)
+        if narrow or pad < 2:
             out.append(" " * indent + name)
-            out += [" " * col + w for w in wrapped]
-            continue
-        out.append(" " * indent + name + " " * pad + wrapped[0])
-        out += [" " * col + w for w in wrapped[1:]]
+            out += ui.wrap(" " * (indent + (4 if narrow else col)) + desc) if desc else []
+        else:
+            out += ui.wrap(" " * indent + name + " " * pad + desc, indent=indent + col)
     return out
 
 
@@ -148,9 +146,12 @@ def _epilog(text: str) -> list[str]:
         pad = max([len(c) for c, l in zip(cmds, body) if "#" in l and len(c) <= 44] or [0])
         for cmd, line in zip(cmds, body):
             note = line[len(cmd):].strip()
-            out.append(f"    {ui.accent(cmd.ljust(pad) if note else cmd)}" + (f"  {ui.muted(note)}" if note else ""))
+            if note:     # a long comment goes on under itself
+                out += ui.wrap(f"    {ui.accent(cmd.ljust(pad))}  {ui.muted(note)}", indent=4 + max(pad, len(cmd)) + 2)
+            else:
+                out += ui.wrap(f"    {ui.accent(cmd)}")
         return out
-    return [""] + [f"  {ui.muted(w)}" for w in textwrap.wrap(" ".join(lines), ui.width() - 4)]
+    return [""] + ui.wrap("  " + ui.muted(" ".join(lines)))
 
 
 def help_lines(parser: argparse.ArgumentParser) -> list[str]:
@@ -158,20 +159,20 @@ def help_lines(parser: argparse.ArgumentParser) -> list[str]:
     out = ["", f"  {ui.style(parser.prog, 'leaf', 'bold')}"]
     if parser.description:
         desc = parser.description[:1].upper() + parser.description[1:]
-        out += [f"    {w}" for w in textwrap.wrap(desc, ui.width() - 6)]
+        out += ui.wrap("    " + desc)
     out += ["", f"  {ui.style('Usage', 'trunk')}", f"    {ui.accent(usage_line(parser))}"]
     for a in acts:
         if isinstance(a, argparse._SubParsersAction):
             out += ["", f"  {ui.style('Commands', 'trunk')}"]
-            out += _rows([(ui.accent(c.dest), c.help or "") for c in a._choices_actions])
+            out += name_rows([(ui.accent(c.dest), c.help or "") for c in a._choices_actions])
     args = [a for a in acts if not a.option_strings and not isinstance(a, argparse._SubParsersAction)]
     if args:
         out += ["", f"  {ui.style('Arguments', 'trunk')}"]
-        out += _rows([(ui.accent(_positional(a)), a.help or "") for a in args])
+        out += name_rows([(ui.accent(_positional(a)), a.help or "") for a in args])
     opts = [a for a in acts if a.option_strings]
     if opts:
         out += ["", f"  {ui.style('Options', 'trunk')}"]
-        out += _rows([(ui.accent(", ".join(a.option_strings))
+        out += name_rows([(ui.accent(", ".join(a.option_strings))
                        + (" " + ui.muted(_metavar(a)) if a.nargs != 0 else ""), a.help or "") for a in opts])
     if parser.epilog:
         out += _epilog(parser.epilog)

@@ -66,3 +66,20 @@ class IsolatedTest(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(out):
             result = fn(*args, **kw)
         return result, out.getvalue()
+
+
+def too_wide(out: str, cols: int) -> list[str]:
+    """The lines of `out` wider than `cols` columns. A line that is one word (a path or a
+    command, which ui.wrap keeps whole so that it can be copied) doesn't count."""
+    return [line for line in ui.strip_ansi(out).splitlines() if len(line) > cols and " " in line.strip()]
+
+
+def terminal(cols: int):
+    """A terminal `cols` wide for what runs inside."""
+    from unittest import mock
+    return mock.patch.dict(os.environ, {"COLUMNS": str(cols)})
+
+
+def flat(text: str) -> str:
+    """Output with its line breaks and indents gone: text to find in it may be wrapped."""
+    return " ".join(text.split())
