@@ -49,9 +49,9 @@ examples, not rates. Sources: the pass analyses in `evals/passes/dev/` and
   debugs those (C string quoting, wrong API names): 18-45% of all output in the
   parson runs of 16g-all, and the cause of all 5 context-full sessions there (and
   6 of 10 in December; the other 4 debugged inside test tasks). The checks do find
-  real bugs, so 0.5.1 plans a first test into each implementation task instead.
+  real bugs, so 0.6.0 plans a first test into each implementation task instead.
 - **Reading whole files** when nothing tells it not to: one single session read a
-  60 KB data file and had no room left (0.5.1 adds a rule).
+  60 KB data file and had no room left (0.6.0 adds a rule).
 - **Habits from other systems:** `/tmp`, GNU `sed -i`, C99 in C89 code; the
   prompt names each.
 - **Speed.** 6-9 tokens/s, 80-90% of it reasoning: a medium job takes hours.
@@ -78,7 +78,7 @@ examples, not rates. Sources: the pass analyses in `evals/passes/dev/` and
 
 - Against other models: the cloud suites (Qwen3.8 27B, Bonsai 2, DeepSeek V4.1
   Flash) haven't run yet.
-- Whether 0.5.1's planning change (a first test in each implementation task) ends
+- Whether 0.6.0's planning change (a first test in each implementation task) ends
   the throwaway checking, and what it costs in task size.
 - Vague requests: every problem but one is a precise spec, and that one
   (ledger-import-vague, suite `16g-vague-prompt`) has no run yet.

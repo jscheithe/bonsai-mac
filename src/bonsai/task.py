@@ -252,11 +252,12 @@ class ContextNudge:
     runner sends one steering message (Pi only, run_session's `nudge`): if the task is
     finished and verify passes, mark it done; otherwise checkpoint the exact next step.
 
-    In the 0.5.1 passes the agent mostly finished the check it was in first, and that
-    checking found real bugs verify couldn't see, so the message no longer says "mark
-    it done, later tasks test the rest". A steering message is a user message: the
-    server then drops the reasoning of every earlier step (--no-reasoning-preserve)
-    and reads the session again, 6-7 minutes at 25K, which frees about 8K tokens.
+    In the 16g-breadth and 16g-all passes the agent mostly finished the check it was in
+    first, and that checking found real bugs verify couldn't see, so the message no
+    longer says "mark it done, later tasks test the rest". A steering message is a user
+    message: the server then drops the reasoning of every earlier step
+    (--no-reasoning-preserve) and reads the session again, 6-7 minutes at 25K, which
+    frees about 8K tokens.
     """
 
     def __init__(self, limit: int, plan: Plan, task_id: str, share: float = NUDGE_SHARE):

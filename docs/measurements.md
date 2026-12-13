@@ -67,7 +67,7 @@ small differences rank nothing.
   as long as one session; sized to the goal, it took 40-46 minutes in 2-3 tasks.
   In December implementation tasks took a median of 10K tokens and 28 minutes,
   test tasks 6K and 17. *Finer*: every task pays a session start and a fresh
-  read of the plan. *Coarser*: more sessions fill their window. Since 0.5.1 an
+  read of the plan. *Coarser*: more sessions fill their window. Since 0.6.0 an
   implementation task adds a first test of its code, so its verify runs it: all
   five context-full sessions of the 16g-all pass were implementation tasks whose
   verify (`make`) didn't, and spent the window on throwaway check programs.

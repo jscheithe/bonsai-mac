@@ -155,7 +155,7 @@ suites need no local model.
 has runs is never renamed or deleted: it moves to `suites/legacy/`, whose first
 comment line says what replaced it. `bonsai eval list`, `report` and `info`
 still find it, and an unfinished pass can be finished; no new pass starts.
-In 0.5.1, `local-16g` became `16g-defaults` and `hard-16g` became `16g-hard`,
+In 0.6.0, `local-16g` became `16g-defaults` and `hard-16g` became `16g-hard`,
 and the cloud suites got the `cloud-` prefix; `debug-16g`, `harness-16g` and
 `next-16g` answered their questions (their passes' `analysis.md`) and were
 retired, with their benchmarks kept in `16g-profile-benchmarks` and the harness

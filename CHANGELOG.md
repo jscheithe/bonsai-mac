@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.5.1 (unreleased)
+## 0.6.0 (unreleased)
+
+0.5.1 was never tagged; runs made while it was developed record `bonsai 0.5.1`.
 
 The December passes of `local-16g`, `next-16g` and `hard-16g` analysed
 (`evals/passes/dev/*/2026-12-0*/analysis.md`): `fast` stays the task default with
@@ -107,7 +109,7 @@ and can't do.
   `max` stay experimental (`fast64` crashed the Mac), `bonsai stop` when the Mac
   gets sluggish between runs, lid open and charger in, no LM Studio app
   alongside, and one run is one sample.
-- The README's picture of `bonsai --help` is current again (0.5.1, with
+- The README's picture of `bonsai --help` is current again (0.6.0, with
   `profile add|edit|remove`).
 - A "Contribute" section in the README: run `16g-defaults`, make profiles
   (`bonsai profile add`) and suites for 24 and 32 GB Macs (or let a coding
