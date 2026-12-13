@@ -191,7 +191,7 @@ bonsai eval report debug-16g --pass legacy   # a given pass
 `report.md` is tables only and can be rewritten at any time. What the pass
 found, and which defaults it supports, goes in `analysis.md` next to it,
 written by you or a model; bonsai never touches it. Examples:
-`passes/debug-16g/legacy/analysis.md`, and the interim one for
+`passes/dev/debug-16g/legacy/analysis.md`, and the interim one for
 `harness-16g`. Check claims against the logs before acting on them, a model's
 analysis especially: in debug-16g the per-run AI analyses were mostly right but
 miscounted start-up time and misnamed one leak's cause.

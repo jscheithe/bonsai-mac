@@ -3,7 +3,7 @@
 ## 0.5.1 (unreleased)
 
 The December passes of `local-16g`, `next-16g` and `hard-16g` analysed
-(`evals/passes/*/2026-12-0*/analysis.md`): `fast` stays the task default with
+(`evals/passes/dev/*/2026-12-0*/analysis.md`): `fast` stays the task default with
 Pi, `lite` works as a task profile, a 1K reasoning budget and low effort save
 nothing, and `fast64` stays experimental (it crashed the Mac on the hard
 problem, most likely together with a moving wallpaper's video buffers).
@@ -12,7 +12,7 @@ names and one to start with (`16g-defaults`), `bonsai eval list <problem|suite>`
 of every run (`bonsai eval summary`), and a README with tips for 16 GB and
 how to contribute results from other Macs.
 
-Then the `16g-breadth` and `16g-all` passes (`evals/passes/16g-*/`): the four
+Then the `16g-breadth` and `16g-all` passes (`evals/passes/dev/16g-*/`): the four
 new problems work on macOS, `fast` holds, and every session that filled its
 context was an implementation task checking its untested code with throwaway
 programs, so an implementation task now adds a first test of its code. The

@@ -51,5 +51,8 @@ runs):
   (`evals/problems/parson-*/PROMPT.md`): written for single sessions, they list
   the tests to write and so hand T0 its plan. Every behaviour a hidden test
   checks must stay in the prompt.
+- Done already: every result from before is in `runs/dev/`, `passes/dev/` and
+  `benches/dev/`, so each suite's next pass starts fresh and `runs/README.md`
+  shows only the clean runs.
 
 Then don't change problems between passes.

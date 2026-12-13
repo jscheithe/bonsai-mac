@@ -4,8 +4,8 @@ Ternary Bonsai 2.5 27B on one 16 GB M1 Pro, bonsai 0.5.x with Pi, `bonsai task`
 on `fast` (48K, f16 cache) unless noted. "Can" means an unattended run passes
 checks the agent never saw. Most lines are one or two runs, and identical runs
 have differed by 2 hours and a few hidden tests, so read the numbers as
-examples, not rates. Sources: the pass analyses in `evals/passes/` and
-[`runs/README.md`](runs/README.md).
+examples, not rates. Sources: the pass analyses in `evals/passes/dev/` and
+[`runs/dev/README.md`](runs/dev/README.md).
 
 ## The problems
 

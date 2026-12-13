@@ -9,7 +9,7 @@ it includes ~2 GB that macOS wires anyway. Numbers vary from run to run. Run
 ## The defaults and why
 
 Each setting, what it is, why, and what the other values cost. "December" means
-the eval passes of 2-9 December 2026 (`evals/passes/`); one run each unless
+the eval passes of 2-9 December 2026 (`evals/passes/dev/`); one run each unless
 noted, and two identical runs have differed by 35K output tokens and 1.7 h, so
 small differences rank nothing.
 
@@ -155,7 +155,7 @@ experimental.
 
 ### Decode speed by KV type (debug-16g suite)
 
-The `debug-16g` suite's benchmarks (`evals/benches/debug-16g/`, December 2026, with the
+The `debug-16g` suite's benchmarks (`evals/benches/dev/debug-16g/`, December 2026, with the
 host caches off) show that the slowdown with context comes mostly from the
 quantized KV cache. f16 hardly slows down; q8_0 slows down the most. Prefill
 speed is the same for all three.
@@ -180,8 +180,8 @@ cache. In a task run, add up to 0.9 GiB of context checkpoints.
 ## What the eval suites showed (December 2026)
 
 Two suites on a 16 GB M1 Pro, all on `parson-json-pointer` (multi-session
-unless noted). The write-ups are in `evals/passes/debug-16g/legacy/analysis.md`
-and `evals/passes/harness-16g/<pass>/analysis.md`; the tables in the
+unless noted). The write-ups are in `evals/passes/dev/debug-16g/legacy/analysis.md`
+and `evals/passes/dev/harness-16g/<pass>/analysis.md`; the tables in the
 `report.md` next to them.
 
 - **Wall time is model time.** About 75% generating, 25% reading prompts,
@@ -236,7 +236,7 @@ and `evals/passes/harness-16g/<pass>/analysis.md`; the tables in the
   slower than `fast` and crashed the Mac on the hard problem. The ten sessions
   that filled their context all ran checks beyond their task, six after the
   task's verify command had passed. Write-ups:
-  `evals/passes/{local,next,hard}-16g/2026-12-0*/analysis.md`.
+  `evals/passes/dev/{local,next,hard}-16g/2026-12-0*/analysis.md`.
 - **Second round (16g-breadth, 16g-all; Pi on `fast`, 0.5.1).** The four new
   problems work on macOS; a single session did signup-a11y in 1.2 h, the loop in
   3.3-3.5 h, with the same score. Repeats: json-pointer 3.6 h (44/44), json-patch

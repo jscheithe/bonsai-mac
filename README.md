@@ -110,7 +110,7 @@ From unattended runs scored by hidden checks on one 16 GB M1 Pro
 ## Tips and tricks
 
 What we learned running a 27B model on a 16 GB Mac for days on end; the numbers are in
-[measurements](docs/measurements.md) and the pass analyses in [evals/passes/](evals/passes/).
+[measurements](docs/measurements.md) and the pass analyses in [evals/passes/dev/](evals/passes/dev/).
 
 - **Reboot before a long run and close other apps.** Model memory can't be swapped: past ~13.8 GB
   wired macOS stalls or panics instead of slowing down. Swap and compressed memory carry over
