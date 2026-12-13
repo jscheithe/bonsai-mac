@@ -12,6 +12,14 @@ names and one to start with (`16g-defaults`), `bonsai eval list <problem|suite>`
 of every run (`bonsai eval summary`), and a README with tips for 16 GB and
 how to contribute results from other Macs.
 
+Then the `16g-breadth` and `16g-all` passes (`evals/passes/16g-*/`): the four
+new problems work on macOS, `fast` holds, and every session that filled its
+context was an implementation task checking its untested code with throwaway
+programs, so an implementation task now adds a first test of its code. The
+nudge was mostly not followed; what it did was make the server drop the
+session's older reasoning. `evals/capabilities.md` sums up what the model can
+and can't do.
+
 ### Upgrading
 
 - Suites were renamed: `local-16g` is now `16g-defaults`, `hard-16g` is
@@ -71,6 +79,13 @@ how to contribute results from other Macs.
   pull request; it links the runs summary. New problems, harness support,
   fixes and reports are welcome too.
 
+- `AGENTS.md` (and `CLAUDE.md`, which points to it): the checks every commit
+  passes, why the task setup changes only with evidence, and how to write docs
+  and analyses: concise but not superficial, claims from the raw logs, one run
+  is one sample.
+- The guide and measurements explain what a steering message costs: the server
+  reads the whole session again (see "The task loop").
+
 ### The worker prompt
 
 - It names the folder for throwaway files: the session's private temp folder
@@ -78,6 +93,20 @@ how to contribute results from other Macs.
   41 times in 33 of 121 Pi sessions, each time after generating the whole file,
   then wrote the file again into the project, where three runs committed it.
 - One line on macOS: `sed -i` needs `''` (13 `sed` errors in the same sessions).
+- A task's verify command runs what the task changed, and a task that
+  implements code adds a first test of it to the project's suite (a smoke test
+  is enough); later test tasks complete the tests. A line asks for tests
+  instead of throwaway programs. In 16g-all, all five context-full sessions
+  were implementation tasks whose verify (`make`) didn't run the new function:
+  they wrote throwaway C programs and debugged those until the window was full
+  (18-45% of all output in the parson runs), and later tasks wrote the same
+  checks again as tests. orderdesk's plan paired each module with its tests
+  and had neither. The example plan follows the rule, the plan's policy says
+  it, and the rest of the prompt says the same in fewer words.
+- `bonsai code` and single eval sessions with Pi get a few lines of their own:
+  the window size, check a file's size before reading it and read large files
+  in parts, the scratch folder, `sed -i ''`. A single sqlite-reports session
+  read a 60 KB data file whole and had no room left to work.
 
 ### The task loop
 
@@ -89,11 +118,18 @@ how to contribute results from other Macs.
   every Kilo run rewrites bonsai's agent files when this version's differ, so
   prompt changes reach Kilo without `bonsai setup`.
 - With Pi, a session past 80% of its context limit gets one steering message
-  from bonsai (`↪ bonsai:`): run the task's verify command and mark the task
-  done if it passes, otherwise checkpoint the exact next step. The agent can't
-  see its context; in the December runs none of the ten sessions that filled it
-  had checkpointed in their last 13-35K tokens, and six had passed their verify
-  command long before. `iterations.jsonl` records `nudged` per session.
+  from bonsai (`↪ bonsai:`): if the task is finished and its verify command
+  passes, mark it done, otherwise checkpoint the exact next step. The agent
+  can't see its context; in the December runs none of the ten sessions that
+  filled it had checkpointed in their last 13-35K tokens. `iterations.jsonl`
+  records `nudged` per session. In 16g-all the agent mostly finished its
+  current check first, and in at least 4 sessions that check found a real bug
+  `make` couldn't see, so the message no longer adds "the tasks after it test
+  the rest". Like any steering message it makes the server drop the session's
+  older reasoning and read it again: 6-7 minutes, about 8K tokens freed, which
+  let 5 tasks finish (docs/measurements.md, "Steering re-reads the session").
+- A task session's status line shows its context against where bonsai ends it
+  (`ctx 36.5K/43.0K`), not the window, so the nudge comes at 80% there too.
 
 - A task that fills its context twice in a row gets a session that only
   re-plans it: run its verify command, mark it done if that passes and add what
@@ -222,8 +258,20 @@ how to contribute results from other Macs.
   README shows a sparse checkout without other people's logs (6 instead of
   37 MiB). `.gitattributes` marks logs, benchmarks and analysis bundles as
   generated, so GitHub collapses them in pull requests.
-- `evals/capabilities-draft.md`: the outline of "What Bonsai 2.5 can and
-  can't do with bonsai-mac", to be completed after runs of the new problems.
+- `evals/capabilities.md`: what Bonsai 2.5 can and can't do with bonsai-mac,
+  from the eight problems' runs; the README has a short version.
+- Pi single runs' logs were never scrubbed (bonsai took Pi's `.bonsai/harness/`
+  folder in the working copy for a task run), so the home path stayed in them,
+  and every absolute path into the run's own working copy,
+  `evals/runs/<run>/repo`, counted as possible access to hidden checks: 7, 38
+  and 12 in 16g-breadth's single runs, none real. Logs are always scrubbed now,
+  the integrity scan reads the run's own working copy as `<repo>`, a check's
+  summary comes from its scrubbed output, and the six affected runs were
+  rewritten.
+- Problems no longer name a profile: a run takes `bonsai task`'s default for
+  its harness (`fast` with Pi, `long` with Kilo). Suites name theirs, so their
+  runs don't change. orderdesk-refactor's prompt now says that `PricingRule()`
+  takes no arguments, which its hidden tests rely on.
 
 ## 0.5.0 (2026-12-07)
 
