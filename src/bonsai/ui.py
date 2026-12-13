@@ -184,12 +184,16 @@ def table(headers: Sequence[str], rows: Iterable[Sequence[str]], align: str = ""
 
     If it is wider than the terminal, the columns in `shrink` (in that order) give up width:
     their cells lose their middle, keeping at least `keep_start` characters at the start
-    (e.g. a run name's date and time). Whatever still doesn't fit is cut at the end."""
-    rows = [list(map(str, r)) for r in rows]
+    (e.g. a run name's date and time). Whatever still doesn't fit is cut at the end.
+    A row that is a plain string is a heading over the rows after it: printed as it is, it
+    takes no part in the column widths."""
+    rows = [r if isinstance(r, str) else list(map(str, r)) for r in rows]
     cols = len(headers)
-    rows = [r + [""] * (cols - len(r)) for r in rows]
+    rows = [r if isinstance(r, str) else r + [""] * (cols - len(r)) for r in rows]
     widths = [visible_len(h) for h in headers]
     for r in rows:
+        if isinstance(r, str):
+            continue
         for i, cell in enumerate(r):
             widths[i] = max(widths[i], visible_len(cell))
     total = indent + sum(widths) + 2 * (cols - 1)
@@ -201,7 +205,7 @@ def table(headers: Sequence[str], rows: Iterable[Sequence[str]], align: str = ""
         new = max(floor, widths[col] - over)
         if new < widths[col]:
             for r in rows:
-                if visible_len(r[col]) > new:
+                if not isinstance(r, str) and visible_len(r[col]) > new:
                     plain = strip_ansi(r[col])
                     cut = middle(plain, new, keep_start)
                     r[col] = r[col].replace(plain, cut) if plain in r[col] else cut
@@ -220,7 +224,7 @@ def table(headers: Sequence[str], rows: Iterable[Sequence[str]], align: str = ""
 
     _emit(fmt(headers, head=True))
     for r in rows:
-        _emit(fmt(r))
+        _emit(clip(" " * indent + r) if isinstance(r, str) else fmt(r))
 
 
 def confirm(question: str, default: bool = False, assume_yes: bool = False) -> bool:

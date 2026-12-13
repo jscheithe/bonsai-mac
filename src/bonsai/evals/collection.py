@@ -263,7 +263,7 @@ def overview(root: Path, settings: Settings) -> int:
                   ("bonsai eval list", "runs and their results; report.md in each run folder")]
     if suite_bits:
         name = suites.names(root)[0]    # the first choice first
-        steps += [(f"bonsai eval info {name}", "a planned series of runs, and what it compares"),
+        steps += [(f"bonsai eval list {name}", "a planned series of runs, and what it compares"),
                   (f"bonsai eval run {name}", "work through it; Ctrl-C stops, the same command continues")]
     if not problems:
         steps += [("bonsai eval new <name> --repo <git url>", "create the first problem")]
@@ -284,10 +284,12 @@ def list_runs(root: Path, settings: Settings | None = None) -> int:
     ui.title(f"Evals  {ui.muted(ui.home_path(root))}")
     ui.heading("Problems")
     pad = max((len(t) for t in problems), default=0)
+    room = max(30, min(ui.width(), 140) - 4 - pad - 2)
     for t in problems:
         _, spec = load_problem(root, t)
-        ui.say(f"    {ui.accent(t.ljust(pad))}  {spec.get('description', '')}")
+        ui.say(f"    {ui.accent(t.ljust(pad))}  {ui.shorten(spec.get('description', ''), room)}")
     if problems:
+        ui.hint("one problem, its checks, prompt and results:  bonsai eval list <problem>")
         ui.hint("run:  bonsai eval run <problem>                  multi-session (bonsai task loop)")
         ui.hint("      bonsai eval run <problem> --mode single    one long agent session")
     from . import suites

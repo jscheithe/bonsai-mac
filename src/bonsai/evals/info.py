@@ -1,10 +1,8 @@
-"""`bonsai eval info [problem|suite]`: what a problem or a suite is, from its own files.
+"""`bonsai eval list <problem>`: what a problem is, from its own files.
 
 Everything shown is read from what is already there: problem.json, PROMPT.md and the
-check/ folder of a problem, the comment lines of a suite file (its description and the
-heading above each group of lines), its `profile` and `price` lines, and run.json of the
-runs that exist. Nothing is run and nothing is written. Without a name: every problem
-and suite in one line each.
+check/ folder of the problem, the suites that name it, and run.json of the runs that
+exist. Nothing is run and nothing is written. A suite is shown by suites.list_suite.
 """
 from __future__ import annotations
 
@@ -16,30 +14,11 @@ from pathlib import Path
 from .. import ui
 from ..config import Settings, machine_tag_of
 from . import suites
-from .collection import EvalError, load_problem, problem_names, read_info, run_dirs
+from .collection import EvalError, load_problem, read_info, run_dirs
 
 DIFFICULTY = re.compile(r"^(easy|medium|hard|easy-medium|medium-hard|easy to medium|medium to large)\s*:\s*",
                         re.I)
 SUMMARY_COUNTS = re.compile(r"(\d+) passed(?:, (\d+) failed)?")
-
-
-def first_sentence(lines: list[str], limit: int = 90) -> str:
-    """The first sentence of a comment block (its lines up to the first blank one), cut at a
-    word with '…' past `limit` characters."""
-    block = []
-    for line in lines:
-        if not line.strip():
-            break
-        block.append(line.strip())
-    text = " ".join(block)
-    m = re.search(r"[.?!](\s|$)", text)
-    text = text[:m.start() + 1] if m else text
-    if len(text) <= limit:
-        return text
-    cut = text[:limit - 1]
-    if text[limit - 1] != " ":       # mid-word: drop the partial word
-        cut = cut.rsplit(" ", 1)[0]
-    return cut.rstrip(",;: ") + " …"
 
 
 def _wrap(text: str, indent: int = 4) -> None:
@@ -142,6 +121,7 @@ def _used_by(root: Path, name: str, settings: Settings) -> list[str]:
 
 
 def problem_info(root: Path, name: str, settings: Settings) -> int:
+    """`bonsai eval list <problem>`."""
     pdir, spec = load_problem(root, name)
     level, what = _split_description(spec.get("description", ""))
     ui.title(f"problem {name}" + (f"  {ui.muted(level)}" if level else ""))
@@ -184,191 +164,3 @@ def problem_info(root: Path, name: str, settings: Settings) -> int:
     ui.hint(f"try it:  bonsai eval run {name} --dry-run      validate its checks:  bonsai eval check {name}")
     ui.say("")
     return 0
-
-
-# --------------------------------------------------------------------------
-# Suites
-
-def _heading(block: list[str]) -> str:
-    """A comment block above suite lines as a heading: its first sentence, without its number."""
-    return first_sentence([re.sub(r"^\(?\d+[.)]\s*", "", block[0]), *block[1:]], 100)
-
-
-def _sections(path: Path) -> dict[int, str]:
-    """The heading of each line: the first line of the comment block above it, without its
-    number ('# 1. Speed and memory …' → 'Speed and memory …'). The block at the top of the file
-    is the suite's description, not a heading."""
-    lines = path.read_text().splitlines()
-    out, heading, block, top = {}, "", [], True
-    for n, raw in enumerate(lines, 1):
-        text = raw.strip()
-        if text.startswith("#"):
-            block.append(text.lstrip("#").strip())
-            continue
-        if not text:
-            if top and block:
-                top = False         # the description ends at the first blank line after it
-            elif block:
-                heading = _heading(block)
-            block = []
-            continue
-        if block and not top:
-            heading = _heading(block)
-        top, block = False, []
-        if not text.startswith(("profile ", "price ")):
-            out[n] = heading
-    return out
-
-
-def _span(minutes: float) -> str:
-    """90 → '1.5 h', 26 → '26 min'."""
-    return f"{minutes / 60:.3g} h" if minutes >= 60 else f"{minutes:.0f} min"
-
-
-def _limit(root: Path, e: suites.Entry) -> float:
-    return suites._limit_minutes(root, e)
-
-
-def suite_info(root: Path, name: str, settings: Settings) -> int:
-    suite = suites.parse(root, name, settings, check_models=False)
-    path = suites.suite_file(root, name)
-    tags = [f"{len(suite.entries)} lines"]
-    if suite.retired:
-        tags.insert(0, ui.warn_text("retired"))
-    if name == suites.FIRST:
-        tags.insert(0, ui.leaf(START))
-    ui.title(f"suite {name}  " + "  ".join(tags[:-1] + [ui.muted(tags[-1])]))
-    about = [line for line in suite.about
-             if not re.match(r"(Start or continue|Progress|Share the results):\s+bonsai eval\b", line)]
-    about = [line for i, line in enumerate(about) if line.strip() or (i and about[i - 1].strip())]
-    while about and not about[-1].strip():
-        about.pop()
-    for line in about:
-        ui.say(ui.clip("    " + line if line.strip() else ""))
-    sections = _sections(path)
-    ui.heading("Lines")
-    groups: list[tuple[str, list]] = []
-    for i, e in enumerate(suite.entries, 1):
-        heading = sections.get(e.line, "")
-        if not groups or heading != groups[-1][0]:
-            groups.append((heading, []))
-        if e.kind == "bench":
-            row = [str(i), "bench", "", e.profile, ", ".join(suites._k(x) for x in e.size_list) + " tokens"]
-        else:
-            extra = [f"effort {e.variant}"] if e.variant != "high" else []
-            if e.no_compact:
-                extra.append("no compaction")
-            extra.append("≤ " + _span(_limit(root, e)))
-            row = [str(i), e.problem, e.mode, e.who, e.error or ", ".join(extra)]
-        groups[-1][1].append((row, bool(e.error)))
-    widths = [max(len(r[c]) for _, rows in groups for r, _ in rows) for c in range(4)]
-    for g, (heading, rows) in enumerate(groups):
-        if heading:
-            if g:
-                ui.say("")
-            ui.say(ui.clip("    " + ui.style(heading, "trunk")))
-        for (n, what, mode, who, extra), bad in rows:
-            ui.say(ui.clip(f"    {ui.muted(n.rjust(widths[0]))}  {ui.accent(what.ljust(widths[1]))}  "
-                           f"{mode.ljust(widths[2])}  {who.ljust(widths[3])}  "
-                           + (ui.error_text(extra) if bad else ui.muted(extra))))
-    facts = []
-    runs = [e for e in suite.entries if e.kind != "bench" and not e.error]
-    benches = [e for e in suite.entries if e.kind == "bench" and not e.error]
-    if benches:
-        facts.append(("benchmarks", f"{len(benches)}, about "
-                      + _span(sum(suites.bench_minutes(suite, e) for e in benches))))
-    if runs:
-        facts.append(("agent runs", f"{len(runs)}, at most {_span(sum(_limit(root, e) for e in runs))} "
-                      "together (their time limits)"))
-    for pname, p in suite.profiles.items():
-        facts.append((f"profile {pname}", f"{ui.ctx(p.context)} · {p.kv} KV · ~{p.wired_gb:g} GB wired"
-                      + (f" · -ub {p.ubatch}" if p.ubatch else "")))
-    for model, price in suite.prices.items():
-        cache = f", cached ${price.cache_read:g}" if price.cache_read is not None else ""
-        facts.append(("price", f"{model}: ${price.input:g} in, ${price.output:g} out{cache} per million tokens"))
-    passes = suites.read_passes(root, name)
-    if passes:
-        latest = passes[0]
-        status = suites.pass_status(root, latest) if latest.id != suites.LEGACY else "before passes had ids"
-        facts.append(("passes", f"{len(passes)}; latest {latest.id} ({status})"))
-        for r in passes:
-            for fname in ("analysis.md", "report.md"):
-                doc = suites.passes_dir(root, name) / r.id / fname
-                if doc.is_file():
-                    facts.append(("written up" if fname == "analysis.md" else "report",
-                                  ui.home_path(doc)))
-                    break
-            else:
-                continue
-            break
-    facts.append(("file", ui.home_path(path)))
-    ui.heading("About")
-    ui.kv(facts)
-    for error in suite.errors:
-        ui.warn(error)
-    ui.say("")
-    if suite.retired:
-        ui.hint(f"retired: its runs and passes stay readable;  bonsai eval list {name}")
-    else:
-        ui.hint(f"what is done:  bonsai eval list {name}      start or continue:  bonsai eval run {name}")
-    ui.say("")
-    return 0
-
-
-# --------------------------------------------------------------------------
-
-def _rows(rows: list[tuple[str, str, str]]) -> None:
-    """name, a short tag, a description cut to the terminal's width."""
-    if not rows:
-        ui.hint("none yet")
-        return
-    w0 = max(len(r[0]) for r in rows)
-    w1 = max(len(r[1]) for r in rows)
-    room = max(30, min(ui.width(), 140) - 4 - w0 - 2 - (w1 + 2 if w1 else 0))
-    for name, tag, what in rows:
-        tag_text = (ui.leaf(tag.ljust(w1)) if tag == START else ui.muted(tag.ljust(w1))) + "  " if w1 else ""
-        ui.say(f"    {ui.accent(name.ljust(w0))}  {tag_text}{ui.muted(ui.shorten(what, room))}")
-
-
-START = "start here"
-
-
-def catalogue(root: Path, settings: Settings) -> int:
-    """Every problem and suite, one line each."""
-    ui.title(f"Evals  {ui.muted(ui.home_path(root))}")
-    ui.heading("Problems")
-    rows = []
-    for name in problem_names(root):
-        _, spec = load_problem(root, name)
-        level, what = _split_description(spec.get("description", ""))
-        rows.append((name, level, what))
-    _rows(rows)
-    ui.heading("Suites")
-    rows = []
-    for name in suites.names(root):
-        try:
-            about = suites._about(suites.suite_file(root, name).read_text().splitlines())
-        except OSError:
-            about = []
-        rows.append((name, START if name == suites.FIRST else "", first_sentence(about, 200)))
-    _rows(rows)
-    retired = suites.retired_names(root)
-    if retired:
-        ui.hint("retired: " + ", ".join(retired))
-    ui.say("")
-    ui.hint("more on one:  bonsai eval info <problem|suite>")
-    ui.say("")
-    return 0
-
-
-def info(root: Path, name: str, settings: Settings) -> int:
-    if not name:
-        return catalogue(root, settings)
-    is_suite, is_problem = suites.exists(root, name), name in problem_names(root)
-    if is_suite and is_problem:
-        raise EvalError(f"`{name}` is both a problem and a suite; rename one of them")
-    if is_suite:
-        return suite_info(root, name, settings)
-    if is_problem:
-        return problem_info(root, name, settings)
-    raise EvalError(f"no problem or suite `{name}`; see: bonsai eval info")

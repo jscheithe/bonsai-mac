@@ -141,7 +141,7 @@ Results from other Macs help most: every number here so far comes from one 16 GB
 
 1. **Run the first suite.** In a clone (`git clone https://github.com/jscheithe/bonsai-mac`),
    install from it (`uv tool install --editable . --force`) and run `bonsai eval run 16g-defaults`:
-   one night of the defaults, comparable across Macs. `bonsai eval info` lists the other suites.
+   one night of the defaults, comparable across Macs. `bonsai eval list` lists the other suites.
 2. **Make suites for your Mac.** With 24 or 32 GB, larger windows and f16 caches become possible:
    add profiles with `bonsai profile add` (or `profile` lines in a suite), benchmark them (`bench`
    lines, like `16g-profiles`), and copy a suite to your size, say `16g-defaults.txt` to

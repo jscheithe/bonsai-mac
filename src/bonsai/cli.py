@@ -33,7 +33,7 @@ COMMANDS = [
     ]),
     ("Measure", [
         ("bench [profile…]", "speed and memory of each profile on this Mac"),
-        ("eval info|list|run|…", "repeatable agent runs and suites of them (see evals/)"),
+        ("eval list|run|report|…", "repeatable agent runs and suites of them (see evals/)"),
     ]),
     ("Maintenance", [
         ("completion zsh|bash", "tab completion for your shell (setup offers it)"),
@@ -477,14 +477,20 @@ def cmd_eval(a, s: Settings) -> int:
         if not a.eval_cmd:
             return collection.overview(root, s)
         if a.eval_cmd == "list":
-            if a.name:
-                return suites.list_suite(root, a.name, s, pass_ref=a.pass_ref or "")
-            if a.pass_ref:
+            is_suite = bool(a.name) and suites.exists(root, a.name)
+            if a.pass_ref and not is_suite:
                 raise EvalError("--pass goes with a suite: bonsai eval list <suite> --pass <pass>")
-            return collection.list_runs(root, s)
-        if a.eval_cmd == "info":
-            from .evals import info
-            return info.info(root, a.name or "", s)
+            if not a.name:
+                return collection.list_runs(root, s)
+            is_problem = a.name in collection.problem_names(root)
+            if is_suite and is_problem:
+                raise EvalError(f"`{a.name}` is both a problem and a suite; rename one of them")
+            if is_suite:
+                return suites.list_suite(root, a.name, s, pass_ref=a.pass_ref or "")
+            if is_problem:
+                from .evals import info
+                return info.problem_info(root, a.name, s)
+            raise EvalError(f"no problem or suite `{a.name}`; see: bonsai eval list")
         if a.eval_cmd == "summary":
             from .evals import summary
             return summary.write(root, check=a.check)
@@ -744,19 +750,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("eval", cmd_eval, "Repeatable agent runs collected in evals/runs/ for later analysis.")
     sp.add_argument("--evals", metavar="DIR", help="evals directory (default: ./evals or the nearest parent)")
     esub = sp.add_subparsers(dest="eval_cmd", parser_class=_Parser)
-    e = esub.add_parser("list", help="problems, suites and runs; with a suite: its lines and passes",
-                        epilog="examples:\n  bonsai eval list                    # everything\n"
-                               "  bonsai eval list 16g-defaults       # its lines in the latest pass, and every pass\n"
-                               "  bonsai eval list 16g-defaults --pass 1300  # an earlier pass",
-                        formatter_class=argparse.RawDescriptionHelpFormatter)
-    e.add_argument("name", nargs="?", metavar="suite", help="a suite (see `bonsai eval list`)")
-    e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="with a suite: this pass (an id or unique part)")
-    e = esub.add_parser("info", help="what a problem or suite is: its description, lines, checks and results",
-                        epilog="examples:\n  bonsai eval info                     # every problem and suite, one line each\n"
-                               "  bonsai eval info 16g-defaults        # a suite: what it compares, its lines by section\n"
-                               "  bonsai eval info parson-json-pointer # a problem: source, checks, prompt, results",
+    e = esub.add_parser("list", help="problems, suites and runs; one problem or suite: what it is, its runs",
+                        epilog="examples:\n  bonsai eval list                     # every problem, suite and run\n"
+                               "  bonsai eval list 16g-defaults        # a suite: what it compares, its lines by\n"
+                               "                                       # section in the latest pass, every pass\n"
+                               "  bonsai eval list 16g-defaults --pass 1300  # an earlier pass\n"
+                               "  bonsai eval list parson-json-pointer # a problem: source, checks, prompt, results",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("name", nargs="?", metavar="problem|suite", help="a problem or suite (see `bonsai eval list`)")
+    e.add_argument("--pass", dest="pass_ref", metavar="PASS", help="with a suite: this pass (an id or unique part)")
     e = esub.add_parser("summary", help="every run and benchmark in one page, by machine: evals/runs/README.md",
                         epilog="examples:\n  bonsai eval summary           # rewrite evals/runs/README.md\n"
                                "  bonsai eval summary --check   # is it up to date? (exit 1 if not)",

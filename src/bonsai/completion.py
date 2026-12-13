@@ -199,9 +199,7 @@ PATHS = {"dir": "__dirs__", "evals": "__dirs__", "model_dir": "__dirs__", "again
 def _values(action: argparse.Action, words: list[str], parser: argparse.ArgumentParser) -> list | str:
     if action.dest in PATHS:
         return PATHS[action.dest]
-    if parser.prog == "bonsai eval list" and action.dest == "name":
-        return _suites(words)
-    if parser.prog in ("bonsai eval run", "bonsai eval report", "bonsai eval info") and action.dest in ("name", "run"):
+    if parser.prog in ("bonsai eval run", "bonsai eval report", "bonsai eval list") and action.dest in ("name", "run"):
         both = _suites(words) + (_runs(words) if parser.prog.endswith("report") else _problems(words))
         return both
     if action.dest in DYNAMIC:

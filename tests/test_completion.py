@@ -47,7 +47,7 @@ class CompletionTests(IsolatedTest):
     def test_names_bonsai_knows(self):
         ev = ["eval", "--evals", str(self.root)]
         self.assertEqual(self.complete(*ev, "run", ""), [["nightly", "Every night"], ["demo-one", "the first"]])
-        self.assertEqual(self.names(*ev, "list", ""), ["nightly"])
+        self.assertEqual(self.names(*ev, "list", ""), ["nightly", "demo-one"])   # suites and problems
         self.assertIn(["nightly", "Every night"], self.complete(*ev, "report", "n"))
         self.assertEqual(self.names(*ev, "report", "2026"), ["2026-01-02-0304-demo-one-single-long"])
         self.assertIn("long", self.names("start", ""))

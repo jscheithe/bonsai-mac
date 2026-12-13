@@ -33,7 +33,7 @@ pass: `bonsai eval run <suite>` after the pass finished starts a new pass, which
 tries it again.
 
 Runs and passes record their suite's name, so a suite that has runs is never renamed
-or deleted: it moves to suites/legacy/, where `bonsai eval list`, `report` and `info`
+or deleted: it moves to suites/legacy/, where `bonsai eval list` and `report`
 still find it and an unfinished pass can be finished, but no new pass starts.
 """
 from __future__ import annotations
@@ -606,7 +606,67 @@ def _k(n: int) -> str:
     return f"{n / 1000:g}K" if n >= 1000 else str(n)
 
 
+def first_sentence(lines: list[str], limit: int = 90) -> str:
+    """The first sentence of a comment block (its lines up to the first blank one), cut at a
+    word with '…' past `limit` characters."""
+    block = []
+    for line in lines:
+        if not line.strip():
+            break
+        block.append(line.strip())
+    text = " ".join(block)
+    m = re.search(r"[.?!](\s|$)", text)
+    text = text[:m.start() + 1] if m else text
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1]
+    if text[limit - 1] != " ":       # mid-word: drop the partial word
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(",;: ") + " …"
+
+
+def _heading(block: list[str]) -> str:
+    """A comment block above suite lines as a heading: its first sentence, without its number."""
+    return first_sentence([re.sub(r"^\(?\d+[.)]\s*", "", block[0]), *block[1:]], 100)
+
+
+def _sections(path: Path) -> dict[int, str]:
+    """The heading of each line: the first line of the comment block above it, without its
+    number ('# 1. Speed and memory …' → 'Speed and memory …'). The block at the top of the file
+    is the suite's description, not a heading."""
+    lines = path.read_text().splitlines()
+    out, heading, block, top = {}, "", [], True
+    for n, raw in enumerate(lines, 1):
+        text = raw.strip()
+        if text.startswith("#"):
+            block.append(text.lstrip("#").strip())
+            continue
+        if not text:
+            if top and block:
+                top = False         # the description ends at the first blank line after it
+            elif block:
+                heading = _heading(block)
+            block = []
+            continue
+        if block and not top:
+            heading = _heading(block)
+        top, block = False, []
+        if not text.startswith(("profile ", "price ")):
+            out[n] = heading
+    return out
+
+
+def _span(minutes: float) -> str:
+    """90 → '1.5 h', 26 → '26 min'."""
+    return f"{minutes / 60:.3g} h" if minutes >= 60 else f"{minutes:.0f} min"
+
+
+START = "start here"
+
+
 def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
+    """A suite's lines in one pass: the comment above each group of lines as its heading,
+    each line's state, time and result, and for a line still to run its time limit."""
     entries = suite.entries
     done = suite.done
     bits = [f"{done}/{len(entries)} done"]
@@ -614,11 +674,15 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
         bits.append(f"{suite.failed} failed")
     if suite.run is not None and suite.run.id != LEGACY:
         bits.append(suite.run.id)
-    ui.title(f"suite {suite.name}  {ui.muted(' · '.join(bits))}")
+    tags = [ui.warn_text("retired")] if suite.retired else []
+    if suite.name == FIRST:
+        tags.append(ui.leaf(START))
+    ui.title(f"suite {suite.name}  " + "  ".join(tags + [ui.muted(' · '.join(bits))]))
     if about and suite.about:
         # The suite file's own "Start or continue: bonsai eval …" lines: bonsai shows
         # the command at the end, so they would only repeat it.
-        text = [l for l in suite.about if not re.match(r"(Start or continue|Progress):\s+bonsai eval\b", l)]
+        text = [l for l in suite.about
+                if not re.match(r"(Start or continue|Progress|Share the results):\s+bonsai eval\b", l)]
         text = [l for i, l in enumerate(text) if l.strip() or (i and text[i - 1].strip())]
         while text and not text[-1].strip():
             text.pop()
@@ -631,8 +695,20 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
     if suite.root is not None:
         from .collection import run_dirs
         names |= {r.name for r in run_dirs(suite.root)}
-    rows = []
+    sections = {}
+    if suite.root is not None:
+        try:
+            sections = _sections(suite_file(suite.root, suite.name))
+        except OSError:
+            pass
+    rows, heading = [], ""
     for i, e in enumerate(entries, 1):
+        if sections.get(e.line, "") != heading:
+            heading = sections.get(e.line, "")
+            if rows:
+                rows.append("")
+            if heading:
+                rows.append(ui.style(heading, "trunk"))
         took = ""
         if e.error:
             state, detail = ui.error_text("invalid"), ui.muted("see below")
@@ -663,6 +739,8 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
             detail = ui.muted(f"{tried} unfinished attempt" + ("s" if tried != 1 else "")) if tried else ""
             if e.profile in suite.profiles:
                 detail = (detail + "  " if detail else "") + ui.muted(f"{e.profile}: defined in this suite")
+            if e.kind != "bench" and suite.root is not None:
+                detail = (detail + "  " if detail else "") + ui.muted("≤ " + _span(_limit_minutes(suite.root, e)))
             if est and est.get(e.line):
                 detail = (detail + "  " if detail else "") + ui.warn_text("≈ " + money(est[e.line]))
         if e.error and not e.problem:
@@ -672,11 +750,13 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
             sizes = (f"{_k(sz[0])}–{_k(sz[-1])}, {len(sz)} sizes" if len(sz) > 1 else _k(sz[0]) if sz else "")
             rows.append([str(i), ui.accent("bench"), sizes, e.who, state, took, detail])
         else:
-            rows.append([str(i), ui.accent(e.problem), e.mode, e.who, state, took, detail])
+            how = [e.who] + ([f"effort {e.variant}"] if e.variant != "high" else [])
+            mode = e.mode + (" · no compaction" if e.no_compact else "")
+            rows.append([str(i), ui.accent(e.problem), mode, " · ".join(how), state, took, detail])
     headers = ["#", "problem", "mode", "model", "state", "time", "result"]
-    if not any(r[5] for r in rows):
+    if not any(r[5] for r in rows if not isinstance(r, str)):
         del headers[5]
-        rows = [r[:5] + r[6:] for r in rows]
+        rows = [r if isinstance(r, str) else r[:5] + r[6:] for r in rows]
     ui.table(headers, rows, align="rllllll", indent=4, shrink=[1])
     for i, e in enumerate(entries, 1):
         if e.error:
@@ -733,7 +813,7 @@ def suites_table(root: Path, settings: Settings) -> None:
         ui.table(["suite", "latest pass", ""], rows, align="lll", indent=4)
         if FIRST in names(root):
             ui.hint(f"start with {FIRST}: one night of bonsai's defaults, the numbers to share")
-        ui.hint("what one compares:  bonsai eval info <suite>      its runs and passes:  bonsai eval list <suite>")
+        ui.hint("one suite, what it compares, its lines and passes:  bonsai eval list <suite>")
     else:
         ui.hint(f"none yet: put run lines in {ui.home_path(suites_dir(root))}/<name>.txt")
     retired = retired_names(root)
@@ -752,7 +832,9 @@ def list_suite(root: Path, name: str, settings: Settings, pass_ref: str = "") ->
     passes = read_passes(root, name)
     if _legacy_runs(root, name) and not any(r.id == LEGACY for r in passes):
         passes.append(Pass(LEGACY, name))
+    _about_suite(root, name, settings, passes)
     if not passes:
+        ui.say("")
         return 0
     rows = []
     for r in passes:
@@ -771,6 +853,35 @@ def list_suite(root: Path, name: str, settings: Settings, pass_ref: str = "") ->
             f"its report:  bonsai eval report {name} --pass <pass>")
     ui.say("")
     return 0
+
+
+def _about_suite(root: Path, name: str, settings: Settings, passes: list[Pass]) -> None:
+    """What a whole pass of the suite takes, what it defines, and where it is written up."""
+    suite = parse(root, name, settings, check_models=False)
+    facts = []
+    runs = [e for e in suite.entries if e.kind != "bench" and not e.error]
+    benches = [e for e in suite.entries if e.kind == "bench" and not e.error]
+    if benches:
+        facts.append(("benchmarks", f"{len(benches)}, about "
+                      + _span(sum(bench_minutes(suite, e) for e in benches))))
+    if runs:
+        facts.append(("agent runs", f"{len(runs)}, at most {_span(sum(_limit_minutes(root, e) for e in runs))} "
+                      "together (their time limits)"))
+    for pname, p in suite.profiles.items():
+        facts.append((f"profile {pname}", f"{ui.ctx(p.context)} · {p.kv} KV · ~{p.wired_gb:g} GB wired"
+                      + (f" · -ub {p.ubatch}" if p.ubatch else "")))
+    for model, price in suite.prices.items():
+        cache = f", cached ${price.cache_read:g}" if price.cache_read is not None else ""
+        facts.append(("price", f"{model}: ${price.input:g} in, ${price.output:g} out{cache} per million tokens"))
+    for r in passes:        # the newest pass that is written up
+        docs = [passes_dir(root, name) / r.id / f for f in ("analysis.md", "report.md")]
+        doc = next((d for d in docs if d.is_file()), None)
+        if doc is not None:
+            facts.append(("written up" if doc.name == "analysis.md" else "report", ui.home_path(doc)))
+            break
+    facts.append(("file", ui.home_path(suite_file(root, name))))
+    ui.heading("About")
+    ui.kv(facts)
 
 
 def _limit_minutes(root: Path, e: Entry) -> float:

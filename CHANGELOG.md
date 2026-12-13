@@ -8,7 +8,7 @@ Pi, `lite` works as a task profile, a 1K reasoning budget and low effort save
 nothing, and `fast64` stays experimental (it crashed the Mac on the hard
 problem, most likely together with a moving wallpaper's video buffers).
 Around them: profiles you make with `bonsai profile add`, suites with clear
-names and one to start with (`16g-defaults`), `bonsai eval info` and a page
+names and one to start with (`16g-defaults`), `bonsai eval list <problem|suite>` and a page
 of every run (`bonsai eval summary`), and a README with tips for 16 GB and
 how to contribute results from other Macs.
 
@@ -17,7 +17,7 @@ how to contribute results from other Macs.
 - Suites were renamed: `local-16g` is now `16g-defaults`, `hard-16g` is
   `16g-hard`, `breadth-16g` is `16g-breadth`, and the cloud suites start with
   `cloud-`. The old files with runs are in `evals/suites/legacy/`, where
-  `bonsai eval list`, `report` and `info` find them and an unfinished pass
+  `bonsai eval list` and `report` find them and an unfinished pass
   can be finished (`bonsai eval run hard-16g` continues its open pass); new
   passes start with the new names. A suite you copied from `local-16g` keeps
   working under its own name.
@@ -60,7 +60,7 @@ how to contribute results from other Macs.
   gets sluggish between runs, lid open and charger in, no LM Studio app
   alongside, and one run is one sample.
 - The README's picture of `bonsai --help` is current again (0.5.1, with
-  `profile add|edit|remove` and `eval info`).
+  `profile add|edit|remove`).
 - A "Contribute" section in the README: run `16g-defaults`, make profiles
   (`bonsai profile add`) and suites for 24 and 32 GB Macs (or let a coding
   agent write them), then `bonsai eval report`, `analyze` and `share` for a
@@ -188,15 +188,18 @@ how to contribute results from other Macs.
   it. `bonsai eval list` names the retired suites in one line. The old `local`
   suite, deleted in 0.5.0 while seven runs still named it, is back there too.
   A test checks that every suite a run or benchmark names has a file.
-- `bonsai eval info [problem|suite]` shows what a problem or suite is, read
+- `bonsai eval list <problem|suite>` shows what a problem or suite is, read
   from its own files. A problem: its difficulty and description, source and
   commit, checks (with the test count from a run's summary), the files it may
   change, the reference patch, the suites that use it, the start of its prompt
   and its results per machine and setup (runs, how many passed every check,
   median time). A suite: its description, its lines grouped under the comment
-  above them, profiles and prices it defines, benchmark time and the sum of its
-  time limits, its passes and where they are written up. Without a name, every
-  problem and suite in one line each.
+  above them with their state in the latest pass (effort and no compaction in
+  the line, the time limit of each line still to run), the profiles and prices
+  it defines, benchmark time and the sum of its time limits, where its passes
+  are written up, and every pass. `bonsai eval list` alone cuts the problems'
+  descriptions at the terminal's edge. (A separate `bonsai eval info`, which
+  repeated most of a suite's listing, is gone again before the release.)
 - `bonsai eval summary` writes `evals/runs/README.md`, every run and benchmark
   in one page without a model: a section per machine, the M1 Pro 16 GB first,
   with the agent runs grouped by problem, mode and setup (runs, how many passed
