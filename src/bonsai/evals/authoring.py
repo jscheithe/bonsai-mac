@@ -66,7 +66,6 @@ def new_problem(root: Path, name: str, repo: str, commit: str = "", description:
         "repo": repo,
         "commit": commit,
         "prompt": "PROMPT.md",
-        "profile": "long",
         "allowed_files": [],
         "max_iter": 40,
         "max_minutes": cfg.EVAL_MAX_MINUTES,

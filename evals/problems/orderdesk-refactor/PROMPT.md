@@ -29,6 +29,8 @@ shop/pricing.py
       discount(self, line) -> int
   which gets a QuoteLine whose discount is 0 and total equals subtotal, and
   returns the cents this rule takes off that line (0 if it does not apply).
+  PricingRule() takes no arguments: a rule written elsewhere subclasses it
+  and implements only discount().
   PercentOff(sku, percent): subtotal * percent // 100; percent an int 1-100.
   BuyXGetYFree(sku, buy, free): quantity // (buy + free) * free * unit_price;
   buy and free ints >= 1.

@@ -52,7 +52,7 @@ bonsai eval run 16g-defaults                     # one night: the defaults, to s
 ## Running
 
 ```sh
-bonsai eval run parson-json-pointer                # multi-session: the bonsai task loop on `long`
+bonsai eval run parson-json-pointer                # multi-session: the bonsai task loop on its default profile
 bonsai eval run parson-json-pointer --mode single  # one long agent session
 bonsai eval run parson-array-find --mode single --no-compact --max-minutes 240
                                                    # one session that stops at a full context
@@ -339,7 +339,6 @@ notices.
   "repo": "https://github.com/owner/project.git",
   "commit": "abc1234",
   "prompt": "PROMPT.md",
-  "profile": "long",
   "allowed_files": ["src/a.c", "tests/test_a.c"],
   "max_iter": 40,
   "max_minutes": 1440,
@@ -357,7 +356,9 @@ relative to the problem folder: a git repository, or a plain folder such as
 `source/`, which bonsai commits with fixed names and dates, so the same files
 always give the same commit and `commit` pins them (a changed file stops the
 run and names the new commit). Nothing is downloaded then. `allowed_files`
-takes paths or glob patterns (`shop/*.py`, `tests/test_*.py`). A problem's
+takes paths or glob patterns (`shop/*.py`, `tests/test_*.py`). A `"profile"`
+key pins a profile; without one, a run takes `bonsai task`'s default for its
+harness (`fast` with Pi, `long` with Kilo), as every problem here does. A problem's
 checks are shell commands: only run problems you trust.
 
 ## Problems
