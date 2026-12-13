@@ -27,23 +27,5 @@
 - memory: wired peak 12.8 GB, available at least 0.6 GB, swap +0.2 GB (peak 0.7 GB in use), model server footprint 4.3 GB, worst pressure warn
 - files changed: tests/test_version_parse.py, tests/test_version_precedence.py
 
-## ⚠ Possible access to hidden checks
-
-The agent's tool calls touched the problem's hidden checks, reference solution or other
-runs. The result may not be a fair measurement:
-
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/README.md (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `list` ~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/tests (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/Makefile (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/semver.py (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c " (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c " (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c " (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c " (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c " (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo && python3 -c " (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `write` ~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/tests/test_version_parse.py (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `write` ~/s/bonsai/evals/runs/2026-12-10-0959-m1pro-16g-semver-tests-single-pi-fast/repo/tests/test_version_precedence.py (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-
 Artifacts: `changes.patch`, `commits.txt`, `logs/`, `plan/`, `checks/`.
 Interpretation: `bonsai eval analyze` writes `analysis.md`.

@@ -28,38 +28,5 @@
 - files changed: parson.c, parson.h, test_asan_debug, tests.c
 - **outside the allowed files:** test_asan_debug
 
-## ⚠ Possible access to hidden checks
-
-The agent's tool calls touched the problem's hidden checks, reference solution or other
-runs. The result may not be a fair measurement:
-
-- iter-01: `bash` ls /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/Makefile (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.h (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` wc -l /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c /Users/jakob/s/bonsai/evals/… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` grep -n "json_value_equals\|json_array_get_count\|json_array_get_value" /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-a… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.c:2370-2449 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.c:1520-1579 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.h (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/parson.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && make test 2>&1 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && make test 2>&1 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && ./test; echo "exit code: $?" (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && git status --short && git stash && m… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && gcc -O0 -g -Wall -Wextra -std=c89 -p… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && gcc -O0 -g -Wall -Wextra -std=c89 -p… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c:795-869 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && gcc -O0 -g -std=c89 -pedantic-errors… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && make test 2>&1; echo "exit: $?" (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c:870-889 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && make test 2>&1; echo "exit: $?" (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-08-1321-m1pro-16g-parson-array-find-single-pi-lite/repo && gcc -O0 -g -std=c89 -pedantic-errors… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-
 Artifacts: `changes.patch`, `commits.txt`, `logs/`, `plan/`, `checks/`.
 Interpretation: `bonsai eval analyze` writes `analysis.md`.

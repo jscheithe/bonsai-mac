@@ -67,7 +67,7 @@ def run_checks(rdir: Path, root: Path, info: dict, repo: Path | None = None, uns
                 if len(text) > CHECK_OUTPUT_LIMIT:
                     text = text[:CHECK_OUTPUT_LIMIT // 2] + "\n…\n" + text[-CHECK_OUTPUT_LIMIT // 2:]
                 (rdir / "checks" / f"{slug}.txt").write_text(f"$ {check['run']}\n(exit {rc})\n\n{text}")
-                summary = _check_summary(out)
+                summary = _check_summary(text)
                 results.append({"name": check["name"], "passed": rc == 0, "exit": rc, "summary": summary,
                                 "seconds": round(time.monotonic() - start, 1), "output": f"checks/{slug}.txt",
                                 "sandboxed": sandboxed})
@@ -104,8 +104,13 @@ def integrity_markers(root: Path, problem: str) -> list[str]:
 
 
 def hidden_access(rdir: Path, root: Path, problem: str) -> list[dict]:
-    """Tool calls whose input or output touches the hidden checks or other runs."""
+    """Tool calls whose input or output touches the hidden checks or other runs. The run's
+    own working copy (`rdir/repo`, inside the runs folder) doesn't count: a single session
+    works there and may name it by its absolute path."""
     markers = integrity_markers(root, problem)
+    repo = rdir / "repo"
+    own = sorted({str(repo.resolve()), str(repo.absolute()), ui.home_path(repo.resolve()),
+                  ui.home_path(repo.absolute())}, key=len, reverse=True)
     found = []
     for log in sorted((rdir / "logs").glob("iter-*.jsonl")):
         evs, _ = events.read_log(log)
@@ -117,6 +122,8 @@ def hidden_access(rdir: Path, root: Path, problem: str) -> list[dict]:
             text_in = json.dumps(state.get("input") or {}, ensure_ascii=False)
             text_out = str(state.get("output") or "")
             for where, text in (("input", text_in), ("output", text_out)):
+                for path in own:
+                    text = text.replace(path, "<repo>")
                 hit = next((m for m in markers if m in text), None)
                 if hit:
                     detail, _ = events.tool_summary(part, "<repo>")

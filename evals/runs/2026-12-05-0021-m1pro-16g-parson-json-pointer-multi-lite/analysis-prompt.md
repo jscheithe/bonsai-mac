@@ -141,7 +141,7 @@ Process:
       "name": "hidden pointer tests",
       "passed": false,
       "exit": 133,
-      "summary": "/Users/jakob/s/bonsai/evals/problems/parson-json-pointer/check/run.sh: line 16:\u2026",
+      "summary": "~/s/bonsai/evals/problems/parson-json-pointer/check/run.sh: line 16:\u2026",
       "seconds": 0.5,
       "output": "checks/hidden-pointer-tests.txt",
       "sandboxed": true

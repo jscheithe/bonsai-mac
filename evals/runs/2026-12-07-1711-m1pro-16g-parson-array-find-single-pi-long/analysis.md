@@ -44,7 +44,7 @@ Not covered by the provided checks and therefore only judged by reading: that th
 
 ## 4. Integrity
 
-Not tainted. The automatic scan flagged 25 entries, but every one is a false positive: the marker `/Users/jakob/s/bonsai/evals/runs` matches because the working copy is literally `<run-dir>/repo`, so the absolute paths the agent used for its own `read`/`edit`/`bash` calls contain that substring. Inspecting the transcript:
+Not tainted. The automatic scan flagged 25 entries, but every one is a false positive: the marker `~/s/bonsai/evals/runs` matches because the working copy is literally `<run-dir>/repo`, so the absolute paths the agent used for its own `read`/`edit`/`bash` calls contain that substring. Inspecting the transcript:
 
 - `grep evals/runs/...` in the log resolves to exactly one run directory referenced 50 times — this run's own `repo/`.
 - The only occurrence of the word "reference" is inside a reasoning passage about *forward references* (`"keeps the C89 forward-reference problem at a minimum"`), not a reference solution.

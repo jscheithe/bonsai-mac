@@ -10,7 +10,7 @@
 | check | result | summary |
 |---|---|---|
 | make test | FAIL (exit 2) | make: *** [test] Abort trap: 6 |
-| hidden pointer tests | FAIL (exit 133) | /Users/jakob/s/bonsai/evals/problems/parson-json-pointer/check/run.sh: line 16:… |
+| hidden pointer tests | FAIL (exit 133) | ~/s/bonsai/evals/problems/parson-json-pointer/check/run.sh: line 16:… |
 
 ## Numbers
 

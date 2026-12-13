@@ -350,6 +350,32 @@ class EvalTests(_EvalBase):
         rc, out = self.capture(evals.analyze.analyze, self.root, rdir.name)
         self.assertIn("secret_test.c", (rdir / "analysis-prompt.md").read_text())
 
+    def test_single_run_with_a_harness_folder_is_scrubbed(self):
+        # A Pi single run leaves .bonsai/harness/ in the working copy, but no task logs.
+        script = json.loads((self.tmp / "script.json").read_text())
+        script[0]["shell"] = ["mkdir -p .bonsai/harness/pi && echo hello > hello.txt"]
+        (self.tmp / "script.json").write_text(json.dumps(script))
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
+        rdir = next((self.root / "runs").iterdir())
+        self.assertNotIn(str(self.home), (rdir / "logs/iter-01.jsonl").read_text())
+        self.assertIn("~/x", (rdir / "logs/iter-01.jsonl").read_text())
+        self.assertFalse((rdir / "plan").exists())
+
+    def test_own_working_copy_is_not_hidden_access(self):
+        rdir = self.root / "runs" / "2026-01-01-0000-x-hello-single-m"
+        (rdir / "logs").mkdir(parents=True)
+        (rdir / "repo").mkdir()
+        own = rdir.resolve() / "repo" / "schema.sql"
+        other = self.root.resolve() / "runs" / "another-run" / "repo" / "a.c"
+        events = [{"type": "tool_use", "part": {"tool": "read", "state": {
+                      "status": "completed", "input": {"filePath": str(own)}, "output": "x"}}},
+                  {"type": "tool_use", "part": {"tool": "read", "state": {
+                      "status": "completed", "input": {"filePath": str(other)}, "output": "x"}}}]
+        (rdir / "logs" / "iter-01.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+        found = evals.checks.hidden_access(rdir, self.root, "hello")
+        self.assertEqual(len(found), 1)
+        self.assertIn("another-run", found[0]["call"])
+
     def test_single_mode_time_limit(self):
         import time as _time
         script = json.loads((self.tmp / "script.json").read_text())

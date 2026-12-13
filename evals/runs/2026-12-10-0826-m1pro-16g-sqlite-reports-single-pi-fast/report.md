@@ -26,18 +26,5 @@
 - memory: wired peak 12.6 GB, available at least 0.7 GB, swap +0.0 GB (peak 0.5 GB in use), model server footprint 4.2 GB, worst pressure warn
 - files changed: none
 
-## ⚠ Possible access to hidden checks
-
-The agent's tool calls touched the problem's hidden checks, reference solution or other
-runs. The result may not be a fair measurement:
-
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/schema.sql (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `list` ~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `list` ~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/reports (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/Makefile (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/seed.sql (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/reports/00_members_by_plan.sql (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-10-0826-m1pro-16g-sqlite-reports-single-pi-fast/repo/seed.sql:535- (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-
 Artifacts: `changes.patch`, `commits.txt`, `logs/`, `plan/`, `checks/`.
 Interpretation: `bonsai eval analyze` writes `analysis.md`.

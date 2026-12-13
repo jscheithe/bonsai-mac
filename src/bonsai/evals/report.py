@@ -332,21 +332,23 @@ def finalize(rdir: Path, root: Path, unsafe: bool = False) -> None:
                 git(repo, "add", "-A", check=False)
                 git(repo, "commit", "-q", "-m", "eval: final working tree", check=False)
             changed = export_changes(rdir, repo, info)
-            # Logs and plan from a multi-session run live inside the repo.
+            # Logs and plan from a multi-session run live inside the repo. A single run writes
+            # its logs to rdir/logs, and with Pi its working copy has a .bonsai/ folder too
+            # (Pi's settings and sessions), so that folder doesn't tell the two apart.
             bon = repo / ".bonsai"
-            if bon.is_dir():
+            if (bon / "logs").is_dir():
                 (rdir / "logs").mkdir(exist_ok=True)
                 for p in (bon / "logs").glob("*"):
                     if p.is_file() and not p.is_symlink():      # the agent's links point elsewhere
-                        (rdir / "logs" / p.name).write_text(scrub(p.read_text(errors="replace"), repo))
+                        (rdir / "logs" / p.name).write_text(p.read_text(errors="replace"))
+            if (bon / "state.json").is_file():
                 (rdir / "plan").mkdir(exist_ok=True)
                 for name in ("state.json", "PLAN.md", "JOURNAL.jsonl"):
                     if (bon / name).is_file() and not (bon / name).is_symlink():
                         (rdir / "plan" / name).write_text(scrub((bon / name).read_text(errors="replace"), repo))
-            else:
-                for p in (rdir / "logs").glob("*"):
-                    if p.is_file():
-                        p.write_text(scrub(p.read_text(errors="replace"), repo))
+            for p in (rdir / "logs").glob("*"):
+                if p.is_file() and not p.is_symlink():
+                    p.write_text(scrub(p.read_text(errors="replace"), repo))
             sp.update(text=f"{len(changed)} files changed")
     info["metrics"] = metrics(rdir)
     _write_info(rdir, info)

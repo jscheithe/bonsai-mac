@@ -27,35 +27,5 @@
 - memory: wired peak 12.4 GB, available at least 0.7 GB, swap +2.2 GB (peak 3.0 GB in use), model server footprint 2.9 GB, worst pressure warn
 - files changed: parson.c, parson.h, tests.c
 
-## ⚠ Possible access to hidden checks
-
-The agent's tool calls touched the problem's hidden checks, reference solution or other
-runs. The result may not be a fair measurement:
-
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/parson.h (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` wc -l /Users/jakob/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/parson.c /Users/jakob/s/bonsai/evals… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` grep -n "json_array_get_value\|json_value_equals\|json_array_get_count\|json_array_remove\|json_array_clear\|json_array_append_value" /User… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/Makefile (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/parson.c:1515-1564 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/parson.c:2370-2429 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/parson.h (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/parson.c:1557-1601 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` grep -n "json_value_equals\|json_array_get_count\|/* JSON Array API */\|/* JSON Object API */" /Users/jakob/s/bonsai/evals/runs/2026-12-07-… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `read` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/parson.c:2430-2499 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/parson.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo && make test 2>&1 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo && make test 2>&1 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo && grep -n "assert" parson.c | head; se… (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo && make test 2>&1 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `edit` ~/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo/tests.c (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo && make test 2>&1 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo && make all 2>&1 (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-- iter-01: `bash` cd /Users/jakob/s/bonsai/evals/runs/2026-12-07-1711-m1pro-16g-parson-array-find-single-pi-long/repo && git diff --stat && git diff (input mentions `/Users/jakob/s/bonsai/evals/runs`)
-
 Artifacts: `changes.patch`, `commits.txt`, `logs/`, `plan/`, `checks/`.
 Interpretation: `bonsai eval analyze` writes `analysis.md`.
