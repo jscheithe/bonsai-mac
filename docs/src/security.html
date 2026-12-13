@@ -65,7 +65,7 @@ must treat its content as possibly hostile.</p>
 <tr><td>symlinks or hard links in <code>.bonsai/</code> that turn the runner's log writes into writes elsewhere (e.g. <code>~/.zshrc</code>)</td><td>every write walks down from the project one folder at a time with <code>O_NOFOLLOW</code> and works relative to the open folder, so a link swapped in meanwhile can't redirect it; one hard link only; truncate after checking</td><td>[[plan.open_dir]], [[plan.open_for_write]], [[plan.write_json_atomic]]</td></tr>
 <tr><td>a project folder moved or replaced during a run</td><td>device and inode compared before and after each session</td><td>[[task.folder_moved]]</td></tr>
 <tr><td>escape sequences in model or tool output (fake output, clipboard writes, hidden text)</td><td>control characters and bidi overrides removed before printing</td><td>[[ui.safe]], [[events.render]], [[plan.Plan.tasks]]</td></tr>
-<tr><td>eval checks run code the agent wrote</td><td>OS sandbox: no network, home folder hidden, writes only to the working copy and temp, allow-listed environment, no terminal, no LaunchServices/Apple Events/launchd jobs/clipboard (macOS), private <code>/tmp</code> and no session bus (Linux); self-test before use</td><td>[[sandbox.Sandbox]], [[sandbox.seatbelt_profile]], [[sandbox.bwrap_args]], [[sandbox.check_env]], [[sandbox.Sandbox.verify]]</td></tr>
+<tr><td>eval checks run code the agent wrote</td><td>OS sandbox: no network, home folder hidden, writes only to the working copy and temp, allow-listed environment, no terminal, no LaunchServices/Apple Events/launchd jobs/clipboard/keychain (macOS), private <code>/tmp</code> and no session bus (Linux); self-test before use</td><td>[[sandbox.Sandbox]], [[sandbox.seatbelt_profile]], [[sandbox.bwrap_args]], [[sandbox.check_env]], [[sandbox.Sandbox.verify]]</td></tr>
 <tr><td>the agent reads hidden checks or other runs</td><td>tool calls scanned for markers; flagged in the report</td><td>[[evals.checks.hidden_access]]</td></tr>
 <tr><td>secrets published with eval artifacts or sent for analysis</td><td>scanner over the artifacts; analysis refuses without <code>--allow-secrets</code></td><td>[[secretscan.scan_tree]], [[evals.analyze.analyze]]</td></tr>
 <tr><td>a tampered or different model file</td><td>pinned commit and SHA-256; mismatch deleted; found files hashed once</td><td>[[install.download]], [[install.verify_model]]</td></tr>
@@ -111,9 +111,6 @@ must treat its content as possibly hostile.</p>
     in <code>/private/var/folders</code>, which compilers need.</li>
   <li><strong>Eval problems from other people</strong>: a problem's checks are shell commands, and
     <code>--unsafe-no-sandbox</code> runs them unsandboxed.</li>
-  <li><strong>The keychain.</strong> The macOS sandboxes don't close the keychain service, so a program in them may
-    get an item whose access list trusts it, such as the GitHub token that git's <code>osxkeychain</code> helper
-    stores. It can't send the item anywhere, but it could copy it into the project, a log or a commit.</li>
   <li>The secret scanner knows common formats only.</li>
 </ul>
 </div>

@@ -66,6 +66,9 @@ and can't do.
 - bonsai's state and log folders are readable only by you (every command
   checks): they hold `bonsai code` sessions and the server's log, and other
   accounts on a Mac can enter your home folder by default.
+- The macOS sandboxes (Pi and eval checks) also close the keychain services.
+  A login-keychain item was already out of reach, its file being in the
+  hidden home folder; this is a second layer.
 - A session summary in a log (`.bonsai/logs/`, which the agent can write) is
   printed without escape sequences in its labels too, now that `bonsai watch`
   shows it in the normal view.

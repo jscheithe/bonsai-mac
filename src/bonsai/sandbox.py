@@ -8,7 +8,8 @@ fence as the agent itself, and a little more:
   also the per-user temp and cache folders in /private/var/folders, which
   compilers need);
 * no reading of files in your home folder, except the working copy and the
-  task directory (keys, tokens and browser data stay out of reach);
+  task directory (keys, tokens and browser data stay out of reach; so does the
+  login keychain, a file there, and on macOS the keychain services are closed too);
 * only a short list of environment variables (no tokens or keys from your
   shell), no terminal, and no way to hand work to something outside the
   sandbox: on macOS no LaunchServices (`open`), Apple Events, launchd jobs or
@@ -65,6 +66,15 @@ def _loopback(host_port: str) -> str:
     return f"localhost:{port}"
 
 
+# Mach services a keychain lookup goes through (file keychains, the data-protection keychain,
+# the prompt agent). A login-keychain item is out of reach anyway, its file being in the hidden
+# home folder (tried on a Mac: "could not be found"); this is a second layer, and cc, make,
+# python3, git and node ran the same with it.
+KEYCHAIN_SERVICES = " ".join(f'(global-name "{name}")' for name in (
+    "com.apple.SecurityServer", "com.apple.securityd.xpc", "com.apple.security.agent",
+    "com.apple.security.authhost"))
+
+
 def seatbelt_profile(writable: list[Path], readable: list[Path], home: Path,
                      network: tuple[str, ...] = (), protected: list[Path] | None = None) -> str:
     """Seatbelt (SBPL) profile. Later rules win, so the allows after a deny re-open paths.
@@ -93,6 +103,7 @@ def seatbelt_profile(writable: list[Path], readable: list[Path], home: Path,
 (deny appleevent-send)
 (deny mach-lookup (global-name "com.apple.coreservices.launchservicesd"))
 (deny mach-lookup (global-name "com.apple.pasteboard.1"))
+(deny mach-lookup {KEYCHAIN_SERVICES})
 """
 
 
