@@ -127,8 +127,11 @@ class Field:
 FIELDS = (
     Field("context", "Context window", "tokens the model can hold; larger needs more memory and decodes slower",
           _context, tokens_text),
-    Field("kv", "KV cache type", "f16 decodes fastest; q4_0 needs a quarter of the memory; "
-          + ", ".join(KV_TYPES), _kv),
+    Field("kv", "KV cache type",
+          "the cache that holds the context: q4_0 needs a quarter of f16's memory for it (48K: 0.75\n"
+          "instead of 3 GiB) but decodes slower as the context fills (M1 Pro at 43K: 4.5 against 7.1 tok/s).\n"
+          "The runs so far showed no difference in quality. q8_0 is slower than both.\n"
+          "one of " + ", ".join(KV_TYPES), _kv),
     Field("output", "Output limit", "tokens one step may write, thinking included", _output, tokens_text),
     Field("reasoning_budget", "Reasoning budget", "tokens of thinking before the server cuts it off",
           _budget, tokens_text),
@@ -151,7 +154,8 @@ def ask_values(base: Profile, ask: Callable[[str], str] | None = None) -> Profil
     p = base
     for f in FIELDS:
         current = getattr(p, f.key)
-        ui.say(f"    {ui.muted(f.hint)}")
+        for line in f.hint.splitlines():
+            ui.say(f"    {ui.muted(line)}")
         while True:
             try:
                 answer = ask(f"  {ui.accent('?')} {f.question} {ui.muted('[' + f.show(current) + ']')} ")

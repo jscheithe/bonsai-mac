@@ -44,6 +44,10 @@ how to contribute results from other Macs.
   undoes them. `bonsai profile remove <name>` removes one of yours; built-in
   profiles and the one config.json names as a default can't be removed. Other
   keys in `config.json` stay as they were.
+  The note above the KV cache question says what the measurements say: q4_0
+  needs a quarter of f16's memory for the cache, not of the whole profile, and
+  decodes slower as the context fills (4.5 against 7.1 tok/s at 43K); no run
+  so far showed a difference in quality, and q8_0 is slower than both.
 
 ### Docs
 
