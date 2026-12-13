@@ -49,7 +49,7 @@ llama-swap, downloads the model from a pinned commit and checks its SHA-256 (or 
 and asks which agent to use, installing it if needed. Then, in a project:
 
 ```sh
-bonsai code                    # the agent on the local model, for quick changes
+bonsai code                    # use the agent on the local model for quick changes
 bonsai task "Add JSON Pointer (RFC 6901) get/set to parson.c with tests; make test must pass"
 ```
 

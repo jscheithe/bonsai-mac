@@ -39,11 +39,11 @@ COMMANDS = [
     ]),
 ]
 
-EXAMPLES = [
-    ("bonsai code", "the agent in this folder, for quick changes"),
+EXAMPLES = [     # each note goes above its command, as a shell comment: a long goal doesn't push it aside
+    ("bonsai code", "use the agent in this folder for quick changes"),
     ('bonsai task "Add JSON Pointer to parson.c; make test must pass"',
-     "a big job, planned and done one small task at a time"),
-    ("bonsai eval run 16g-defaults", "in a bonsai-mac clone: a night on the defaults, to compare"),
+     "hand it a big job: it plans, then works task by task"),
+    ("bonsai eval run 16g-defaults", "measure the agent on real coding problems, overnight"),
 ]
 
 
@@ -63,10 +63,8 @@ def print_help() -> None:
         ui.say("")
     ui.say(f"  {ui.style('Examples', 'trunk')}")
     for cmd, note in EXAMPLES:
-        if len(cmd) >= HELP_COL:              # a long command gets its note on the next line
-            ui.say(f"    {ui.accent(cmd)}")
-            cmd = ""
-        ui.say(f"    {ui.accent(cmd.ljust(HELP_COL))}{ui.muted(note)}")
+        ui.say(f"    {ui.muted('# ' + note)}")
+        ui.say(f"    {ui.accent(cmd)}")
     ui.say("")
     ui.say(f"  {ui.muted('Details:')} {ui.accent('bonsai <command> --help')}")
     ui.say("")

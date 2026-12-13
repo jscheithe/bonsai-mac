@@ -41,6 +41,11 @@ class CliTests(IsolatedTest):
                  if m.group(1) not in known | gone]
         self.assertEqual(wrong, [])
 
+    def test_each_example_has_its_note_above_it(self):
+        rc, out = self.capture(cli.main, [])
+        for cmd, note in cli.EXAMPLES:
+            self.assertIn(f"    # {note}\n    {cmd}\n", out)
+
     def test_every_command_help_looks_like_the_main_help(self):
         import argparse
 
