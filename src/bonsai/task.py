@@ -258,6 +258,10 @@ class ContextNudge:
     message: the server then drops the reasoning of every earlier step
     (--no-reasoning-preserve) and reads the session again, 6-7 minutes at 25K, which
     frees about 8K tokens.
+
+    Known limitation: Bonsai 2.5 has not checkpointed after the message in any run (0 of
+    the 9 nudged sessions that went on to fill their context, check round for 0.6.0). It
+    stays for the room it frees; the next session resumes from the committed work.
     """
 
     def __init__(self, limit: int, plan: Plan, task_id: str, share: float = NUDGE_SHARE):

@@ -218,6 +218,9 @@ found a bug in the stall stop (under The task loop); the other changes held.
   the rest". Like any steering message it makes the server drop the session's
   older reasoning and read it again: 6-7 minutes, about 8K tokens freed, which
   let 5 tasks finish (docs/measurements.md, "Steering re-reads the session").
+  Known limitation: the agent has never checkpointed after it (0 of 9 nudged
+  sessions that went on to fill their context); it is kept for the room it
+  frees, and the next session resumes from the committed work.
 - A task session's status line shows its context against where bonsai ends it
   (`ctx 36.5K/43.0K`), not the window, so the nudge comes at 80% there too.
 

@@ -143,7 +143,11 @@ Eval reports get the same sessions table.</p>
     context is. Being a user message, it also makes the server drop the session's earlier reasoning and read the
     session again (6-7 minutes, about 8K tokens freed; see measurements). It shows as <code>↪ bonsai:</code>, and
     the session's record in <code>iterations.jsonl</code> has <code>nudged</code>. The status line shows the context
-    against the session's limit, not the window, so the nudge comes at 80%.</li>
+    against the session's limit, not the window, so the nudge comes at 80%.
+    <strong>Known limitation:</strong> Bonsai 2.5 has never written the checkpoint: none of the 9 nudged sessions
+    that went on to fill their context did. The nudge stays for the room it frees (5 of the 14 sessions that
+    marked their task done after it needed that room), and the next session resumes from the work the loop
+    committed. A model that follows the message would get the handoff it was meant for.</li>
   <li>After every memory reading (every [[session.MEMORY_SAMPLE_SECS]] s), <code>memory_guard</code> is asked too:
     [[task.MemoryGuard]] ends the session when the kernel reports critical pressure, or wired memory is within
     [[task.MEMORY_HEADROOM_GB]] GB of the physical memory, for [[task.MEMORY_STRIKES]] readings in a row. The loop then

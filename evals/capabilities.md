@@ -42,8 +42,10 @@ examples, not rates. Sources: the pass analyses in `evals/passes/dev/` and
 ## Where it struggles
 
 - **It doesn't stop when told.** When a session nears its limit, or a re-plan
-  session should only decide, the agent first finishes the check it is in. In
-  16g-all, 5 of 19 nudged sessions filled their window that way.
+  session should only decide, the agent first finishes the check it is in. Of
+  23 nudged sessions so far, 14 then marked their task done and 9 filled their
+  window, none of them with the checkpoint the nudge asks for; the 2 re-plan
+  sessions kept checking instead of only deciding.
 - **Throwaway checks of untested code.** Given an implementation task whose
   check doesn't run the new code, it writes small programs to try it, then
   debugs those (C string quoting, wrong API names): 18-45% of all output in the
