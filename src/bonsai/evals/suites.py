@@ -904,6 +904,12 @@ def is_cloud(suite: Suite, e: Entry) -> bool:
     return bool(e.model) and not suite.settings.profile_for_model(e.model)
 
 
+def has_cloud_lines(root: Path, name: str, settings: Settings) -> bool:
+    """Whether some line of the suite runs on a cloud model, which costs money."""
+    suite = parse(root, name, settings, check_models=False)
+    return any(is_cloud(suite, e) for e in suite.entries)
+
+
 def money(est: Estimate) -> str:
     def one(x: float) -> str:
         return f"${x:.2f}" if x < 10 else f"${x:,.0f}"

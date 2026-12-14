@@ -1200,6 +1200,37 @@ class SuiteTests(_EvalBase):
             rc, out = self.capture(cli.main, [*ev, "run", "nightly", "--dry-run"])
         self.assertTrue(suite_run.call_args.kwargs["list_only"])
 
+    def test_eval_run_takes_several_names_and_runs_them_in_order(self):
+        from bonsai import cli
+        ev = ["eval", "--evals", str(self.root)]
+        (self.root / "suites" / "later.txt").write_text("# Later\nhello -p long --harness pi --max-minutes 30\n")
+        order = []
+        with mock.patch.object(self.suites, "run", side_effect=lambda r, n, *x, **k: order.append(n) or 0) as s_run, \
+                mock.patch.object(evals.run, "run", side_effect=lambda r, n, *x, **k: order.append(n) or 1):
+            rc, out = self.capture(cli.main, [*ev, "run", "nightly", "hello", "later", "nightly", "-y"])
+        self.assertEqual(order, ["nightly", "hello", "later"])      # in order, a repeated name once
+        self.assertEqual(rc, 1, out)                                # hello failed; later still ran
+        self.assertTrue(all(c.kwargs["assume_yes"] for c in s_run.call_args_list))
+        self.assertIn("problem hello: exit 1", out)
+        self.assertIn("suite later: done", out)
+
+        order.clear()
+        with mock.patch.object(self.suites, "run", side_effect=lambda r, n, *x, **k: order.append(n) or 130), \
+                mock.patch.object(evals.run, "run", side_effect=AssertionError("ran after Ctrl-C")):
+            rc, out = self.capture(cli.main, [*ev, "run", "nightly", "hello", "-y"])
+        self.assertEqual((rc, order), (130, ["nightly"]))
+        self.assertIn("not started: problem hello", out)
+
+        with mock.patch.object(self.suites, "run", side_effect=AssertionError("started")), \
+                mock.patch.object(evals.run, "run", side_effect=AssertionError("started")):
+            for words, why in ((["nightly", "nope"], "no problem or suite `nope`"),
+                               (["hello", "nightly", "-p", "long"], "a suite's lines set these"),
+                               (["nightly", "later", "--pass", "x"], "--pass names one suite's pass"),
+                               (["nightly", "hello", "--new"], "--new and --pass are for suites")):
+                rc, out = self.capture(cli.main, [*ev, "run", *words, "-y"])
+                self.assertEqual(rc, 1, words)
+                self.assertIn(why, flat(out), words)
+
     def test_a_suite_waits_for_another_local_run(self):
         other = [{"project": str(self.tmp / "x"), "pid": 4242, "local": True, "profile": "max"}]
         with mock.patch("bonsai.runners.running_tasks", return_value=other), mock.patch.object(evals.run, "run") as run:

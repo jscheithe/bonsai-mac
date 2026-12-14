@@ -123,6 +123,8 @@ bonsai eval list 16g-defaults        # what it compares, its lines by section wi
 bonsai eval run 16g-defaults         # start, or continue the unfinished pass (-y skips the question)
 bonsai eval run 16g-defaults --new   # start a new pass even if the last one is unfinished
 bonsai eval run 16g-defaults --dry-run # what it would run
+bonsai eval run 16g-defaults 16g-hard -y   # one after another, asked once (-y: not at all); Ctrl-C stops
+                                     # the rest, a failure doesn't. Problems mix in too
 ```
 
 Each suite answers one question, and a run line is in one suite only, except

@@ -523,25 +523,67 @@ PROBLEM_OPTIONS = (("mode", "--mode"), ("profile", "-p"), ("model", "-m"), ("var
 
 
 def _eval_run(a, s: Settings, root: Path, unsafe: bool) -> int:
-    """`bonsai eval run NAME`: a problem once, or a suite's next pass (or the one it stopped in)."""
+    """`bonsai eval run NAME…`: a problem once, or a suite's next pass (or the one it stopped in).
+    Several names run one after another, all checked before the first starts. Ctrl-C (130)
+    stops the rest; a failed one doesn't, so a night's queue keeps going."""
     from .evals import collection, run, suites
     from .evals.collection import EvalError
-    is_suite, is_problem = suites.exists(root, a.name), a.name in collection.problem_names(root)
-    if is_suite and is_problem:
-        raise EvalError(f"`{a.name}` is both a problem and a suite; rename one of them")
-    if is_suite:
-        given = [flag for dest, flag in PROBLEM_OPTIONS if getattr(a, dest) is not None]
-        if given:
+    names = list(dict.fromkeys(a.name))     # a name given twice runs once
+    problems = set(collection.problem_names(root))
+    kinds = {}
+    for name in names:
+        is_suite, is_problem = suites.exists(root, name), name in problems
+        if is_suite and is_problem:
+            raise EvalError(f"`{name}` is both a problem and a suite; rename one of them")
+        if not is_suite and not is_problem:
+            raise EvalError(f"no problem or suite `{name}`; see: bonsai eval list")
+        kinds[name] = "suite" if is_suite else "problem"
+    given = [flag for dest, flag in PROBLEM_OPTIONS if getattr(a, dest) is not None]
+    for name in names:
+        if kinds[name] == "suite" and given:
             raise EvalError(f"{', '.join(given)}: a suite's lines set these; edit "
-                            f"{ui.home_path(suites.suites_dir(root) / (a.name + '.txt'))}")
-        return suites.run(root, a.name, s, list_only=a.dry_run, assume_yes=a.yes, unsafe=unsafe,
-                          harness=a.harness or "", fresh=a.new, run_ref=a.pass_ref or "", verbose=a.verbose)
-    if a.new or a.pass_ref:
-        raise EvalError(f"--new and --pass are for suites; `{a.name}` is a problem")
-    return run.run(root, a.name, s, mode=a.mode or "multi", profile_name=a.profile or "",
-                   variant=a.variant or "high", dry_run=a.dry_run, model=a.model or "",
-                   max_minutes=a.max_minutes or 0, unsafe=unsafe, harness=a.harness or "", verbose=a.verbose,
-                   no_compact=bool(a.no_compact))
+                            f"{ui.home_path(suites.suites_dir(root) / (name + '.txt'))}"
+                            + ("; run its problems with their options as a separate command" if len(names) > 1 else ""))
+        if kinds[name] == "problem" and (a.new or a.pass_ref):
+            raise EvalError(f"--new and --pass are for suites; `{name}` is a problem")
+    if a.pass_ref and len(names) > 1:
+        raise EvalError("--pass names one suite's pass: give that suite alone")
+
+    def one(name: str, assume_yes: bool) -> int:
+        if kinds[name] == "suite":
+            return suites.run(root, name, s, list_only=a.dry_run, assume_yes=assume_yes, unsafe=unsafe,
+                              harness=a.harness or "", fresh=a.new, run_ref=a.pass_ref or "", verbose=a.verbose)
+        return run.run(root, name, s, mode=a.mode or "multi", profile_name=a.profile or "",
+                       variant=a.variant or "high", dry_run=a.dry_run, model=a.model or "",
+                       max_minutes=a.max_minutes or 0, unsafe=unsafe, harness=a.harness or "", verbose=a.verbose,
+                       no_compact=bool(a.no_compact))
+
+    if len(names) == 1:
+        return one(names[0], a.yes)
+    # Ask once, before the first: a question between two suites would stop the queue overnight.
+    listed = ", then ".join(f"{kinds[n]} {n}" for n in names)
+    cloud = [n for n in names if kinds[n] == "suite" and suites.has_cloud_lines(root, n, s)]
+    if cloud and not a.dry_run and not a.yes and not sys.stdin.isatty():
+        raise EvalError(f"{', '.join(cloud)}: cloud runs cost money; start with -y to confirm")
+    question = f"Run {listed}?" + (f" The cloud runs of {', '.join(cloud)} cost money." if cloud else "")
+    if not a.dry_run and sys.stdin.isatty() and not ui.confirm(question, default=not cloud, assume_yes=a.yes):
+        return 0
+    results = []
+    for i, name in enumerate(names, 1):
+        ui.say("")
+        ui.say(ui.rule(f"{ui.style(f'{i}/{len(names)}', 'leaf', 'bold')}  {kinds[name]} {name}"))
+        rc = one(name, True)
+        results.append((name, rc))
+        if rc == 130:
+            break
+    if not a.dry_run:
+        ui.say("")
+        for name, rc in results:
+            (ui.ok if rc == 0 else ui.warn)(f"{kinds[name]} {name}: " + (
+                "done" if rc == 0 else "stopped (Ctrl-C)" if rc == 130 else f"exit {rc}, see above"))
+        for name in names[len(results):]:
+            ui.hint(f"not started: {kinds[name]} {name}")
+    return 130 if results[-1][1] == 130 else max(rc for _, rc in results)
 
 
 def cmd_completion(a, s: Settings) -> int:
@@ -741,16 +783,19 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("problem", help="problem name (see `bonsai eval list`)")
     e.add_argument("--against", metavar="DIR", help="a working copy to check instead of the baseline")
     e.add_argument("--unsafe-no-sandbox", action="store_true", help=UNSAFE_HELP)
-    e = esub.add_parser("run", help="run a problem once, or work through a suite (resumable)",
+    e = esub.add_parser("run", help="run problems once, or work through suites (resumable)",
                         description="Run a problem once, or work through a suite: its lines in order, one "
                                     "pass at a time. Ctrl-C stops a suite; the same command continues its "
-                                    "pass, and once the pass is complete it starts the next one.",
+                                    "pass, and once the pass is complete it starts the next one. Several "
+                                    "names run one after another; Ctrl-C stops them all, a failure doesn't.",
                         epilog="examples:\n  bonsai eval run parson-array-find --dry-run   # what it would do\n"
                                "  bonsai eval run parson-array-find -p long     # one run\n"
                                "  bonsai eval run 16g-defaults                  # a suite: start or continue\n"
-                               "  bonsai eval run 16g-defaults --new            # a suite: a new pass now",
+                               "  bonsai eval run 16g-defaults --new            # a suite: a new pass now\n"
+                               "  bonsai eval run 16g-new-models 16g-hard -y    # one suite, then the next",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
-    e.add_argument("name", metavar="problem|suite", help="what to run (see `bonsai eval list`)")
+    e.add_argument("name", metavar="problem|suite", nargs="+",
+                   help="what to run (see `bonsai eval list`); several run one after another")
     e.add_argument("--mode", choices=("multi", "single"), default=None,
                    help="problem: multi is the bonsai task loop (default), single one agent session")
     e.add_argument("-p", "--profile", help="problem: local profile (default: problem.json's, else the task default)")

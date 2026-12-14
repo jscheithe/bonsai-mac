@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `bonsai eval run` takes several suites or problems and runs them one after
+  another: `bonsai eval run 16g-new-models 16g-hard -y`. It checks every name
+  first and asks once (or not, with `-y`), so the queue doesn't wait at a
+  question overnight. Ctrl-C stops the rest; a failed one doesn't. Problem
+  options (`-p`, `--mode` …) go to every problem, and are refused when a suite
+  is among the names, as for one suite.
 - Ornith-1.5 35B-A3B is dropped: its model pin, the `ornith`, `ornith-lite` and
   `ornith-long` profiles and the `16g-ornith` suite (which had no runs). At
   IQ2_XXS, the only file that fits, it decoded three times as fast as Bonsai
