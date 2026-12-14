@@ -607,8 +607,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "run on PrismML's llama.cpp, which setup downloads")
     sp.add_argument("--download", choices=list(cfg.MODELS), metavar="FILE", action="append",
                     help="also download this file (and what it runs on) without making it the default, "
-                         "for profiles and suites that name it; repeatable. ornith and qwen4 are the "
-                         "two other models, for the profiles of the same names")
+                         "for profiles and suites that name it; repeatable. qwen4 is the "
+                         "other model, for the profiles of the same name")
 
     sp = add("uninstall", cmd_uninstall, "Remove bonsai's server, config, Kilo integration and (if you agree) the model.")
     sp.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")

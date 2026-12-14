@@ -400,7 +400,7 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual([r["replan"] for r in recs], [False, False, False, True, False, False])
 
     def test_task_that_never_gets_done_stops_the_run_however_its_sessions_end(self):
-        # Ornith's json-pointer run (2026-12-14-1954): sessions that ended by themselves, between
+        # Ornith's json-pointer run: sessions that ended by themselves, between
         # context-full ones, kept the streak from ever reaching the stop, for 7 sessions on T1.
         add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
         full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]

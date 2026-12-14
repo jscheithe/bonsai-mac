@@ -106,18 +106,10 @@ MODELS: dict[str, Model] = {m.key: m for m in (
             7_492_338_944, "prismml", mtp=True),
     _bonsai("bonsai-ptq1-mtp", "PTQ1_0", "e0fc5f3d47b9c926d52677d303b19df356a2376614b3e1cb9973865fc04ca431",
             6_232_818_944, "prismml", mtp=True),
-    # A second model to compare with Bonsai (docs/measurements.md, "Ornith 35B-A3B"): a
-    # mixture of experts that reads 3B of its 35B parameters a token, so it should decode
-    # ~2x and prefill ~3x faster, if 2 bits keep its quality. Qwen3.5/3.6-35B-A3B's
-    # architecture (llama.cpp's qwen35moe): 10 of 40 layers keep a KV cache, 2 heads of 256,
-    # so 20 KiB a token at f16. MIT licence; the GGUF's own chat template.
-    Model("ornith", "Ornith-1.5-35B-A3B-IQ2_XXS.gguf",
-          "14963c6830ae8287ad42a53c0fd87ca9fc67a8de8da1d18e3a076a348e96a32f", 10_255_140_512,
-          "Ornith IQ2_XXS", repo="bartowski/Ornith-1.5-35B-A3B-GGUF",
-          revision="64b0493d34a5ca4c1b4ad67bb99b41d74b4f07d6", name="Ornith-1.5 35B-A3B",
-          short="Ornith 35B-A3B", template="", kv_kib=20, moe_layers=40, expert_gib=0.2, optional=True),
-    # Qwen4-35B-A3B (3 Dec 2026): Ornith's shape (40 layers, 10 with a KV cache of 2 heads of
-    # 256) plus a 20B-parameter n-gram table ("engram") that is looked up, not multiplied. In
+    # A second model to compare with Bonsai (docs/measurements.md, "Qwen4 35B-A3B"):
+    # Qwen4-35B-A3B (3 Dec 2026), a mixture of experts that reads 3B of its 35B parameters a
+    # token (40 layers, 10 with a KV cache of 2 heads of 256, so 20 KiB a token at f16) plus a
+    # 20B-parameter n-gram table ("engram") that is looked up, not multiplied. In
     # Unsloth's split GGUF the table is the second file (IQ4_NL, 11.5 GB, the same in every
     # quant); llama.cpp keeps it on the CPU and reads it from the SSD as needed, so only the
     # first file (11.9 GB) is on the GPU. Needs llama.cpp b12969 or later; its template knows
@@ -336,22 +328,6 @@ PROFILES: dict[str, Profile] = {
                 experimental=True, ubatch=256),
         Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "8.3 → 2.5 tok/s",
                 "largest window; slower than long, can stall a 16 GB Mac", experimental=True),
-        # Ornith-1.5 35B-A3B (MODELS["ornith"]), not measured yet. Wired is estimated, in GiB
-        # as vm_stat counts it: weights on the GPU (9.55 GiB in all, ~0.2 a layer of experts)
-        # + KV cache (0.94 GiB at 48K f16) + 3.0 for the rest (what the Bonsai profiles wire
-        # beyond weights and cache: 2.4-3.5). With every layer on the GPU 48K f16 comes to
-        # ~13.5 GB, at the cliff, so `cpu_moe` keeps some layers' experts in pageable memory
-        # instead. `bonsai bench` replaces the estimates. Sampling: Ornith's recommendation
-        # for general use (temperature 0.6, top_p 0.95, top_k 20).
-        Profile("ornith", 49152, "f16", 8192, 2048, 12.7, "not measured",
-                "for tasks; experts of 4 layers on the CPU",
-                experimental=True, model="ornith", cpu_moe=4, temp=0.6),
-        Profile("ornith-lite", 49152, "f16", 8192, 2048, 10.7, "not measured",
-                "room for a browser; 14 layers on the CPU",
-                experimental=True, model="ornith", cpu_moe=14, temp=0.6),
-        Profile("ornith-long", 98304, "f16", 8192, 2048, 12.8, "not measured",
-                "96K, for Kilo; 8 layers on the CPU",
-                experimental=True, model="ornith", cpu_moe=8, temp=0.6),
         # Qwen4-35B-A3B (MODELS["qwen4"]), estimated the same way with 11.06 GiB on the GPU
         # and ~0.23 GiB a layer of experts. Its n-gram table is a mapped file too, so the
         # experts on the CPU and the table share what memory is left: watch "read back from

@@ -128,7 +128,7 @@ bonsai eval run 16g-defaults --dry-run # what it would run
 Each suite answers one question, and a run line is in one suite only, except
 that `16g-harness` repeats `16g-defaults`' Pi run of parson-json-pointer, since
 it compares the two harnesses within one pass, and `16g-new-models` is a first
-look made of lines from the three new models' suites. One run is one sample (identical
+look made of lines from `16g-qwen4` and `16g-prismml`. One run is one sample (identical
 runs have differed by two hours and a few hidden tests), so a suite doesn't
 repeat its lines: another pass is the repeat.
 
@@ -141,9 +141,8 @@ repeat its lines: another pass is the repeat.
 | `16g-single-session` | on jobs that fit one window, how far does one session get, and how much faster is it than the loop? The easy problem and `16g-variety`'s four, one session each on the same profile. | 5–6 h (20) |
 | `16g-vague-prompt` | how much of what a user expects does the agent do when the prompt doesn't say it? `ledger-import-vague` on the task default. | at most 4 h |
 | `16g-hard` | how far does the loop carry a job larger than one window? The hard problem and the Python architecture problem on the task default. | 10–11 h (20) |
-| `16g-new-models` | is Ornith, Qwen4 or Bonsai on PrismML's PTQ1_0 worth its full suite? A quick benchmark of each, then the medium problem on each, all lines from the three suites below and `16g-prismml`. Needs the `bonsai setup --download …` in the suite file. | 8–10 h if the MoEs' speed-up holds (22) |
-| `16g-ornith` | is a 2-bit 35B-A3B MoE (Ornith-1.5) as reliable as Bonsai, and how much faster? Benchmarks of its profiles, then `16g-defaults`' runs and the hard problem on it. Needs `bonsai setup --download ornith`. | 5–7 h if the speed-up holds (26) |
-| `16g-qwen4` | the same question for Qwen4-35B-A3B, the newer and tighter fit: its n-gram table stays on the SSD. Needs `bonsai setup --download qwen4` and llama.cpp b12969 or later. | 5–7 h if the speed-up holds (26) |
+| `16g-new-models` | is Qwen4 or Bonsai on PrismML's PTQ1_0 worth its full suite? A quick benchmark of each, then the medium problem on each, lines from `16g-qwen4` and `16g-prismml`. Needs the `bonsai setup --download …` in the suite file. | 6–8 h if Qwen4's speed-up holds (15) |
+| `16g-qwen4` | is a 2-bit 35B-A3B MoE (Qwen4) as reliable as Bonsai, and how much faster? Benchmarks of its profiles, then `16g-defaults`' runs and the hard problem on it. Its n-gram table stays on the SSD. Needs `bonsai setup --download qwen4` and llama.cpp b12969 or later. | 5–7 h if the speed-up holds (26) |
 | `16g-harness` | Kilo or Pi? The easy problem in one session on `long`, the medium one in the loop on `fast`, on each harness. After either harness changes a lot. | 8–10 h (22) |
 | `cloud-qwen3.8-27b` | what does the ternary compression cost? The full-precision model Bonsai 2.5 compresses, on the three parson problems. | |
 | `cloud-ternary-bonsai-2-27b` | what did Bonsai 2 → 2.5 improve? | |

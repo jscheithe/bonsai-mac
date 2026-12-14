@@ -1,34 +1,31 @@
-# A first look at the three new options in one night: is any of them worth
-# its full suite? Ornith-1.5 and Qwen4 (2-bit 35B-A3B MoEs) and Bonsai on
-# PrismML's PTQ1_0, each with a quick benchmark and the medium problem in the
-# task loop. The lines are copies of lines in 16g-ornith, 16g-qwen4 and
-# 16g-prismml, so the runs compare with theirs and with `fast` in 16g-defaults
-# (bonsai eval list parson-json-pointer shows every run of it). Then run the
-# full suite of whichever looks promising. About 8-10 h if the MoEs' speed-up
-# holds, at most 22.
+# A first look at the new options in one night: is either worth its full
+# suite? Qwen4 (a 2-bit 35B-A3B MoE) and Bonsai on PrismML's PTQ1_0, each
+# with a quick benchmark and the medium problem in the task loop. The lines
+# are copies of lines in 16g-qwen4 and 16g-prismml, so the runs compare with
+# theirs and with `fast` in 16g-defaults (bonsai eval list parson-json-pointer
+# shows every run of it). Then run the full suite of whichever looks
+# promising. About 6-8 h if Qwen4's speed-up holds, at most 15.
 #
 # First:              brew upgrade llama.cpp   (Qwen4 needs b12969 or later)
-#                     bonsai setup --download ornith --download qwen4
-#                     --download bonsai-ptq1   (PrismML's build and ~40 GB)
+#                     bonsai setup --download qwen4 --download bonsai-ptq1
+#                     (PrismML's build and ~30 GB)
 # Start or continue:  bonsai eval run 16g-new-models
 # Progress:           bonsai eval list 16g-new-models
 #
-# Reboot first and keep other apps closed. The wired figures of all three are
-# estimates until the benchmarks below have run (~12-13 GB each).
+# Reboot first and keep other apps closed. Qwen4's wired figures are estimates
+# until its benchmark has run (~12-13 GB).
 
 # PrismML's PTQ1_0 without drafts, as in 16g-prismml: `fast` on the 1-bit
 # packing of the same weights, 1.6 GB smaller than Q2_0.
 profile fast-ptq1 {"context": 49152, "kv": "f16", "wired_gb": 11.7, "model": "bonsai-ptq1", "use": "fast on PTQ1_0"}
 
-# 1. Speed and memory (~45 min): one cold prompt per size, the sizes of
+# 1. Speed and memory (~30 min): one cold prompt per size, the sizes of
 #    16g-defaults' benchmarks, so decode speed compares with `fast` there.
-bench -p ornith --sizes 4000,32000
 bench -p qwen4 --sizes 4000,32000
 bench -p fast-ptq1 --sizes 4000,32000
 
 # 2. The medium problem in the task loop: JSON Pointer get/set, 44 hidden
-#    tests (Bonsai on `fast`: 3.9 h and 44/44 on an M1 Pro). The MoEs first,
-#    since they should take about half as long.
-parson-json-pointer -p ornith --harness pi --max-minutes 420
+#    tests (Bonsai on `fast`: 3.9 h and 44/44 on an M1 Pro). The MoE first,
+#    since it should take about half as long.
 parson-json-pointer -p qwen4 --harness pi --max-minutes 420
 parson-json-pointer -p fast-ptq1 --harness pi --max-minutes 420

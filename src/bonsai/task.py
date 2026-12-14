@@ -30,7 +30,7 @@ from .plan import MAX_PCT, Plan, PlanError, Task, ensure_dir, open_for_write
 CONTEXT_FULL_REPLAN = 2   # the same task filling the context this often in a row gets a re-plan session
 TASK_SESSIONS_REPLAN = 3  # ... and so does a task still not done after this many sessions, however they ended
 TASK_SESSIONS_AFTER_REPLAN = 2   # after its re-plan, this many more sessions without it done stop the run.
-                          # Edits don't count as progress here: Ornith's json-pointer run (2026-12-14-1954)
+                          # Edits don't count as progress here: Ornith's json-pointer run
                           # spent 7 sessions on T1, committing small fixes, and two that ended by
                           # themselves broke the context-full streak. Bonsai's tasks took at most 3.
 DATE_CHANGE_MIN_CONTEXT = 32768   # past this, a fresh session is cheaper than processing the old one again

@@ -2,11 +2,17 @@
 
 ## Unreleased
 
+- Ornith-1.5 35B-A3B is dropped: its model pin, the `ornith`, `ornith-lite` and
+  `ornith-long` profiles and the `16g-ornith` suite (which had no runs). At
+  IQ2_XXS, the only file that fits, it decoded three times as fast as Bonsai
+  but spent 7 sessions on the medium problem's first task without finishing it
+  (docs/measurements.md, "Ornith 35B-A3B (dropped)"), and its run and
+  benchmark are deleted. `16g-new-models` keeps Qwen4 and PTQ1_0.
 - A task that doesn't get done stops the run, however its sessions end. Three
   sessions on one task get it the re-plan session (as two context-full ones in
   a row already did), and two more without it done stop the run (exit 2).
   Before, only context-full sessions in a row counted, and edits kept the stall
-  check quiet: Ornith's json-pointer run (2026-12-14-1954) spent 7 sessions
+  check quiet: Ornith's json-pointer run spent 7 sessions
   and 2.5 hours on T1 until it was interrupted, because two sessions ended by
   themselves in between.
 - llama-server's build is read from Homebrew's newer version line too

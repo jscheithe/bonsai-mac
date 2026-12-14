@@ -1,9 +1,11 @@
-# Is Qwen4-35B-A3B at 2 bits as reliable as Bonsai on a 16 GB Mac, and how
-# much faster? 16g-ornith's question for the newer model (UD-IQ2_XXS): the same
-# lines, harness and time limits. Its 20B n-gram table (11.5 GB) stays on the
-# SSD and is read as needed, and only 11.9 GB go to the GPU, so it is the
-# tighter fit of the two: more layers' experts on the CPU, and those experts
-# and the table share what memory is left (docs/measurements.md, "Qwen4
+# Is Qwen4-35B-A3B at 2 bits (UD-IQ2_XXS) as reliable as Bonsai on a 16 GB
+# Mac, and how much faster? It reads 3B of its 35B parameters a token, so it
+# should decode about twice and prefill about three times as fast as Bonsai,
+# if 2 bits keep its quality: 16g-defaults' runs and the hard problem on it,
+# with the same harness and time limits. Its 20B n-gram table (11.5 GB) stays
+# on the SSD and is read as needed, and only 11.9 GB go to the GPU: some
+# layers' experts run on the CPU, and those experts and the table share what
+# memory is left (docs/measurements.md, "Qwen4
 # 35B-A3B"). Needs Pi, llama.cpp b12969 or later (brew upgrade llama.cpp) and
 # the model: bonsai setup --download qwen4 (23.4 GB, two files). About 5-7 h if
 # the speed-up holds, at most 26.

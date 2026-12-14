@@ -1,4 +1,4 @@
-"""A second model (Ornith-1.5 35B-A3B) next to Bonsai: pins, profiles, download, profile editing."""
+"""A second model (Qwen4-35B-A3B) next to Bonsai: pins, profiles, download, profile editing."""
 import io
 from contextlib import redirect_stdout
 from dataclasses import replace
@@ -9,6 +9,17 @@ from helpers import IsolatedTest
 from bonsai import bench, install, kilo, server
 from bonsai import config as cfg
 from bonsai import profileedit as pe
+
+
+def make_qwen4(size=None):
+    """Qwen4's files (sparse), both parts: it counts as downloaded only with its n-gram table."""
+    m = cfg.MODELS["qwen4"]
+    first = cfg.default_model_path("qwen4")
+    first.parent.mkdir(parents=True, exist_ok=True)
+    for path, n in ((first, size or m.size), (first.parent / m.parts[0][0], m.parts[0][2])):
+        with open(path, "wb") as fh:
+            fh.truncate(n)
+    return first
 
 
 class ModelTableTests(IsolatedTest):
@@ -42,41 +53,35 @@ class ModelTableTests(IsolatedTest):
             self.assertTrue(p.experimental, f"{p.name}: not measured yet")
 
     def test_a_profile_of_your_own_can_use_the_moe(self):
-        p = cfg.profile_override(cfg.PROFILES, "mine", {"model": "ornith", "cpu_moe": 6})
-        self.assertEqual((p.model, p.cpu_moe), ("ornith", 6))
-        p = cfg.profile_override(cfg.PROFILES, "typo", {"model": "orinth"})
+        p = cfg.profile_override(cfg.PROFILES, "mine", {"model": "qwen4", "cpu_moe": 6})
+        self.assertEqual((p.model, p.cpu_moe), ("qwen4", 6))
+        p = cfg.profile_override(cfg.PROFILES, "typo", {"model": "qwen-4"})
         self.assertEqual(p.model, "bonsai")                       # config.json: skipped
-        with self.assertRaisesRegex(ValueError, "unknown model `orinth`"):
-            cfg.profile_override(cfg.PROFILES, "typo", {"model": "orinth"}, strict=True)   # suite files
+        with self.assertRaisesRegex(ValueError, "unknown model `qwen-4`"):
+            cfg.profile_override(cfg.PROFILES, "typo", {"model": "qwen-4"}, strict=True)   # suite files
         with self.assertRaisesRegex(ValueError, "cpu_moe needs a mixture-of-experts model"):
             cfg.profile_override(cfg.PROFILES, "x", {"cpu_moe": 4}, strict=True)
         with self.assertRaisesRegex(ValueError, "cpu_moe must be 0 to 40"):
-            cfg.profile_override(cfg.PROFILES, "x", {"model": "ornith", "cpu_moe": 41}, strict=True)
+            cfg.profile_override(cfg.PROFILES, "x", {"model": "qwen4", "cpu_moe": 41}, strict=True)
 
     def test_moe_files_sit_beside_a_moved_bonsai(self):
         s = cfg.Settings.load()
         s.model = str(self.tmp / "elsewhere" / cfg.MODEL_FILE)
-        self.assertIn(self.tmp / "elsewhere" / cfg.MODELS["ornith"].file, cfg.model_candidates(s, "ornith"))
+        self.assertIn(self.tmp / "elsewhere" / cfg.MODELS["qwen4"].file, cfg.model_candidates(s, "qwen4"))
 
     def test_find_model_per_model(self):
         s = cfg.Settings.load()
-        self.assertIsNone(cfg.find_model(s, "ornith"))
-        target = cfg.default_model_path("ornith")
-        target.parent.mkdir(parents=True)
-        with open(target, "wb") as fh:
-            fh.truncate(cfg.MODELS["ornith"].min_bytes)            # sparse
-        self.assertEqual(cfg.find_model(s, "ornith"), target)
+        self.assertIsNone(cfg.find_model(s, "qwen4"))
+        target = make_qwen4(cfg.MODELS["qwen4"].min_bytes)
+        self.assertEqual(cfg.find_model(s, "qwen4"), target)
         self.assertIsNone(cfg.find_model(s))                      # Bonsai is still missing
 
     def test_kilo_names_the_model(self):
-        self.assertNotIn("bonsai-ornith", kilo.provider_block(cfg.Settings.load())["models"])   # not downloaded
-        target = cfg.default_model_path("ornith")
-        target.parent.mkdir(parents=True)
-        with open(target, "wb") as fh:
-            fh.truncate(cfg.MODELS["ornith"].size)                 # sparse
+        self.assertNotIn("bonsai-qwen4", kilo.provider_block(cfg.Settings.load())["models"])   # not downloaded
+        make_qwen4()
         names = {m: v["name"] for m, v in kilo.provider_block(cfg.Settings.load())["models"].items()}
         self.assertTrue(names["bonsai-fast"].startswith("Bonsai 27B · fast"))
-        self.assertTrue(names["bonsai-ornith"].startswith("Ornith 35B-A3B · ornith"))
+        self.assertTrue(names["bonsai-qwen4"].startswith("Qwen4 35B-A3B · qwen4"))
 
 
 class ServerTests(IsolatedTest):
@@ -89,9 +94,9 @@ class ServerTests(IsolatedTest):
             server.prepare(s)                                     # Bonsai's profiles only
             text = server.swap_config_file().read_text()
             self.assertIn("bonsai-fast:", text)
-            self.assertNotIn("bonsai-ornith:", text)
-            with self.assertRaisesRegex(server.ServerError, "run `bonsai setup --download ornith`"):
-                server.prepare(s, "ornith")
+            self.assertNotIn("bonsai-qwen4:", text)
+            with self.assertRaisesRegex(server.ServerError, "run `bonsai setup --download qwen4`"):
+                server.prepare(s, "qwen4")
 
     def test_a_run_on_a_moe_profile_stops_before_the_server_if_its_file_is_missing(self):
         from bonsai import preflight
@@ -99,7 +104,7 @@ class ServerTests(IsolatedTest):
 
         def run():
             try:
-                preflight.ensure_server(s, s.profile("ornith"))
+                preflight.ensure_server(s, s.profile("qwen4"))
             except SystemExit as exc:
                 return exc.code
         with mock.patch.object(server, "is_up", return_value=False), \
@@ -107,7 +112,7 @@ class ServerTests(IsolatedTest):
                 mock.patch.object(server, "start_detached", side_effect=AssertionError("started the server")):
             code, out = self.capture(run)
         self.assertEqual(code, 1)
-        self.assertIn("bonsai setup --download ornith", " ".join(out.split()))
+        self.assertIn("bonsai setup --download qwen4", " ".join(out.split()))
 
     def test_memory_counts_pageins(self):
         vm = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPageins:  1000.\nPages wired down: 10.\n"
@@ -116,26 +121,26 @@ class ServerTests(IsolatedTest):
 
 class SetupTests(IsolatedTest):
     def test_setup_downloads_the_moe_when_asked(self):
-        m = cfg.MODELS["ornith"]
+        m = cfg.MODELS["qwen4"]
         with mock.patch.object(install, "download", return_value=True) as dl, \
                 mock.patch.object(install, "brew_install", return_value=False), \
                 mock.patch.object(install, "choose_harness", return_value=0):
-            self.capture(install.setup, assume_yes=True, download=("ornith",))
+            self.capture(install.setup, assume_yes=True, download=("qwen4",))
         calls = [c.args for c in dl.call_args_list]
-        self.assertIn((m.url, cfg.default_model_path("ornith"), m.sha256, m.size), calls)
+        self.assertIn((m.url, cfg.default_model_path("qwen4"), m.sha256, m.size), calls)
 
     def test_the_moe_is_needed_when_a_default_profile_uses_it(self):
         s = cfg.Settings.load()
-        self.assertNotIn("ornith", install.needed_models(s))
-        s.task_profile = "ornith"
-        self.assertIn("ornith", install.needed_models(s))
+        self.assertNotIn("qwen4", install.needed_models(s))
+        s.task_profile = "qwen4"
+        self.assertIn("qwen4", install.needed_models(s))
 
     def test_verify_uses_the_models_pin(self):
         f = self.tmp / "o.gguf"
         f.write_bytes(b"x" * 10)
         with mock.patch.object(install, "sha256_file", side_effect=AssertionError("hashed")):
-            self.assertIs(install.verify_model(f, cfg.MODELS["ornith"]), False)   # wrong size: no hashing
-        pin = cfg.Model("ornith", "o.gguf", "ab" * 32, 10, "O")
+            self.assertIs(install.verify_model(f, cfg.MODELS["qwen4"]), False)   # wrong size: no hashing
+        pin = cfg.Model("other", "o.gguf", "ab" * 32, 10, "O")
         with mock.patch.object(install, "sha256_file", return_value="ab" * 32):
             self.assertIs(install.verify_model(f, pin), True)
             self.assertIs(install.verify_model(f), False)             # Bonsai's pin: another size
@@ -146,20 +151,20 @@ class SetupTests(IsolatedTest):
                 mock.patch.object(install, "choose_harness", return_value=0):
             rc, out = self.capture(install.setup, skip_model=True)
         dl.assert_not_called()
-        self.assertIn("bonsai setup --download ornith", " ".join(out.split()))
+        self.assertIn("bonsai setup --download qwen4", " ".join(out.split()))
 
 
 class ProfileEditTests(IsolatedTest):
     def test_a_profile_based_on_moe_keeps_its_model(self):
-        ask = iter(["32K", "", "", "", "", "", "6", "", "ornith at 32K"])
+        ask = iter(["32K", "", "", "", "", "", "6", "", "qwen4 at 32K"])
         with redirect_stdout(io.StringIO()) as out:
-            p = pe.ask_values(cfg.PROFILES["ornith"], lambda q: next(ask))
+            p = pe.ask_values(cfg.PROFILES["qwen4"], lambda q: next(ask))
         self.assertIn("run on the CPU", out.getvalue())
-        self.assertEqual((p.context, p.cpu_moe, p.model, p.temp), (32768, 6, "ornith", 0.6))
+        self.assertEqual((p.context, p.cpu_moe, p.model, p.min_p), (32768, 6, "qwen4", 0.01))
         stored = pe.stored(replace(p, name="moe32"))
-        self.assertEqual((stored["model"], stored["cpu_moe"], stored["temp"]), ("ornith", 6, 0.6))
+        self.assertEqual((stored["model"], stored["cpu_moe"], stored["min_p"]), ("qwen4", 6, 0.01))
         back = cfg.profile_override(cfg.PROFILES, "moe32", stored)
-        self.assertEqual((back.model, back.cpu_moe, back.temp), ("ornith", 6, 0.6))
+        self.assertEqual((back.model, back.cpu_moe, back.min_p), ("qwen4", 6, 0.01))
 
     def test_dense_profiles_are_not_asked_about_experts(self):
         prompts = []
@@ -169,7 +174,7 @@ class ProfileEditTests(IsolatedTest):
 
     def test_cpu_moe_is_checked_against_the_models_layers(self):
         with self.assertRaisesRegex(pe.Invalid, "0 to 40"):
-            pe._cpu_moe("41", cfg.PROFILES["ornith"])
+            pe._cpu_moe("41", cfg.PROFILES["qwen4"])
 
 
 class BenchTests(IsolatedTest):
@@ -239,5 +244,5 @@ class SplitModelTests(IsolatedTest):
                 mock.patch.object(install, "llama_build", return_value=(12720, "33aeb17")):
             why = server.unavailable(s, s.profile("qwen4"))
             self.assertIn("needs llama.cpp build 12969 or later", why)
-            self.assertEqual(server.unavailable(s, s.profile("ornith")), "")
+            self.assertEqual(server.unavailable(s, s.profile("fast")), "")          # no minimum
         server._builds.clear()

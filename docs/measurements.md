@@ -445,58 +445,46 @@ rotates the K cache and supports a mean-centring bias. Stock llama.cpp has
 neither, so q4 keys may be slightly worse here. In practice q4_0 works for agent
 runs; its main cost is decode speed at long context.
 
-## Ornith 35B-A3B (not measured yet)
+## Ornith 35B-A3B (dropped)
 
-A second model to test Bonsai's reliability against: Ornith-1.5 35B-A3B, a
-mixture of experts that reads 3B of its 35B parameters a token, at IQ2_XXS
+Tried in 0.6.x and dropped after one run: Ornith-1.5 35B-A3B, a mixture of
+experts that reads 3B of its 35B parameters a token, at IQ2_XXS
 ([bartowski's GGUF](https://huggingface.co/bartowski/Ornith-1.5-35B-A3B-GGUF),
-10.3 GB, 9.55 GiB; MIT). Its vendor reports 79.0 on SWE-bench Verified and 67.8
-on Terminal-Bench 2.1 at full precision, against PrismML's 75.6 and 60.1 for
-Bonsai 2.5; what 2 bits cost it is unknown, and is what the `16g-ornith` suite is
-for. On a 16 GB M1 Pro, 35B-A3B models at 2-2.5 bits were reported at ~19 tok/s
-decode and ~180 tok/s prefill (Qwen4-35B-A3B; Unsloth discussion 71), about
-twice and three times Bonsai.
+10.3 GB, the smallest file, "very low quality" by bartowski's own table). Its
+vendor reports 79.0 on SWE-bench Verified at full precision, against PrismML's
+75.6 for Bonsai 2.5. It ran with its card's sampling for general use
+(temperature 0.6, top_p 0.95, top_k 20), the GGUF's own chat template, and the
+experts of 4 of its 40 layers on the CPU.
 
-Why this one: of the 35B-A3B models that fit in memory whole it has the best
-vendor scores, and it runs on upstream llama.cpp (`qwen35moe`, the
-Qwen3.5/3.6-35B-A3B architecture). Qwen4-35B-A3B, below, is newer and the
-tighter fit. Qwen3.6-35B-A3B (Unsloth UD-IQ2_XXS, 10.8 GB) would be the
-fallback, scoring lower on paper (73.4).
+**Speed, as hoped** (16g-new-models, 14 December 2026, M1 Pro): the benchmark
+decoded 28.6 tok/s at 4K and 25.0 at 32K, and read prompts at 276-316 tok/s;
+in the task run 25-32 tok/s, about three times Bonsai's 8.5, with 12.4 GB
+wired at the peak (estimate 12.7) and 0.7 GB left available.
 
-**Memory, estimated.** 10 of its 40 layers keep a KV cache (2 heads of 256), so
-20 KiB a token at f16: 48K is 0.94 GiB, a third of Bonsai's. Its recurrent
-state is ~67 MiB a checkpoint (Bonsai: 150). The Bonsai profiles wire 2.4-3.5
-GiB beyond weights and cache (macOS's own ~2 GB, compute buffers), so the
-estimate is weights on the GPU + cache + 3.0 GiB. With every layer on the GPU,
-48K f16 comes to ~13.5 GB, at the cliff. `--n-cpu-moe N` keeps the experts of
-the first N layers in ordinary memory and runs them on the CPU: ~0.2 GiB less
-wired a layer, at a decode cost to be measured. That memory is a mapped file,
-not wired, so macOS can evict it under pressure and read it back from the SSD:
-slower, but no stall. `bonsai bench` reports what was read back during each
-request ("read back from disk"), and the `16g-ornith` suite has a benchmark with
-every layer on the GPU at 32K to show what the CPU layers cost.
+**Quality, not** (one task run, since deleted): 7 sessions and 2.5 hours
+on the first task of the medium problem, which Bonsai finishes in one or two,
+until the run was interrupted. It pasted new functions inside an existing
+function's body, wrote a test that expects `/a~0b` to find the key `a~0b`
+(RFC 6901 decodes it to `a~b`), then spent five sessions on that test and a
+tokenizer that never split on `/`. 51 of 277 steps hit the 2K reasoning budget
+(Bonsai: 2-8%), mostly in "wait, let me re-read" loops. Bonsai's 2 bits are
+trained into it; Ornith's come from compressing it after training, and at
+IQ2_XXS that cost too much.
 
-| profile | ctx | KV | experts on CPU | wired (est.) | use |
-|---|---:|---|---:|---:|---|
-| ornith | 48K | f16 | 4 layers | 12.7 GB | tasks with Pi, like `fast` |
-| ornith-lite | 48K | f16 | 14 layers | 10.7 GB | room for a browser, like `lite` |
-| ornith-long | 96K | f16 | 8 layers | 12.8 GB | Kilo's task profile, like `long` |
-
-All three are marked experimental until a benchmark replaces the estimates.
-f16 rather than q4_0 because the cache is small here, and quantized caches
-decoded 20-35% slower at depth with Bonsai on M1 Metal.
-
-**Settings.** Sampling is Ornith's recommendation for general use: temperature
-0.6, top_p 0.95, top_k 20 (its benchmarks used 1.0). The chat template is the
-GGUF's own (Qwen's, with tool calls as XML), so `reasoning_effort` and bonsai's
-`high` → `xhigh` mapping don't apply; the 2K reasoning budget, the output limit
-and the other server flags are Bonsai's. The file has the model's MTP layer
-(at Q4_0), unused for now.
+**Why not a larger file.** IQ2_M (12.5 GB) and Q2_K (13.1 GB) are only a
+little better; IQ3_XXS (15.3 GB) is the step that matters, and it doesn't fit
+in 16 GB: with most experts on the CPU, read from the SSD where the page cache
+misses (read-only, so no wear), decode would fall to an estimated 8-15 tok/s,
+about where Bonsai is. Qwen4, below, tests the same idea with a 2-bit file
+that loses little on Unsloth's accuracy mix, and keeps part of itself on the
+SSD already.
 
 ## Qwen4 35B-A3B (not measured yet)
 
-Qwen4-35B-A3B (3 December 2026, Apache 2.0) has Ornith's shape, 40 layers of
-which 10 keep a KV cache, plus a 20B-parameter n-gram table ("engram") that is
+Qwen4-35B-A3B (3 December 2026, Apache 2.0) is a mixture of experts that reads
+3B of its 35B parameters a token: 40 layers, of which 10 keep a KV cache (2
+heads of 256, so 20 KiB a token at f16: 48K is 0.94 GiB, a third of
+Bonsai's), plus a 20B-parameter n-gram table ("engram") that is
 looked up, not multiplied. Its vendor puts it ahead of Qwen3.8-27B, Bonsai's
 base, in 10 of 12 benchmarks. On Unsloth's accuracy mix its 2-bit files lose
 little: UD-IQ2_XXS 93.6% and UD-IQ2_XS 93.8% against 95.3% for BF16; the
@@ -507,8 +495,13 @@ same in every quant and the smallest version of it).
 
 **Fitting it.** llama.cpp keeps the table on the CPU and reads it from the SSD
 as needed (`-ot per_layer_token_embd=CPU --load-mode mmap --lazy-mode on`, from
-Unsloth's guide), so only the first file goes to the GPU. That is 1.5 GiB more
-than Ornith's, so more layers' experts go to the CPU (~0.23 GiB a layer). The
+Unsloth's guide), so only the first file goes to the GPU. With every layer there,
+48K f16 would wire ~14 GB, past the cliff, so `--n-cpu-moe N` keeps the
+experts of the first N layers in ordinary memory and runs them on the CPU
+(~0.23 GiB less wired a layer). That memory is a mapped file, not wired, so
+macOS can evict it under pressure and read it back from the SSD: slower, but
+no stall. The estimate is weights on the GPU + KV cache + 3.0 GiB (what the
+Bonsai profiles wire beyond weights and cache: 2.4-3.5). The
 one 16 GB M1 Pro report kept every layer on the GPU: it loaded at most 24K with
 an f16 cache, ran at 19.4 tok/s, read 164-583 MB/s from the SSD and had 9.5 GB
 of swap ([Unsloth discussion 71](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/discussions/71)).
@@ -532,8 +525,8 @@ Unsloth advises for its 2-bit and smaller files because they can loop (it also
 advises presence_penalty 1.5, left out here because it would push the model away
 from repeating identifiers in code). Its template knows the efforts xhigh, high,
 low and off, not medium, so the server's default effort is high for it. The
-GGUF's own chat template, the 2K reasoning budget and the other flags as for
-Ornith.
+GGUF's own chat template; the 2K reasoning budget, the output limit and the
+other server flags are Bonsai's.
 
 ## Why not MLX
 

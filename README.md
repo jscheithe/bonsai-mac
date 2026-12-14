@@ -132,14 +132,13 @@ What we learned running a 27B model on a 16 GB Mac for days on end; the numbers 
   next to bonsai: two copies don't fit.
 - **One run is one sample.** Two identical runs differed by 1.7 hours and 35K output tokens:
   compare tests passed and tokens more than wall time, and repeat before trusting a difference.
-- **Two more models to try: 2-bit MoEs.** Ornith-1.5 35B-A3B and Qwen4-35B-A3B read 3B of
-  their 35B parameters a token, so they should run about twice as fast as Bonsai; whether they
-  are as reliable is untested. `bonsai setup --download ornith` (10.3 GB) or `--download qwen4`
-  (23.4 GB; it keeps an 11.5 GB table on the SSD) fetches one, profiles of the same name run it
-  (`bonsai task -p ornith`), and `bonsai eval run 16g-ornith` or `16g-qwen4` compares it with
-  Bonsai's runs; `16g-new-models` takes a first look at both and at PrismML's PTQ1_0 in one
-  night. Their memory figures are estimates until `bonsai bench -p ornith` has run
-  ([measurements](docs/measurements.md#ornith-35b-a3b-not-measured-yet)).
+- **Another model to try: a 2-bit MoE.** Qwen4-35B-A3B reads 3B of its 35B parameters a
+  token, so it runs two to three times as fast as Bonsai; whether it is as reliable is
+  untested. `bonsai setup --download qwen4` (23.4 GB; it keeps an 11.5 GB table on the SSD)
+  fetches it, profiles of the same name run it (`bonsai task -p qwen4`), and
+  `bonsai eval run 16g-qwen4` compares it with Bonsai's runs; `16g-new-models` takes a first
+  look at it and at PrismML's PTQ1_0 in one night
+  ([measurements](docs/measurements.md#qwen4-35b-a3b-not-measured-yet)).
 
 ## Commands
 
