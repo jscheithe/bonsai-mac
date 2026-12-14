@@ -171,15 +171,16 @@ class ContextGuard:
     ends the session too.
     """
 
-    def __init__(self, limit: int = 0):
+    def __init__(self, limit: int = 0, resume: bool = True):
         self.limit = limit      # tokens; 0 = window unknown, only compactions end the session
+        self.resume = resume    # a task session (the next one resumes), not a single session
         self.fired = False
 
     @classmethod
-    def for_profile(cls, profile: Profile | None, harness=None) -> "ContextGuard":
+    def for_profile(cls, profile: Profile | None, harness=None, resume: bool = True) -> "ContextGuard":
         if profile is None:
-            return cls(0)
-        return cls((harness or harnesses.get("kilo")).context_limit(profile))
+            return cls(0, resume)
+        return cls((harness or harnesses.get("kilo")).context_limit(profile), resume)
 
     def __call__(self, ev: dict) -> str:
         reason = ""
@@ -193,7 +194,7 @@ class ContextGuard:
             reason = "the context is full (the model server refused the next request)"
         if reason:
             self.fired = True
-            return reason + "; the next session resumes from the checkpoint"
+            return reason + ("; the next session resumes from the checkpoint" if self.resume else "")
         return ""
 
 
@@ -208,8 +209,10 @@ class MemoryGuard:
     server for MEMORY_PAUSE_SECS and resumes the task from its checkpoint (_memory_pause).
     """
 
-    def __init__(self, headroom_gb: float = MEMORY_HEADROOM_GB, strikes: int = MEMORY_STRIKES):
+    def __init__(self, headroom_gb: float = MEMORY_HEADROOM_GB, strikes: int = MEMORY_STRIKES,
+                 resume: bool = True):
         self.headroom, self.need = int(headroom_gb * 2**30), strikes
+        self.resume = resume    # a task session (the server pauses, the next one resumes)
         self.strikes = 0
         self.fired = False
 
@@ -223,7 +226,8 @@ class MemoryGuard:
         if self.strikes < self.need:
             return ""
         self.fired = True
-        return f"{why}; the model server pauses and the next session resumes from the checkpoint"
+        return why + ("; the model server pauses and the next session resumes from the checkpoint"
+                      if self.resume else "")
 
 
 def _memory_pause(settings: Settings, pauses: int) -> None:

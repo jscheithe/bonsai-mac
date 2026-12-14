@@ -51,6 +51,19 @@ class WrapTests(unittest.TestCase):
         self.assertEqual(ui.wrap(two, 60), ["    the plan and its progress:  bonsai status",
                                             "    resume it:  bonsai task"])   # a wide gap ends an item too
 
+    def test_a_list_that_does_not_fit_gets_a_line_per_item(self):
+        few = ["parson.c", "tests.c"]
+        many = [f"src/ledger/module_{i}.py" for i in range(8)]
+        with terminal(80):
+            self.assertEqual(ui.kv_items("changed", few, pad=7), [("changed", "parson.c, tests.c")])
+            self.assertEqual(ui.kv_items("changed", [], pad=7), [("changed", "nothing")])
+            rows = ui.kv_items("changed", many, pad=7)
+            self.assertEqual(rows, [("changed", many[0])] + [("", f) for f in many[1:]])
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(out):
+                ui.kv(rows)
+            self.assertEqual(out.getvalue().splitlines()[1].strip(), many[1])
+
     def test_a_long_word_stays_whole(self):
         path = "~/s/bonsai/evals/runs/" + "x" * 80 + "/repo/.bonsai/logs/iter-03.jsonl"
         lines = ui.wrap(f"    log: {path}", 60)

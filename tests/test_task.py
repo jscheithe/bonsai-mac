@@ -194,6 +194,9 @@ class TaskLoopTests(IsolatedTest):
         self.assertFalse(guard.fired)
         self.assertIn("context is nearly full (88.1K)", guard(finish(88064)))
         self.assertTrue(guard.fired)
+        # a single session has no next one to resume
+        single = ContextGuard.for_profile(long, resume=False)
+        self.assertEqual(single(finish(88064)), "the context is nearly full (88.1K)")
         # other models: window unknown, but a compaction still ends the session
         other = ContextGuard.for_profile(None)
         self.assertEqual(other(finish(500000)), "")
@@ -329,6 +332,9 @@ class TaskLoopTests(IsolatedTest):
         critical = MemoryGuard(strikes=1)
         self.assertIn("pressure is critical", critical(Memory(wired=8 * gb, total=16 * gb, pressure="critical")))
         self.assertEqual(MemoryGuard(strikes=1)(None), "")
+        self.assertEqual(MemoryGuard(strikes=1, resume=False)(Memory(wired=8 * gb, total=16 * gb,
+                                                                     pressure="critical")),
+                         "memory pressure is critical")
         self.assertEqual(MemoryGuard(strikes=1)(Memory(wired=15 * gb)), "")     # total unknown
 
     def test_memory_notes_name_the_wallpaper_and_the_profile_to_use_meanwhile(self):

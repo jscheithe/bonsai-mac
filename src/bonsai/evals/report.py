@@ -237,7 +237,7 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
     ui.kv([("status", info.get("status", "?") + (f" ({info['stop_reason']})" if info.get("stop_reason") else "")),
            ("time", (f"{ui.duration(seconds)} · " if seconds else "") +
                     f"{m.get('sessions') or 0} session{'' if m.get('sessions') == 1 else 's'} · {m.get('compactions', 0)} compactions"),
-           ("changed", ", ".join(info.get("changed_files", [])) or "nothing"),
+           *ui.kv_items("changed", info.get("changed_files", []), pad=len("changed")),
            ("report", ui.home_path(rdir / "report.md"))])
     if outside:
         ui.warn(f"changed files outside the allowed set: {', '.join(outside)}")

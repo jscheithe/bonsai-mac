@@ -318,6 +318,16 @@ def kv(rows: Sequence[tuple[str, str]], indent: int = 4) -> None:
         _emit(" " * indent + muted(k.ljust(pad)) + "  " + v, indent=indent + pad + 2)
 
 
+def kv_items(label: str, items: Sequence[str], pad: int, indent: int = 4,
+             empty: str = "nothing") -> list[tuple[str, str]]:
+    """kv rows for a list: one row, comma-separated, if it fits the line next to a label
+    `pad` wide; otherwise one item per row, the label on the first, so none breaks in two."""
+    one = ", ".join(items) or empty
+    if len(items) < 2 or indent + max(pad, len(label)) + 2 + visible_len(one) <= width():
+        return [(label, one)]
+    return [(label, items[0])] + [("", item) for item in items[1:]]
+
+
 def table(headers: Sequence[str], rows: Iterable[Sequence[str]], align: str = "", indent: int = 2,
           shrink: Sequence[int] = (), keep_start: int = 0) -> None:
     """Simple table; `align` holds one of l/r per column (default left).

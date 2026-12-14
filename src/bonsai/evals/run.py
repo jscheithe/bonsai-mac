@@ -151,9 +151,9 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
             launch = h.single_session(repo, settings, target, variant=variant, title=f"eval {run_id}",
                                       prompt=prompt, agent=spec.get("agent", "code"), unsafe=unsafe,
                                       compact=not no_compact)
-            cguard = ContextGuard.for_profile(target.profile, h) if no_compact else None
+            cguard = ContextGuard.for_profile(target.profile, h, resume=False) if no_compact else None
             caffeinate = keep_awake()
-            mguard = MemoryGuard() if target.profile is not None else None
+            mguard = MemoryGuard(resume=False) if target.profile is not None else None
             try:
                 result = run_session(launch, log, root=str(repo), context_limit=target.context,
                                   label="single session", deadline=start + limit * 60,

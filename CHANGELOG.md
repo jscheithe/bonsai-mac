@@ -268,6 +268,10 @@ found a bug in the stall stop (under The task loop); the other changes held.
 
 ### Evals
 
+- A single eval session that ends at a full context or low memory no longer
+  says "the next session resumes from the checkpoint": there is none. A run's
+  summary lists its changed files on one line when they fit, otherwise one per
+  line.
 - `16g-ornith` and `16g-qwen4`: is a 2-bit MoE as reliable as Bonsai, and
   how much faster? Benchmarks of each model's profiles, then `16g-defaults`'
   runs and the hard problem on it. A run records its model file (`weights`) and `cpu_moe` in run.json.
