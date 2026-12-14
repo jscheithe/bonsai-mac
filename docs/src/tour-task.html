@@ -95,7 +95,11 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
     re-plans it ([[task.replan_message]]): run its verify command, mark it done if that passes (the rest becomes new
     tasks), otherwise split it, without editing source files. In the December runs every task that filled its
     context twice had passed its check or found a bug, and filled it a third time. If the task fills the context as
-    often again after its re-plan, the run stops (exit 2) so you can split it by hand. The reason is kept in
+    often again after its re-plan, the run stops (exit 2) so you can split it by hand.
+    Sessions that end by themselves count too: a task still not done after [[task.TASK_SESSIONS_REPLAN]] sessions
+    gets the re-plan, and [[task.TASK_SESSIONS_AFTER_REPLAN]] more sessions without it done stop the run, however
+    much they edited. Ornith's json-pointer run spent 7 sessions on T1 because two of them ended on their own
+    between context-full ones. Sessions ended by the date or the memory guard don't count. The reason is kept in
     <code>TaskOptions.stop_reason</code>; an eval run records it in <code>run.json</code> as <code>stop_reason</code>,
     with the status <code>stopped</code>.
     <strong>Known limitation:</strong> Bonsai 2.5 doesn't keep to the re-plan message. Of its two re-plan sessions

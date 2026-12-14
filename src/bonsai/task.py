@@ -27,8 +27,12 @@ from . import events, gitsafe, harness as harnesses, kilo, preflight, proc, runn
 from .config import Profile, Settings
 from .plan import MAX_PCT, Plan, PlanError, Task, ensure_dir, open_for_write
 
-CONTEXT_FULL_REPLAN = 2   # the same task filling the context this often in a row gets a re-plan session;
-                          # after one, as often again stops the run
+CONTEXT_FULL_REPLAN = 2   # the same task filling the context this often in a row gets a re-plan session
+TASK_SESSIONS_REPLAN = 3  # ... and so does a task still not done after this many sessions, however they ended
+TASK_SESSIONS_AFTER_REPLAN = 2   # after its re-plan, this many more sessions without it done stop the run.
+                          # Edits don't count as progress here: Ornith's json-pointer run (2026-12-14-1954)
+                          # spent 7 sessions on T1, committing small fixes, and two that ended by
+                          # themselves broke the context-full streak. Bonsai's tasks took at most 3.
 DATE_CHANGE_MIN_CONTEXT = 32768   # past this, a fresh session is cheaper than processing the old one again
 
 # What a session reports when the Kilo daemon it runs in went away (restarted or stopped)
@@ -96,17 +100,18 @@ def session_message(task: Task, resumed: str = "") -> str:
                if resumed else ""))
 
 
-def replan_message(task: Task) -> str:
+def replan_message(task: Task, why: str = "") -> str:
     """The prompt of a re-plan session: the task filled its context CONTEXT_FULL_REPLAN sessions
-    in a row. In the December runs a task that did had always passed its verify command or
+    in a row, or took TASK_SESSIONS_REPLAN sessions (`why` says which). In the December runs a task that did had always passed its verify command or
     found a bug, so this session decides which: done, or split, with nothing else to do.
 
     Known limitation: Bonsai 2.5 keeps checking instead. Of 2 re-plan sessions, one marked its
     task done after 50 minutes of checks, the other debugged until its context was full and
     changed nothing (check round for 0.6.0)."""
     tid = task.id
-    return (f"Continue the plan in .bonsai/. This session re-plans {tid} — {task.title}. {tid} filled its "
-            f"context {CONTEXT_FULL_REPLAN} sessions in a row; their file edits are kept. Do not edit source "
+    why = why or f"filled its context {CONTEXT_FULL_REPLAN} sessions in a row"
+    return (f"Continue the plan in .bonsai/. This session re-plans {tid} — {task.title}. {tid} {why}; "
+            "their file edits are kept. Do not edit source "
             "files in this session. Read state.json, PLAN.md and the last 20 lines of JOURNAL.jsonl, look at "
             f"the code with `git diff --stat`, grep and small reads, and run {tid}'s verify command. If it "
             f"passes, add what is left of {tid} as new tasks right after it, then mark {tid} done with "
@@ -699,6 +704,8 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
     iterations = stalls = fails = lost = 0
     full_task, full_count = "", 0   # the same task filling the context session after session
     replan_for, replanned = "", set()   # a task due for a re-plan session; tasks that had one
+    replan_why = ""                     # why it is due, as the re-plan message says it
+    tries: dict = {}                    # sessions on each task since the run (or its re-plan) started
     memory_pauses = 0
     resume_task, resume_why = "", ""   # the last session on this task was ended early, and why
     exit_code, reason = 1, ""
@@ -762,9 +769,9 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             replan_for = ""      # the plan moved on (the agent finished or split it some other way)
         replanning = bool(replan_for)
         if replanning:
-            ui.info(f"{task.id} filled its context {CONTEXT_FULL_REPLAN} sessions in a row: this session "
-                    "only re-plans it (done if its check passes, else split)")
-            message = replan_message(task)
+            ui.info(f"{task.id} {replan_why}: this session only re-plans it (done if its check passes, "
+                    "else split)")
+            message = replan_message(task, replan_why)
         else:
             message = session_message(task, resumed=resume_why if resume_task == task.id else "")
         try:
@@ -895,9 +902,11 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
             "lines": [commit_line] if commit_line else [],
             "seconds": round(result.seconds, 1)})
 
+        memory_full = bool(mguard and mguard.fired)
         if replanning:     # its own context doesn't count; what it left starts a fresh streak
             replan_for, full_task, full_count = "", "", 0
             replanned.add(task.id)
+            tries[task.id] = 0
         elif cguard.fired and not done_now and after_task is not None:
             full_count = full_count + 1 if full_task == task.id else 1
             full_task = task.id
@@ -908,9 +917,21 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                 break
             if full_count >= CONTEXT_FULL_REPLAN:
                 replan_for = task.id
+                replan_why = f"filled its context {CONTEXT_FULL_REPLAN} sessions in a row"
         elif not (dguard and dguard.fired):   # a midnight end neither counts nor breaks the streak
             full_task, full_count = "", 0
-        memory_full = bool(mguard and mguard.fired)
+        # However the sessions end, a task that doesn't get done stops the run in the end. Sessions
+        # ended by the date or the memory guard don't count: that was the Mac, not the task.
+        if not replanning and not done_now and after_task is not None \
+                and not memory_full and not (dguard and dguard.fired):
+            tries[task.id] = tries.get(task.id, 0) + 1
+            if task.id in replanned and tries[task.id] >= TASK_SESSIONS_AFTER_REPLAN:
+                exit_code, reason = 2, (f"{task.id} is still not done {tries[task.id]} sessions after it was "
+                                        "re-planned: split it in .bonsai/state.json, or the model can't do it")
+                break
+            if task.id not in replanned and tries[task.id] >= TASK_SESSIONS_REPLAN and replan_for != task.id:
+                replan_for = task.id
+                replan_why = f"is not done after {tries[task.id]} sessions"
         if replanning:
             resume_task, resume_why = "", ""
         elif (cguard.fired or memory_full or (dguard and dguard.fired)) and not done_now \

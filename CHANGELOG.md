@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A task that doesn't get done stops the run, however its sessions end. Three
+  sessions on one task get it the re-plan session (as two context-full ones in
+  a row already did), and two more without it done stop the run (exit 2).
+  Before, only context-full sessions in a row counted, and edits kept the stall
+  check quiet: Ornith's json-pointer run (2026-12-14-1954) spent 7 sessions
+  and 2.5 hours on T1 until it was interrupted, because two sessions ended by
+  themselves in between.
 - llama-server's build is read from Homebrew's newer version line too
   (`version: 1.1.1 (build 12977, …)`). bonsai took it for a build of
   unknown number, so runs recorded no build and Qwen4's minimum went unchecked.

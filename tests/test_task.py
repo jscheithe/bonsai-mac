@@ -399,6 +399,41 @@ class TaskLoopTests(IsolatedTest):
         recs = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
         self.assertEqual([r["replan"] for r in recs], [False, False, False, True, False, False])
 
+    def test_task_that_never_gets_done_stops_the_run_however_its_sessions_end(self):
+        # Ornith's json-pointer run (2026-12-14-1954): sessions that ended by themselves, between
+        # context-full ones, kept the streak from ever reaching the stop, for 7 sessions on T1.
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]
+        self.script(step(f"{add} T1", "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --next 'a'"),
+                    step("bonsai checkpoint --task T1 --next 'b'", events=full),
+                    step("bonsai checkpoint --task T1 --next 'c'"),
+                    step("bonsai checkpoint --task T1 --next 'still failing'"),   # the re-plan
+                    step("bonsai checkpoint --task T1 --next 'd'", events=full),
+                    step("bonsai checkpoint --task T1 --next 'e'"),
+                    *[step("bonsai checkpoint --task T1 --next 'more'") for _ in range(3)])
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 2, out)                         # stopped, not failed
+        runs = self.kilo_runs()
+        self.assertEqual(len(runs), 7)                       # T0, three on T1, the re-plan, two more
+        self.assertIn("T1 is not done after 3 sessions; their file edits are kept", runs[4][-1])
+        self.assertIn("T1 is not done after 3 sessions: this session only re-plans it", out)
+        self.assertIn("T1 is still not done 2 sessions after it was re-planned", out)
+        recs = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
+        self.assertEqual([r["replan"] for r in recs], [False, False, False, False, True, False, False])
+
+    def test_a_task_done_in_its_third_session_needs_no_replan(self):
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        self.script(step(f"{add} T1 T2", "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --next 'a'"),
+                    step("bonsai checkpoint --task T1 --next 'b'"),
+                    step("bonsai checkpoint --task T1 --status done"),
+                    step("bonsai checkpoint --task T2 --status done"))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("re-plans", out)
+        self.assertEqual(len(self.kilo_runs()), 5)
+
     def test_a_replan_that_finds_the_task_done_lets_the_run_go_on(self):
         add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
         full = [{"type": "step_finish", "part": {"tokens": {"total": 90000}}}]
