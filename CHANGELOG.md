@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 (unreleased)
+## 0.6.0 (2026-12-14)
 
 0.5.1 was never tagged; runs made while it was developed record `bonsai 0.5.1`.
 
