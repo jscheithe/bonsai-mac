@@ -77,7 +77,7 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   --title "proj #04 T3: write the token decoder" [--attach &lt;daemon url&gt;] \
   "Continue the plan in .bonsai/. This session's task: T3 — …"</code></pre>
     The message comes from [[task.session_message]]; it names exactly one task. Before starting, the runner takes a
-    [[plan.Plan.fingerprint]] of the plan files and <code>git status</code>, for stall detection later.</li>
+    [[plan.Plan.fingerprint]] of the plan files, the commit and <code>git status</code>, for stall detection later.</li>
   <li><strong>Watch it.</strong> [[session.run_session]] streams the events (next section) until the session ends by
     itself or a guard ends it.</li>
   <li><strong>After the session</strong>: check the folder again; check that the session didn't plant git settings

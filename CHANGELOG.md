@@ -225,6 +225,12 @@ and can't do.
   context-full session stopped the run as failed; in the December runs both
   tasks that got there had passed their check or found the bug, and hard-16g's
   `fast` run "failed" with all 124 hidden tests passing.
+- The stall stop ("no progress in the plan, journal or files for two
+  sessions") counts the commit too. With `--commit`, which every eval run
+  uses, bonsai commits each session's work before it checks, so a session that
+  only changed code looked like no progress: the 0.6.0 check run of json-patch
+  (2026-12-13-2327) stopped after the re-plan session 07, which changed
+  nothing, although session 06 had committed 215 changed lines.
 
 - A memory watchdog: when the kernel reports critical pressure, or wired
   memory comes within 1 GB of the physical memory, for two readings in a row

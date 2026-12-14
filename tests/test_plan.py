@@ -152,6 +152,20 @@ class PlanTests(IsolatedTest):
         self.plan.journal_path.write_text('{"event":"progress"}\n')
         self.assertNotEqual(before, self.plan.fingerprint())
 
+    def test_fingerprint_sees_work_the_runner_committed(self):
+        # bonsai task --commit (every eval run) commits after each session, before the stall
+        # check: a session that only changed code must still count as progress.
+        from bonsai.task import git_commit
+        proj = self.plan.project
+        for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+            subprocess.run(["git", "-C", str(proj), *args], check=True)
+        (proj / "lib.c").write_text("int f(void);\n")
+        self.assertEqual(git_commit(proj, "start"), "ok")
+        before = self.plan.fingerprint()
+        (proj / "lib.c").write_text("int f(void) { return 1; }\n")
+        self.assertEqual(git_commit(proj, "session 2"), "ok")
+        self.assertNotEqual(before, self.plan.fingerprint())
+
 
 if __name__ == "__main__":
     unittest.main()

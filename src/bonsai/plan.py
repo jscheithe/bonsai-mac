@@ -354,17 +354,22 @@ class Plan:
         return state
 
     def fingerprint(self) -> str:
-        """Changes whenever the plan, journal or working tree changes (stall detection)."""
+        """Changes whenever the plan, journal, working tree or commit changes (stall detection).
+
+        The commit counts because `bonsai task --commit` commits each session's work before
+        the stall check, which leaves `git status` clean: without HEAD, two sessions that
+        only changed code looked like no progress (json-patch, 2026-12-13-2327)."""
         h = hashlib.sha256()
         for p in (self.state_path, self.plan_path, self.journal_path):
             try:
                 h.update(p.read_bytes())
             except OSError:
                 pass
-        try:
-            h.update(gitsafe.run(self.project, "status", "--porcelain", timeout=30).stdout.encode())
-        except (OSError, subprocess.SubprocessError):
-            pass
+        for args in (("rev-parse", "-q", "--verify", "HEAD"), ("status", "--porcelain")):
+            try:
+                h.update(gitsafe.run(self.project, *args, timeout=30).stdout.encode())
+            except (OSError, subprocess.SubprocessError):
+                pass
         return h.hexdigest()
 
     # ------------------------------------------------------------ checkpoint
