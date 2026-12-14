@@ -230,7 +230,10 @@ found a bug in the stall stop (under The task loop); the other changes held.
   if the task fills the context twice more after that. Before, the third
   context-full session stopped the run as failed; in the December runs both
   tasks that got there had passed their check or found the bug, and hard-16g's
-  `fast` run "failed" with all 124 hidden tests passing.
+  `fast` run "failed" with all 124 hidden tests passing. Known limitation: the
+  agent doesn't keep to it. Of 2 re-plan sessions, one marked its task done
+  after 50 minutes of checks (the run went on instead of stopping), the other
+  debugged until its context was full and changed nothing.
 - The stall stop ("no progress in the plan, journal or files for two
   sessions") counts the commit too. With `--commit`, which every eval run
   uses, bonsai commits each session's work before it checks, so a session that

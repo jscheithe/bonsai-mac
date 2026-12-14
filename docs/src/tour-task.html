@@ -97,7 +97,12 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
     context twice had passed its check or found a bug, and filled it a third time. If the task fills the context as
     often again after its re-plan, the run stops (exit 2) so you can split it by hand. The reason is kept in
     <code>TaskOptions.stop_reason</code>; an eval run records it in <code>run.json</code> as <code>stop_reason</code>,
-    with the status <code>stopped</code>.</li>
+    with the status <code>stopped</code>.
+    <strong>Known limitation:</strong> Bonsai 2.5 doesn't keep to the re-plan message. Of its two re-plan sessions
+    so far, one marked the task done after its verify command passed, but only after 50 minutes of further checks;
+    the other debugged copies of the code until its context was full and neither split nor closed the task, and
+    what it found was lost with the session. The re-plan stays because the first run went on instead of stopping
+    as failed.</li>
   <li><strong>Stall detection.</strong> Same fingerprint as before the session → a warning; twice in a row → exit 1.</li>
 </ol>
 <p>When the loop ends, [[task._final]] first shows how the sessions compared. With two sessions or more,

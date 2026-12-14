@@ -99,7 +99,11 @@ def session_message(task: Task, resumed: str = "") -> str:
 def replan_message(task: Task) -> str:
     """The prompt of a re-plan session: the task filled its context CONTEXT_FULL_REPLAN sessions
     in a row. In the December runs a task that did had always passed its verify command or
-    found a bug, so this session decides which: done, or split, with nothing else to do."""
+    found a bug, so this session decides which: done, or split, with nothing else to do.
+
+    Known limitation: Bonsai 2.5 keeps checking instead. Of 2 re-plan sessions, one marked its
+    task done after 50 minutes of checks, the other debugged until its context was full and
+    changed nothing (check round for 0.6.0)."""
     tid = task.id
     return (f"Continue the plan in .bonsai/. This session re-plans {tid} — {task.title}. {tid} filled its "
             f"context {CONTEXT_FULL_REPLAN} sessions in a row; their file edits are kept. Do not edit source "
