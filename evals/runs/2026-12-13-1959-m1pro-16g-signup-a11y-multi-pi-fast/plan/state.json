@@ -1,0 +1,259 @@
+{
+  "goal": "Work in this repository: the signup page of a community garden (index.html,\nstyles.css, app.js, validate.js; tests in test/, run with `node --test`). It\nfailed an accessibility review, and its validation lets almost anything\nthrough. Fix both. Change only index.html, styles.css, app.js, validate.js\nand files in test/; no frameworks, no dependencies, no build step. Keep the\npage's content, ids and names as they are unless a point below says\notherwise.\n\nAccessibility (index.html and styles.css):\n1. The page declares its language: <html lang=\"en\">.\n2. Every image has an alt attribute: the logo's describes it and contains\n   \"Riverside Community Garden\"; the decorative divider has alt=\"\".\n3. Every input (except buttons) and the select has a <label> whose for\n   attribute is the control's id and whose text is not empty. Placeholders\n   are not labels. The checkbox texts become their labels.\n4. The \"Sign up\" control is a real <button type=\"submit\"> inside the form,\n   with the text \"Sign up\"; nothing in the page uses onclick attributes.\n5. Exactly one h1, and heading levels never skip one going down the page\n   (the h4s become h2s).\n6. The page structure uses landmarks: one <header>, one <nav> with\n   aria-label=\"Main\", one <main> containing the form, one <footer>.\n7. name, email, password, confirm, plot and terms have the required\n   attribute. The email input has type=\"email\". autocomplete is \"name\" on\n   name, \"email\" on email and \"new-password\" on password and confirm.\n8. Each of those six controls has aria-describedby naming its error element\n   (<id>-error); password names \"password-hint password-error\". Each error\n   element has aria-live=\"polite\". The form-status element has role=\"status\".\n9. No link text is \"click here\", \"here\", \"read more\" or \"more\" (any case,\n   ignoring spaces and punctuation): the rules link says \"garden rules\", the\n   footer link says \"contact us\".\n10. styles.css never removes the focus outline (no outline: none or\n    outline: 0) and has a :focus-visible rule that sets an outline.\n11. The colours stay in :root as six-digit hex custom properties, and each\n    pair has a contrast ratio of at least 4.5:1 (WCAG 2): --text, --muted,\n    --error and --link on --bg, and --button-text on --button-bg. Keep --bg\n    #ffffff and keep each colour's hue family (gray stays gray, red stays red,\n    blue stays blue, green stays green).\n\nValidation (validate.js, an ES module; the hidden tests import it in Node):\n- isValidEmail(text) is true only when text, after trimming spaces at both\n  ends, has no whitespace, exactly one \"@\", a non-empty part before it, and a\n  part after it made of at least two non-empty labels separated by dots.\n- validateSignup(values) gets an object with the strings name, email,\n  password, confirm and plot, and the booleans terms and newsletter (a\n  missing string counts as \"\", a missing boolean as false). It returns an\n  object with one message per field that has a problem, and {} when there is\n  none. Per field, the first rule that fails gives the message:\n  name:     empty after trimming -> \"Enter your name.\"\n            more than 80 characters after trimming ->\n            \"Name must be at most 80 characters.\"\n  email:    empty after trimming -> \"Enter your email address.\"\n            not isValidEmail -> \"Enter a valid email address, like name@example.com.\"\n  password: empty -> \"Enter a password.\"\n            fewer than 12 characters -> \"Password must be at least 12 characters.\"\n            no letter (a-z, A-Z) or no digit -> \"Password must contain a letter and a number.\"\n            contains the part of the trimmed email before the \"@\" when that\n            part has 3 or more characters, ignoring case ->\n            \"Password must not contain your email name.\"\n  confirm:  empty -> \"Confirm your password.\"\n            not equal to password -> \"Passwords do not match.\"\n  plot:     not \"small\", \"medium\" or \"large\" -> \"Choose a plot size.\"\n  terms:    not true -> \"Accept the garden rules to continue.\"\n- firstInvalidField(errors) returns the first field with a message, in the\n  form's order (name, email, password, confirm, plot, terms), or null.\n\nThe form (app.js): on submit, validate (terms and newsletter as booleans);\nfor every field put its message, or nothing, into its error element and set\naria-invalid=\"true\" on invalid controls (remove it from valid ones); focus the\nfirst invalid control; with no errors, show \"Thanks! We'll be in touch.\" in\nthe form-status element. app.js imports validateSignup and firstInvalidField\nfrom ./validate.js.\n\nAdd tests for validate.js in test/ for the rules above; `node --test` must\npass.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-13T18:59:10Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "10 tasks (T0-T9)",
+        "time": "2026-12-13T19:23:20Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "index.html: lang, landmarks, headings, image alt attributes",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read 73 lines, 4 small edits, new test file with first checks",
+      "files": [
+        "index.html",
+        "test/accessibility.test.js"
+      ],
+      "read_files": [
+        "index.html"
+      ],
+      "read_ranges": [
+        "index.html:1-73"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "7/7 pass: 6 new accessibility checks (lang, landmarks, headings, image alt) + existing validate test",
+        "time": "2026-12-13T19:36:23Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "index.html: labels for all controls, checkbox labels, real submit button, drop onclick",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "labels for 5 fields + 2 checkboxes, replace button div, test group",
+      "files": [
+        "index.html",
+        "test/accessibility.test.js"
+      ],
+      "read_files": [
+        "index.html",
+        "test/accessibility.test.js"
+      ],
+      "read_ranges": [
+        "index.html:22-60"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "10/10 pass: 3 new test groups (labels for 7 controls, checkbox labels, submit button + no onclick)",
+        "time": "2026-12-13T19:56:28Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "index.html: required, type=email, autocomplete, aria-describedby/aria-live/role=status, link text",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "attributes on 6 controls, aria-live on 6 errors, 2 link texts, test group",
+      "files": [
+        "index.html",
+        "test/accessibility.test.js"
+      ],
+      "read_files": [
+        "index.html",
+        "test/accessibility.test.js"
+      ],
+      "read_ranges": [
+        "index.html:22-68"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "14/14 pass: required on 6 controls, type=email, autocomplete name/email/new-password, aria-describedby per control (password: password-hint password-error), aria-live=polite on all 6 errors, role=status on form-status, rules link 'garden rules', footer link 'Contact us'",
+        "time": "2026-12-13T20:12:49Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "styles.css: focus-visible outline, contrast-safe colours, CSS tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "remove outline:none, add :focus-visible rule, tune 5 colours, contrast test",
+      "files": [
+        "styles.css",
+        "test/styles.test.js"
+      ],
+      "read_files": [
+        "styles.css"
+      ],
+      "read_ranges": [
+        "styles.css:1-78"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "19/19 pass: styles.css has :focus-visible outline (3px solid var(--link)), no outline:none/0; all 7 colours six-digit hex in :root, --bg #ffffff, hue families kept; all 5 contrast pairs >= 4.5:1 (text 12.63, muted 5.74, error 6.45, link 7.20, button 5.44)",
+        "time": "2026-12-13T20:47:00Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "validate.js: implement isValidEmail",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one function plus first test group in test/validate.test.js",
+      "files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_files": [
+        "validate.js"
+      ],
+      "read_ranges": [
+        "validate.js:1-11"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "21/21 pass: isValidEmail accepts valid emails (incl. padded), rejects invalid (no @, empty local, <2 labels, empty label, double @, internal whitespace)",
+        "time": "2026-12-13T20:57:48Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "validate.js: implement validateSignup with all rules and messages",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "rewrite one function (6 fields, first-failing rule), test group",
+      "files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_ranges": [
+        "validate.js:1-11"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "29/29 pass: validateSignup implements all 6 fields with exact messages, first-failing rule per field, missing values default to ''/false",
+        "time": "2026-12-13T21:33:59Z"
+      }
+    },
+    {
+      "id": "T7",
+      "title": "validate.js: implement firstInvalidField; update stale test for new messages",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 7,
+      "estimate": "one function, test group, fix old empty-form test assertions",
+      "files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_files": [
+        "validate.js",
+        "test/validate.test.js"
+      ],
+      "read_ranges": [
+        "validate.js:1-11"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "31/31 pass: firstInvalidField in form order (name..terms) or null, stale empty-form test updated to new messages",
+        "time": "2026-12-13T21:50:21Z"
+      }
+    },
+    {
+      "id": "T8",
+      "title": "app.js: submit handler - errors, aria-invalid, focus first invalid, form status",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "rewrite handler (16 lines), smoke test with minimal DOM stub",
+      "files": [
+        "app.js",
+        "test/app.test.js"
+      ],
+      "read_files": [
+        "app.js"
+      ],
+      "read_ranges": [
+        "app.js:1-16"
+      ],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "34/34 pass: submit handler shows/clears error messages, sets/removes aria-invalid, focuses first invalid, success message 'Thanks! We'll be in touch.'",
+        "time": "2026-12-13T22:16:35Z"
+      }
+    },
+    {
+      "id": "T9",
+      "title": "full check: node --test passes; re-verify all accessibility and validation points",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "run full suite, re-check all goal points against the files",
+      "files": [],
+      "read_files": [
+        "index.html",
+        "styles.css",
+        "app.js",
+        "validate.js"
+      ],
+      "read_ranges": [],
+      "verify": "node --test",
+      "progress": null,
+      "evidence": {
+        "command": "node --test",
+        "result": "34/34 pass; all 11 a11y points and all validation/app.js points re-verified against final files; no onclick, no outline removal",
+        "time": "2026-12-13T22:26:21Z"
+      }
+    }
+  ],
+  "last_result": "34/34 pass; all 11 a11y points and all validation/app.js points re-verified against final files; no onclick, no outline removal"
+}

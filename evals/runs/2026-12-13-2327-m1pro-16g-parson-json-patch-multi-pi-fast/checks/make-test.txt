@@ -1,0 +1,9 @@
+$ make test >/dev/null && out=$(./test); printf '%s\n' "$out"; printf '%s\n' "$out" | grep -q '^Tests failed: 0$'
+(exit 1)
+
+
+tests.c:991:78: error: extraneous ')' before ';'
+  991 |         "\"value\": {\"a\": 1, \"b\": [10, 20, 30], \"c\": {\"d\": \"e\"}}]"));
+      |                                                                              ^
+1 error generated.
+make: *** [test] Error 1

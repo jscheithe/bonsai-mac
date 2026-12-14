@@ -1,0 +1,45 @@
+$ node --test
+(exit 0)
+
+✔ page declares its language (0.625709ms)
+✔ page uses one header, one nav, one main and one footer (0.370666ms)
+✔ exactly one h1 and no h4 (0.098833ms)
+✔ heading levels never skip one going down the page (0.087625ms)
+✔ every image has an alt attribute (0.101458ms)
+✔ logo alt describes it and divider alt is empty (0.128542ms)
+✔ every input and the select has a label with matching for and non-empty text (1.349709ms)
+✔ checkbox texts are their labels (0.148333ms)
+✔ required, type=email and autocomplete attributes (0.313667ms)
+✔ each control names its error element in aria-describedby (0.389083ms)
+✔ error elements have aria-live=polite and form-status has role=status (0.451167ms)
+✔ no vague link text and links have descriptive names (0.264833ms)
+✔ sign up is a real submit button inside the form and no onclick is used (0.151583ms)
+✔ submit shows errors, sets aria-invalid, focuses first invalid field (0.593292ms)
+✔ submit clears errors and shows the success message when valid (0.206667ms)
+✔ submit only marks the failing fields as invalid and focuses the first one (0.125209ms)
+✔ styles.css never removes the focus outline (0.7685ms)
+✔ styles.css has a :focus-visible rule that sets an outline (0.311458ms)
+✔ all colours are six-digit hex custom properties in :root (0.297292ms)
+✔ every colour pair meets the 4.5:1 contrast requirement (0.171667ms)
+✔ each colour keeps its original hue family (0.297917ms)
+✔ an empty form has errors (1.478625ms)
+✔ isValidEmail accepts valid emails (0.191875ms)
+✔ isValidEmail rejects invalid emails (0.072375ms)
+✔ validateSignup: a valid form has no errors (0.063709ms)
+✔ validateSignup: name rules (0.158375ms)
+✔ validateSignup: email rules (0.111791ms)
+✔ validateSignup: password rules (0.544167ms)
+✔ validateSignup: confirm rules (0.087084ms)
+✔ validateSignup: plot and terms rules (0.0975ms)
+✔ validateSignup: missing values default to empty string or false (0.089208ms)
+✔ validateSignup: first failing rule per field wins (0.063958ms)
+✔ firstInvalidField returns the first field with a message in form order (0.066458ms)
+✔ firstInvalidField works on validateSignup output (0.050792ms)
+ℹ tests 34
+ℹ suites 0
+ℹ pass 34
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 89.578

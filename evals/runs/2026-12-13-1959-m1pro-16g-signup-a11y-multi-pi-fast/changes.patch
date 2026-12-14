@@ -1,0 +1,986 @@
+diff --git a/app.js b/app.js
+index 1df7569..adbd04e 100644
+--- a/app.js
++++ b/app.js
+@@ -1,16 +1,35 @@
+-import { validateSignup } from "./validate.js";
++import { validateSignup, firstInvalidField } from "./validate.js";
+ 
+ const form = document.getElementById("signup");
++const fields = ["name", "email", "password", "confirm", "plot", "terms"];
+ 
+ form.addEventListener("submit", (event) => {
+   event.preventDefault();
+-  const data = new FormData(form);
+-  const values = Object.fromEntries(data.entries());
++  const values = {};
++  for (const field of fields) {
++    const element = form.elements[field];
++    values[field] = element.type === "checkbox" ? element.checked : element.value;
++  }
++  values.newsletter = form.elements.newsletter.checked;
+   const errors = validateSignup(values);
+-  for (const [field, message] of Object.entries(errors)) {
+-    document.getElementById(field + "-error").textContent = message;
++
++  for (const field of fields) {
++    const control = document.getElementById(field);
++    const error = document.getElementById(field + "-error");
++    const message = errors[field];
++    if (message) {
++      error.textContent = message;
++      control.setAttribute("aria-invalid", "true");
++    } else {
++      error.textContent = "";
++      control.removeAttribute("aria-invalid");
++    }
+   }
+-  if (Object.keys(errors).length === 0) {
+-    document.getElementById("form-status").textContent = "Thanks!";
++
++  const firstInvalid = firstInvalidField(errors);
++  if (firstInvalid) {
++    document.getElementById(firstInvalid).focus();
++  } else {
++    document.getElementById("form-status").textContent = "Thanks! We'll be in touch.";
+   }
+ });
+diff --git a/index.html b/index.html
+index 3c0e1a3..d26866d 100644
+--- a/index.html
++++ b/index.html
+@@ -1,5 +1,5 @@
+ <!DOCTYPE html>
+-<html>
++<html lang="en">
+ <head>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+@@ -7,67 +7,74 @@
+   <link rel="stylesheet" href="styles.css">
+ </head>
+ <body>
+-  <div class="header">
+-    <img src="images/logo.svg" class="logo">
+-    <div class="nav">
++  <header class="header">
++    <img src="images/logo.svg" class="logo" alt="Riverside Community Garden logo">
++    <nav class="nav" aria-label="Main">
+       <a href="index.html">Home</a>
+       <a href="plots.html">Plots</a>
+       <a href="contact.html">Contact</a>
+-    </div>
+-  </div>
++    </nav>
++  </header>
+ 
+-  <div class="content">
++  <main class="content">
+     <h1>Join Riverside Community Garden</h1>
+     <p class="intro">Members get a plot for the season, shared tools and a place at the harvest table.</p>
+-    <img src="images/divider.svg" class="divider">
++    <img src="images/divider.svg" class="divider" alt="">
+ 
+-    <h4>Your details</h4>
++    <h2>Your details</h2>
+     <form id="signup" novalidate>
+       <div class="field">
+-        <input id="name" name="name" type="text" placeholder="Full name">
+-        <p class="error" id="name-error"></p>
++        <label for="name">Full name</label>
++        <input id="name" name="name" type="text" placeholder="Full name" required autocomplete="name" aria-describedby="name-error">
++        <p class="error" id="name-error" aria-live="polite"></p>
+       </div>
+       <div class="field">
+-        <input id="email" name="email" type="text" placeholder="Email">
+-        <p class="error" id="email-error"></p>
++        <label for="email">Email</label>
++        <input id="email" name="email" type="email" placeholder="Email" required autocomplete="email" aria-describedby="email-error">
++        <p class="error" id="email-error" aria-live="polite"></p>
+       </div>
+       <div class="field">
+-        <input id="password" name="password" type="password" placeholder="Password">
++        <label for="password">Password</label>
++        <input id="password" name="password" type="password" placeholder="Password" required autocomplete="new-password" aria-describedby="password-hint password-error">
+         <p class="hint" id="password-hint">At least 12 characters, with a letter and a number.</p>
+-        <p class="error" id="password-error"></p>
++        <p class="error" id="password-error" aria-live="polite"></p>
+       </div>
+       <div class="field">
+-        <input id="confirm" name="confirm" type="password" placeholder="Repeat password">
+-        <p class="error" id="confirm-error"></p>
++        <label for="confirm">Repeat password</label>
++        <input id="confirm" name="confirm" type="password" placeholder="Repeat password" required autocomplete="new-password" aria-describedby="confirm-error">
++        <p class="error" id="confirm-error" aria-live="polite"></p>
+       </div>
+ 
+-      <h4>Your plot</h4>
++      <h2>Your plot</h2>
+       <div class="field">
+-        <select id="plot" name="plot">
++        <label for="plot">Plot size</label>
++        <select id="plot" name="plot" required aria-describedby="plot-error">
+           <option value="">Plot size</option>
+           <option value="small">Small (2 x 3 m)</option>
+           <option value="medium">Medium (3 x 4 m)</option>
+           <option value="large">Large (4 x 6 m)</option>
+         </select>
+-        <p class="error" id="plot-error"></p>
++        <p class="error" id="plot-error" aria-live="polite"></p>
+       </div>
+       <div class="field checkbox">
+-        <input id="newsletter" name="newsletter" type="checkbox"> Send me the monthly newsletter
++        <label for="newsletter">Send me the monthly newsletter</label>
++        <input id="newsletter" name="newsletter" type="checkbox">
+       </div>
+       <div class="field checkbox">
+-        <input id="terms" name="terms" type="checkbox"> I accept the garden rules.
+-        <a href="rules.html">Click here</a> to read them.
+-        <p class="error" id="terms-error"></p>
++        <label for="terms">I accept the garden rules.
++        <a href="rules.html">garden rules</a> to read them.</label>
++        <input id="terms" name="terms" type="checkbox" required aria-describedby="terms-error">
++        <p class="error" id="terms-error" aria-live="polite"></p>
+       </div>
+ 
+-      <div class="button" onclick="document.getElementById('signup').requestSubmit()">Sign up</div>
+-      <p id="form-status"></p>
++      <button class="button" type="submit">Sign up</button>
++      <p id="form-status" role="status"></p>
+     </form>
+-  </div>
++  </main>
+ 
+-  <div class="footer">
+-    <p class="muted">Riverside Community Garden, Uferweg 12. Questions? <a href="contact.html">Here</a>.</p>
+-  </div>
++  <footer class="footer">
++    <p class="muted">Riverside Community Garden, Uferweg 12. Questions? <a href="contact.html">Contact us</a>.</p>
++  </footer>
+   <script type="module" src="app.js"></script>
+ </body>
+ </html>
+diff --git a/styles.css b/styles.css
+index b6f8e7e..d32409e 100644
+--- a/styles.css
++++ b/styles.css
+@@ -1,10 +1,10 @@
+ :root {
+   --bg: #ffffff;
+   --text: #333333;
+-  --muted: #aaaaaa;
+-  --error: #ff6b6b;
+-  --link: #6fa8dc;
+-  --button-bg: #8bc34a;
++  --muted: #666666;
++  --error: #b3282d;
++  --link: #0a58a0;
++  --button-bg: #1e7a1e;
+   --button-text: #ffffff;
+ }
+ 
+@@ -23,8 +23,9 @@ a {
+   color: var(--link);
+ }
+ 
+-*:focus {
+-  outline: none;
++:focus-visible {
++  outline: 3px solid var(--link);
++  outline-offset: 2px;
+ }
+ 
+ .header, .footer {
+diff --git a/test/accessibility.test.js b/test/accessibility.test.js
+new file mode 100644
+index 0000000..a40eda9
+--- /dev/null
++++ b/test/accessibility.test.js
+@@ -0,0 +1,162 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++
++const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
++
++test("page declares its language", () => {
++  assert.match(html, /<html[^>]*\blang="en"\s*>/);
++});
++
++test("page uses one header, one nav, one main and one footer", () => {
++  assert.equal((html.match(/<header\b/g) || []).length, 1, "exactly one <header>");
++  assert.equal((html.match(/<nav\b/g) || []).length, 1, "exactly one <nav>");
++  assert.equal((html.match(/<main\b/g) || []).length, 1, "exactly one <main>");
++  assert.equal((html.match(/<footer\b/g) || []).length, 1, "exactly one <footer>");
++
++  assert.match(html, /<nav[^>]*\baria-label="Main"[^>]*>/, "nav has aria-label=\"Main\"");
++
++  const main = html.match(/<main[^>]*>([\s\S]*?)<\/main>/);
++  assert.ok(main, "<main> element found");
++  assert.match(main[1], /<form id="signup"[^>]*>/, "main contains the signup form");
++});
++
++test("exactly one h1 and no h4", () => {
++  assert.equal((html.match(/<h1\b/g) || []).length, 1, "exactly one h1");
++  assert.equal((html.match(/<h4\b/g) || []).length, 0, "no h4");
++});
++
++test("heading levels never skip one going down the page", () => {
++  const levels = [...html.matchAll(/<h([1-6])\b/g)].map((m) => Number(m[1]));
++  assert.ok(levels.length > 0, "found headings");
++  for (let i = 1; i < levels.length; i++) {
++    assert.ok(levels[i] <= levels[i - 1] + 1, `heading level skips from h${levels[i - 1]} to h${levels[i]}`);
++  }
++});
++
++test("every image has an alt attribute", () => {
++  const imgs = [...html.matchAll(/<img\b[^>]*>/g)];
++  assert.ok(imgs.length >= 2, "found at least two images");
++  for (const img of imgs) {
++    assert.match(img[0], /\balt="[^"]*"/, `image has an alt attribute: ${img[0]}`);
++  }
++});
++
++test("logo alt describes it and divider alt is empty", () => {
++  const logo = html.match(/<img[^>]*class="logo"[^>]*>/);
++  assert.ok(logo, "logo image found");
++  assert.match(logo[0], /alt="[^"]*Riverside Community Garden[^"]*"/, "logo alt contains the garden name");
++
++  const divider = html.match(/<img[^>]*class="divider"[^>]*>/);
++  assert.ok(divider, "divider image found");
++  assert.match(divider[0], /alt=""/, "divider alt is empty");
++});
++
++test("every input and the select has a label with matching for and non-empty text", () => {
++  const ids = ["name", "email", "password", "confirm", "plot", "newsletter", "terms"];
++  for (const id of ids) {
++    const label = html.match(new RegExp(`<label\\s+for="${id}"[^>]*>([\\s\\S]*?)</label>`));
++    assert.ok(label, `label for="${id}" exists`);
++    assert.ok(label[1].trim().length > 0, `label for="${id}" has non-empty text`);
++  }
++});
++
++test("checkbox texts are their labels", () => {
++  for (const [id, text] of [
++    ["newsletter", "Send me the monthly newsletter"],
++    ["terms", "I accept the garden rules."],
++  ]) {
++    const label = html.match(new RegExp(`<label\\s+for="${id}"[^>]*>([\\s\\S]*?)</label>`));
++    assert.ok(label, `label for="${id}" exists`);
++    assert.match(label[1], new RegExp(text.replace(/[.*+?^${}()|[]\\]/g, "\\$&")), `label for="${id}" contains its text`);
++  }
++});
++
++test("required, type=email and autocomplete attributes", () => {
++  const controls = {
++    name: "<input[^>]*id=\"name\"[^>]*>",
++    email: "<input[^>]*id=\"email\"[^>]*>",
++    password: "<input[^>]*id=\"password\"[^>]*>",
++    confirm: "<input[^>]*id=\"confirm\"[^>]*>",
++    plot: "<select[^>]*id=\"plot\"[^>]*>",
++    terms: "<input[^>]*id=\"terms\"[^>]*>",
++  };
++  for (const [id, pattern] of Object.entries(controls)) {
++    const el = html.match(new RegExp(pattern));
++    assert.ok(el, `element with id="${id}" found`);
++    assert.ok(/\brequired\b/.test(el[0]), `id="${id}" has required`);
++  }
++
++  const email = html.match(/<input[^>]*id="email"[^>]*>/);
++  assert.ok(email && /type="email"/.test(email[0]), "email input has type=\"email\"");
++
++  const name = html.match(/<input[^>]*id="name"[^>]*>/);
++  assert.ok(name && /autocomplete="name"/.test(name[0]), "name input has autocomplete=\"name\"");
++  assert.ok(email && /autocomplete="email"/.test(email[0]), "email input has autocomplete=\"email\"");
++
++  const password = html.match(/<input[^>]*id="password"[^>]*>/);
++  assert.ok(password && /autocomplete="new-password"/.test(password[0]), "password input has autocomplete=\"new-password\"");
++  const confirm = html.match(/<input[^>]*id="confirm"[^>]*>/);
++  assert.ok(confirm && /autocomplete="new-password"/.test(confirm[0]), "confirm input has autocomplete=\"new-password\"");
++});
++
++test("each control names its error element in aria-describedby", () => {
++  const described = {
++    name: "name-error",
++    email: "email-error",
++    password: "password-hint password-error",
++    confirm: "confirm-error",
++    plot: "plot-error",
++    terms: "terms-error",
++  };
++  for (const [id, target] of Object.entries(described)) {
++    const el = html.match(new RegExp(`(<input|select)[^>]*id="${id}"[^>]*>`));
++    assert.ok(el, `element with id="${id}" found`);
++    assert.match(el[0], new RegExp(`aria-describedby="${target}"`), `id="${id}" has aria-describedby="${target}"`);
++  }
++});
++
++test("error elements have aria-live=polite and form-status has role=status", () => {
++  for (const id of ["name", "email", "password", "confirm", "plot", "terms"]) {
++    const el = html.match(new RegExp(`<p class="error" id="${id}-error"[^>]*>`));
++    assert.ok(el, `error element id="${id}-error" found`);
++    assert.match(el[0], /aria-live="polite"/, `id="${id}-error" has aria-live="polite"`);
++  }
++
++  const status = html.match(/<p id="form-status"[^>]*>/);
++  assert.ok(status, "form-status element found");
++  assert.match(status[0], /role="status"/, "form-status has role=\"status\"");
++});
++
++test("no vague link text and links have descriptive names", () => {
++  const links = [...html.matchAll(/<a[^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[0]);
++  assert.ok(links.length > 0, "found links");
++
++  const normalize = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
++  const forbidden = ["clickhere", "here", "readmore", "more"];
++  for (const link of links) {
++    const text = normalize(link.match(/<a[^>]*>([\s\S]*?)<\/a>/)[1]);
++    assert.ok(!forbidden.includes(text), `link text is not a vague phrase: ${link}`);
++  }
++
++  const rulesLink = html.match(/<a[^>]*href="rules.html"[^>]*>([\s\S]*?)<\/a>/);
++  assert.ok(rulesLink, "rules link found");
++  assert.equal(normalize(rulesLink[1]), "gardenrules", "rules link text is \"garden rules\"");
++
++  const footer = html.match(/<footer[^>]*>([\s\S]*?)<\/footer>/);
++  assert.ok(footer, "footer found");
++  const footerLink = footer[1].match(/<a[^>]*href="contact.html"[^>]*>([\s\S]*?)<\/a>/);
++  assert.ok(footerLink, "footer link found");
++  assert.equal(normalize(footerLink[1]), "contactus", "footer link text is \"contact us\"");
++});
++
++test("sign up is a real submit button inside the form and no onclick is used", () => {
++  assert.match(html, /<button[^>]*type="submit"[^>]*>Sign up<\/button>/, "real submit button with text \"Sign up\"");
++  assert.equal((html.match(/<button\b/g) || []).length, 1, "exactly one button");
++
++  const form = html.match(/<form id="signup"[^>]*>([\s\S]*?)<\/form>/);
++  assert.ok(form, "signup form found");
++  assert.match(form[1], /<button[^>]*type="submit"[^>]*>Sign up<\/button>/, "submit button is inside the form");
++
++  assert.equal((html.match(/\bonclick=\b/g) || []).length, 0, "no onclick attributes");
++});
+diff --git a/test/app.test.js b/test/app.test.js
+new file mode 100644
+index 0000000..8479f95
+--- /dev/null
++++ b/test/app.test.js
+@@ -0,0 +1,142 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++
++const FIELDS = ["name", "email", "password", "confirm", "plot", "terms"];
++
++function makeDom() {
++  const elements = {};
++  const makeElement = (id, type) => ({
++    id,
++    type,
++    value: "",
++    checked: false,
++    textContent: "",
++    focused: false,
++    attributes: new Map(),
++    setAttribute(name, value) {
++      this.attributes.set(name, value);
++    },
++    getAttribute(name) {
++      return this.attributes.has(name) ? this.attributes.get(name) : null;
++    },
++    removeAttribute(name) {
++      this.attributes.delete(name);
++    },
++    focus() {
++      this.focused = true;
++    },
++  });
++  for (const id of FIELDS) {
++    elements[id] = makeElement(id, id === "terms" ? "checkbox" : "text");
++    elements[id + "-error"] = makeElement(id + "-error", "p");
++  }
++  elements.newsletter = makeElement("newsletter", "checkbox");
++  elements["form-status"] = makeElement("form-status", "p");
++  const form = {
++    id: "signup",
++    elements,
++    listeners: {},
++    addEventListener(type, handler) {
++      this.listeners[type] = handler;
++    },
++  };
++  elements.signup = form;
++  return { document: { getElementById: (id) => elements[id] }, form, elements };
++}
++
++const { document, form, elements } = makeDom();
++globalThis.document = document;
++await import("../app.js");
++
++function reset() {
++  for (const el of Object.values(elements)) {
++    if (!el.attributes) {
++      continue; // the form itself, not a control
++    }
++    el.textContent = "";
++    el.focused = false;
++    el.value = "";
++    el.checked = false;
++    el.attributes.clear();
++  }
++}
++
++function submit() {
++  form.listeners.submit({ preventDefault() {} });
++}
++
++function fill(values) {
++  for (const field of FIELDS) {
++    if (values[field] === undefined) {
++      continue;
++    }
++    const el = elements[field];
++    if (el.type === "checkbox") {
++      el.checked = values[field];
++    } else {
++      el.value = values[field];
++    }
++  }
++}
++
++test("submit shows errors, sets aria-invalid, focuses first invalid field", () => {
++  reset();
++  submit();
++  for (const field of FIELDS) {
++    assert.equal(elements[field + "-error"].textContent, {
++      name: "Enter your name.",
++      email: "Enter your email address.",
++      password: "Enter a password.",
++      confirm: "Confirm your password.",
++      plot: "Choose a plot size.",
++      terms: "Accept the garden rules to continue.",
++    }[field]);
++    assert.equal(elements[field].getAttribute("aria-invalid"), "true");
++  }
++  assert.equal(elements.name.focused, true);
++  for (const field of FIELDS.slice(1)) {
++    assert.equal(elements[field].focused, false);
++  }
++  assert.equal(elements["form-status"].textContent, "");
++});
++
++test("submit clears errors and shows the success message when valid", () => {
++  reset();
++  fill({
++    name: "Ada Lovelace",
++    email: "ada@example.com",
++    password: "SunnyDay1234",
++    confirm: "SunnyDay1234",
++    plot: "medium",
++    terms: true,
++    newsletter: true,
++  });
++  submit();
++  for (const field of FIELDS) {
++    assert.equal(elements[field + "-error"].textContent, "");
++    assert.equal(elements[field].getAttribute("aria-invalid"), null);
++    assert.equal(elements[field].focused, false);
++  }
++  assert.equal(elements["form-status"].textContent, "Thanks! We'll be in touch.");
++});
++
++test("submit only marks the failing fields as invalid and focuses the first one", () => {
++  reset();
++  fill({
++    name: "Ada Lovelace",
++    email: "ada@example.com",
++    password: "SunnyDay1234",
++    confirm: "SunnyDay1234",
++    plot: "medium",
++    terms: false,
++  });
++  submit();
++  assert.equal(elements.terms.getAttribute("aria-invalid"), "true");
++  assert.equal(elements["terms-error"].textContent, "Accept the garden rules to continue.");
++  for (const field of FIELDS.slice(0, 5)) {
++    assert.equal(elements[field].getAttribute("aria-invalid"), null);
++    assert.equal(elements[field + "-error"].textContent, "");
++  }
++  assert.equal(elements.terms.focused, true);
++  assert.equal(elements["form-status"].textContent, "");
++});
+diff --git a/test/styles.test.js b/test/styles.test.js
+new file mode 100644
+index 0000000..d82de74
+--- /dev/null
++++ b/test/styles.test.js
+@@ -0,0 +1,99 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++
++const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
++
++function relativeLuminance(hex) {
++  const c = hex.slice(1).match(/../g).map((h) => {
++    const v = parseInt(h, 16) / 255;
++    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
++  });
++  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
++}
++
++function contrastRatio(a, b) {
++  return (Math.max(relativeLuminance(a), relativeLuminance(b)) + 0.05) /
++    (Math.min(relativeLuminance(a), relativeLuminance(b)) + 0.05);
++}
++
++function rootColours() {
++  const root = css.match(/:root\s*\{([^}]*)\}/);
++  assert.ok(root, "found a :root block");
++  return Object.fromEntries(
++    [...root[1].matchAll(/--([a-z-]+)\s*:\s*#([0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], `#${m[2].toLowerCase()}`])
++  );
++}
++
++function hue(hex) {
++  const r = parseInt(hex.slice(1, 3), 16) / 255;
++  const g = parseInt(hex.slice(3, 5), 16) / 255;
++  const b = parseInt(hex.slice(5, 7), 16) / 255;
++  const max = Math.max(r, g, b);
++  const min = Math.min(r, g, b);
++  const delta = max - min;
++  if (delta === 0) return null;
++  let h;
++  if (max === r) h = ((g - b) / delta) % 6;
++  else if (max === g) h = (b - r) / delta + 2;
++  else h = (r - g) / delta + 4;
++  return (h * 60 + 360) % 360;
++}
++
++test("styles.css never removes the focus outline", () => {
++  assert.ok(!/outline:\s*none/i.test(css), "no outline: none");
++  assert.ok(!/outline:\s*0\b/i.test(css), "no outline: 0");
++});
++
++test("styles.css has a :focus-visible rule that sets an outline", () => {
++  const rule = css.match(/:focus-visible\s*\{([^}]*)\}/);
++  assert.ok(rule, "found a :focus-visible rule");
++  const outline = rule[1].match(/outline:\s*([^;]+);/);
++  assert.ok(outline, "the :focus-visible rule sets an outline");
++  assert.ok(!/none|^\s*0\b/.test(outline[1].trim()), "the outline is not removed");
++});
++
++test("all colours are six-digit hex custom properties in :root", () => {
++  const colours = rootColours();
++  for (const name of ["bg", "text", "muted", "error", "link", "button-bg", "button-text"]) {
++    assert.ok(colours[name], `--${name} is defined in :root`);
++    assert.match(colours[name], /^#[0-9a-f]{6}$/, `--${name} is a six-digit hex colour`);
++  }
++  assert.equal(colours.bg, "#ffffff", "--bg stays #ffffff");
++});
++
++test("every colour pair meets the 4.5:1 contrast requirement", () => {
++  const colours = rootColours();
++  const pairs = [
++    ["text", "bg"],
++    ["muted", "bg"],
++    ["error", "bg"],
++    ["link", "bg"],
++    ["button-text", "button-bg"],
++  ];
++  for (const [fore, back] of pairs) {
++    const ratio = contrastRatio(colours[fore], colours[back]);
++    assert.ok(ratio >= 4.5, `--${fore} on --${back} is ${ratio.toFixed(2)}:1, need >= 4.5:1`);
++  }
++});
++
++test("each colour keeps its original hue family", () => {
++  const colours = rootColours();
++  const h = (name) => hue(colours[name]);
++
++  // gray: no hue (neutral)
++  assert.equal(h("text"), null, "--text stays gray");
++  assert.equal(h("muted"), null, "--muted stays gray");
++
++  // red: hue in [0, 30] or [330, 360)
++  const eh = h("error");
++  assert.ok(eh !== null && (eh <= 30 || eh >= 330), `--error stays red (hue ${eh})`);
++
++  // blue: hue in [180, 260]
++  const lh = h("link");
++  assert.ok(lh !== null && lh >= 180 && lh <= 260, `--link stays blue (hue ${lh})`);
++
++  // green: hue in [90, 150]
++  const gh = h("button-bg");
++  assert.ok(gh !== null && gh >= 90 && gh <= 150, `--button-bg stays green (hue ${gh})`);
++});
+diff --git a/test/validate.test.js b/test/validate.test.js
+index 5fac61c..39e67f9 100644
+--- a/test/validate.test.js
++++ b/test/validate.test.js
+@@ -1,10 +1,270 @@
+ import { test } from "node:test";
+ import assert from "node:assert/strict";
+ 
+-import { validateSignup } from "../validate.js";
++import { isValidEmail, validateSignup, firstInvalidField } from "../validate.js";
+ 
+ test("an empty form has errors", () => {
+   const errors = validateSignup({});
+-  assert.ok(errors.name);
+-  assert.ok(errors.email);
++  assert.deepEqual(errors, {
++    name: "Enter your name.",
++    email: "Enter your email address.",
++    password: "Enter a password.",
++    confirm: "Confirm your password.",
++    plot: "Choose a plot size.",
++    terms: "Accept the garden rules to continue.",
++  });
+ });
++
++test("isValidEmail accepts valid emails", () => {
++  assert.equal(isValidEmail("user@example.com"), true);
++  assert.equal(isValidEmail("first.last@example.co.uk"), true);
++  assert.equal(isValidEmail("user@example.com"), true);
++  assert.equal(isValidEmail("  user@example.com  "), true);
++});
++
++test("isValidEmail rejects invalid emails", () => {
++  assert.equal(isValidEmail(""), false);
++  assert.equal(isValidEmail("   "), false);
++  assert.equal(isValidEmail("@example.com"), false);
++  assert.equal(isValidEmail("user@"), false);
++  assert.equal(isValidEmail("user@@example.com"), false);
++  assert.equal(isValidEmail("user@com"), false);
++  assert.equal(isValidEmail("user@.com"), false);
++  assert.equal(isValidEmail("user@com."), false);
++  assert.equal(isValidEmail("user@example..com"), false);
++  assert.equal(isValidEmail("user name@example.com"), false);
++  assert.equal(isValidEmail("user@example .com"), false);
++  assert.equal(isValidEmail("user\t@example.com"), false);
++});
++
++test("validateSignup: a valid form has no errors", () => {
++  const errors = validateSignup({
++    name: "Jane",
++    email: "jane@example.com",
++    password: "SuperSecret12",
++    confirm: "SuperSecret12",
++    plot: "medium",
++    terms: true,
++    newsletter: false,
++  });
++  assert.deepEqual(errors, {});
++});
++
++test("validateSignup: name rules", () => {
++  const base = {
++    email: "jane@example.com",
++    password: "SuperSecret12",
++    confirm: "SuperSecret12",
++    plot: "medium",
++    terms: true,
++  };
++  assert.deepEqual(
++    validateSignup({ ...base, name: "" }),
++    { name: "Enter your name." }
++  );
++  assert.deepEqual(
++    validateSignup({ ...base, name: "   " }),
++    { name: "Enter your name." }
++  );
++  assert.deepEqual(
++    validateSignup({ ...base, name: "a".repeat(81) }),
++    { name: "Name must be at most 80 characters." }
++  );
++  assert.deepEqual(validateSignup({ ...base, name: "a".repeat(80) }), {});
++});
++
++test("validateSignup: email rules", () => {
++  const base = {
++    name: "Jane",
++    password: "SuperSecret12",
++    confirm: "SuperSecret12",
++    plot: "medium",
++    terms: true,
++  };
++  assert.deepEqual(
++    validateSignup({ ...base, email: "" }),
++    { email: "Enter your email address." }
++  );
++  assert.deepEqual(
++    validateSignup({ ...base, email: "   " }),
++    { email: "Enter your email address." }
++  );
++  assert.deepEqual(
++    validateSignup({ ...base, email: "not-an-email" }),
++    { email: "Enter a valid email address, like name@example.com." }
++  );
++  assert.deepEqual(validateSignup({ ...base, email: "jane@example.com" }), {});
++});
++
++test("validateSignup: password rules", () => {
++  const base = {
++    name: "Jane",
++    email: "jane@example.com",
++    plot: "medium",
++    terms: true,
++  };
++  // confirm always mirrors the password so only the password rule fires
++  const withPassword = (password) => ({ ...base, password, confirm: password });
++  assert.deepEqual(
++    validateSignup(withPassword("")),
++    {
++      password: "Enter a password.",
++      confirm: "Confirm your password.",
++    }
++  );
++  assert.deepEqual(
++    validateSignup(withPassword("short12")),
++    { password: "Password must be at least 12 characters." }
++  );
++  assert.deepEqual(
++    validateSignup(withPassword("123456789012")),
++    { password: "Password must contain a letter and a number." }
++  );
++  assert.deepEqual(
++    validateSignup(withPassword("abcdefghijkl")),
++    { password: "Password must contain a letter and a number." }
++  );
++  assert.deepEqual(
++    validateSignup(withPassword("Jane12345678")),
++    { password: "Password must not contain your email name." }
++  );
++  assert.deepEqual(
++    validateSignup(withPassword("jANE12345678")),
++    { password: "Password must not contain your email name." }
++  );
++  assert.deepEqual(validateSignup(withPassword("SuperSecret12")), {});
++});
++
++test("validateSignup: confirm rules", () => {
++  const base = {
++    name: "Jane",
++    email: "jane@example.com",
++    password: "SuperSecret12",
++    plot: "medium",
++    terms: true,
++  };
++  assert.deepEqual(
++    validateSignup({ ...base, confirm: "" }),
++    { confirm: "Confirm your password." }
++  );
++  assert.deepEqual(
++    validateSignup({ ...base, confirm: "different12" }),
++    { confirm: "Passwords do not match." }
++  );
++  assert.deepEqual(validateSignup({ ...base, confirm: "SuperSecret12" }), {});
++});
++
++test("validateSignup: plot and terms rules", () => {
++  const base = {
++    name: "Jane",
++    email: "jane@example.com",
++    password: "SuperSecret12",
++    confirm: "SuperSecret12",
++    plot: "medium",
++    terms: true,
++  };
++  assert.deepEqual(validateSignup({ ...base, plot: "" }), { plot: "Choose a plot size." });
++  assert.deepEqual(
++    validateSignup({ ...base, plot: "big" }),
++    { plot: "Choose a plot size." }
++  );
++  for (const plot of ["small", "medium", "large"]) {
++    assert.deepEqual(validateSignup({ ...base, plot }), {});
++  }
++  assert.deepEqual(
++    validateSignup({ ...base, terms: false }),
++    { terms: "Accept the garden rules to continue." }
++  );
++  assert.deepEqual(validateSignup({ ...base, terms: true }), {});
++});
++
++test("validateSignup: missing values default to empty string or false", () => {
++  const errors = validateSignup({});
++  assert.deepEqual(errors, {
++    name: "Enter your name.",
++    email: "Enter your email address.",
++    password: "Enter a password.",
++    confirm: "Confirm your password.",
++    plot: "Choose a plot size.",
++    terms: "Accept the garden rules to continue.",
++  });
++});
++
++test("validateSignup: first failing rule per field wins", () => {
++  // short password that also lacks a letter: length rule reported, not letter rule
++  assert.deepEqual(
++    validateSignup({
++      name: "Jane",
++      email: "jane@example.com",
++      password: "123",
++      confirm: "123",
++      plot: "medium",
++      terms: true,
++    }),
++    { password: "Password must be at least 12 characters." }
++  );
++  // name too long is reported, not any other field's message
++  assert.deepEqual(
++    validateSignup({
++      name: "a".repeat(81),
++      email: "jane@example.com",
++      password: "SuperSecret12",
++      confirm: "SuperSecret12",
++      plot: "medium",
++      terms: true,
++    }),
++    { name: "Name must be at most 80 characters." }
++  );
++  // missing email means password check has no email name to compare against
++  assert.deepEqual(
++    validateSignup({
++      name: "Jane",
++      email: "",
++      password: "jane12345678",
++      confirm: "jane12345678",
++      plot: "medium",
++      terms: true,
++    }),
++    { email: "Enter your email address." }
++  );
++});
++
++test("firstInvalidField returns the first field with a message in form order", () => {
++  assert.equal(firstInvalidField({}), null);
++  assert.equal(firstInvalidField(null), null);
++  assert.equal(firstInvalidField({ terms: "Accept the garden rules to continue." }), "terms");
++  assert.equal(
++    firstInvalidField({
++      email: "Enter your email address.",
++      name: "Enter your name.",
++      password: "Enter a password.",
++      confirm: "Confirm your password.",
++      plot: "Choose a plot size.",
++      terms: "Accept the garden rules to continue.",
++    }),
++    "name"
++  );
++  assert.equal(firstInvalidField({ plot: "Choose a plot size.", name: "Enter your name." }), "name");
++  assert.equal(firstInvalidField({ plot: "Choose a plot size.", terms: "Accept the garden rules to continue." }), "plot");
++  assert.equal(firstInvalidField({ confirm: "Passwords do not match.", email: "Enter your email address." }), "email");
++});
++
++test("firstInvalidField works on validateSignup output", () => {
++  assert.equal(firstInvalidField(validateSignup({})), "name");
++  assert.equal(firstInvalidField(validateSignup({ name: "Jane" })), "email");
++  assert.equal(firstInvalidField(validateSignup({ name: "Jane", email: "jane@example.com" })), "password");
++  assert.equal(
++    firstInvalidField(
++      validateSignup({
++        name: "Jane",
++        email: "jane@example.com",
++        password: "SuperSecret12",
++        confirm: "SuperSecret12",
++        plot: "medium",
++        terms: false,
++      })
++    ),
++    "terms"
++  );
++  assert.equal(firstInvalidField(validateSignup({ name: "Jane", email: "jane@example.com", password: "SuperSecret12", confirm: "SuperSecret12", plot: "medium", terms: true })), null);
++});;
+diff --git a/validate.js b/validate.js
+index a38c038..c87b463 100644
+--- a/validate.js
++++ b/validate.js
+@@ -1,11 +1,86 @@
+ // Checks the signup form's values before they are sent.
+ 
++export function isValidEmail(text) {
++  const trimmed = String(text).replace(/^ +| +$/g, "");
++  if (/\s/.test(trimmed)) {
++    return false;
++  }
++  const parts = trimmed.split("@");
++  if (parts.length !== 2) {
++    return false;
++  }
++  const [local, domain] = parts;
++  if (local.length === 0) {
++    return false;
++  }
++  const labels = domain.split(".");
++  if (labels.length < 2) {
++    return false;
++  }
++  return labels.every((label) => label.length > 0);
++}
++
+ export function validateSignup(values) {
++  const v = values ?? {};
+   const errors = {};
+-  for (const field of ["name", "email", "password"]) {
+-    if (!values[field]) {
+-      errors[field] = "Required";
++  const name = String(v.name ?? "").trim();
++  const email = String(v.email ?? "").trim();
++  const password = String(v.password ?? "");
++  const confirm = String(v.confirm ?? "");
++  const plot = String(v.plot ?? "");
++  const terms = v.terms === true;
++
++  if (name.length === 0) {
++    errors.name = "Enter your name.";
++  } else if (name.length > 80) {
++    errors.name = "Name must be at most 80 characters.";
++  }
++
++  if (email.length === 0) {
++    errors.email = "Enter your email address.";
++  } else if (!isValidEmail(email)) {
++    errors.email = "Enter a valid email address, like name@example.com.";
++  }
++
++  if (password.length === 0) {
++    errors.password = "Enter a password.";
++  } else if (password.length < 12) {
++    errors.password = "Password must be at least 12 characters.";
++  } else if (!/[a-zA-Z]/.test(password) || !/\d/.test(password)) {
++    errors.password = "Password must contain a letter and a number.";
++  } else {
++    const emailLocal = email.split("@")[0];
++    if (emailLocal.length >= 3 && password.toLowerCase().includes(emailLocal.toLowerCase())) {
++      errors.password = "Password must not contain your email name.";
+     }
+   }
++
++  if (confirm.length === 0) {
++    errors.confirm = "Confirm your password.";
++  } else if (confirm !== password) {
++    errors.confirm = "Passwords do not match.";
++  }
++
++  if (plot !== "small" && plot !== "medium" && plot !== "large") {
++    errors.plot = "Choose a plot size.";
++  }
++
++  if (!terms) {
++    errors.terms = "Accept the garden rules to continue.";
++  }
++
+   return errors;
+ }
++
++const FIELD_ORDER = ["name", "email", "password", "confirm", "plot", "terms"];
++
++// Returns the first field (in form order) that has an error message, or null.
++export function firstInvalidField(errors) {
++  const e = errors ?? {};
++  for (const field of FIELD_ORDER) {
++    if (e[field]) {
++      return field;
++    }
++  }
++  return null;
++}

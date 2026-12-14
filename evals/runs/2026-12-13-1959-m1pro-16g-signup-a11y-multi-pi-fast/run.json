@@ -1,0 +1,123 @@
+{
+  "id": "2026-12-13-1959-m1pro-16g-signup-a11y-multi-pi-fast",
+  "problem": "signup-a11y",
+  "mode": "multi",
+  "harness": "pi",
+  "profile": "fast",
+  "model": "bonsai/bonsai-fast",
+  "local": true,
+  "context": 49152,
+  "kv": "f16",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 480.0,
+  "repo": "source",
+  "commit": "5c4869a",
+  "baseline": "5c4869a6625b50715d96169ba61a0bc413a5fbbc",
+  "started": "2026-12-13T19:59:10",
+  "status": "complete",
+  "bonsai": "0.6.0",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "finished": "2026-12-13T23:27:14",
+  "seconds": 12485,
+  "changed_files": [
+    "app.js",
+    "index.html",
+    "styles.css",
+    "test/accessibility.test.js",
+    "test/app.test.js",
+    "test/styles.test.js",
+    "test/validate.test.js",
+    "validate.js"
+  ],
+  "metrics": {
+    "sessions": 10,
+    "failed_sessions": 0,
+    "seconds": 12482,
+    "tools": 180,
+    "tool_errors": 3,
+    "input_tokens": 136309,
+    "cache_read_tokens": 2487813,
+    "output_tokens": 81904,
+    "cost": 0,
+    "peak_context": 32449,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 272,
+    "tasks_done": "10/10",
+    "avg_tok_per_s": 8.24,
+    "peak_wired_gb": 12.92,
+    "min_available_gb": 0.55,
+    "swap_growth_gb": 0.22,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 0.76,
+    "peak_server_footprint_gb": 4.3,
+    "steps": 144,
+    "budget_hits": 11,
+    "length_stops": 0,
+    "reasoning_share": 0.92,
+    "reasoning_chars": 170469,
+    "tool_seconds": 0,
+    "requests": 144,
+    "prefill_seconds": 2428,
+    "prefill_tokens": 136309,
+    "decode_seconds": 10036,
+    "decode_tokens": 81904,
+    "decode_by_context": [
+      [
+        0,
+        26779,
+        3177.5,
+        46
+      ],
+      [
+        16000,
+        37256,
+        4562.2,
+        58
+      ],
+      [
+        24000,
+        17549,
+        2253.7,
+        38
+      ],
+      [
+        32000,
+        320,
+        42.4,
+        2
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "node tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "ℹ tests 34",
+      "seconds": 0.3,
+      "output": "checks/node-tests.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden signup checks",
+      "passed": true,
+      "exit": 0,
+      "summary": "signup checks: 35 passed, 0 failed",
+      "seconds": 0.2,
+      "output": "checks/hidden-signup-checks.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
+}

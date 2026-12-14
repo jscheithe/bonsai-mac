@@ -1,0 +1,112 @@
+{
+  "id": "2026-12-14-0745-m1pro-16g-parson-array-find-multi-long",
+  "problem": "parson-array-find",
+  "mode": "multi",
+  "harness": "kilo",
+  "profile": "long",
+  "model": "bonsai/bonsai-long",
+  "local": true,
+  "context": 98304,
+  "kv": "q4_0",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 1440.0,
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-14T07:45:54",
+  "status": "complete",
+  "bonsai": "0.6.0",
+  "kilo": "7.8.40",
+  "pi": null,
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "finished": "2026-12-14T09:46:45",
+  "seconds": 3652,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 4,
+    "failed_sessions": 0,
+    "seconds": 3623,
+    "tools": 59,
+    "tool_errors": 1,
+    "input_tokens": 45381,
+    "cache_read_tokens": 552106,
+    "output_tokens": 17745,
+    "cost": 0,
+    "peak_context": 26829,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 252,
+    "tasks_done": "4/4",
+    "avg_tok_per_s": 6.77,
+    "peak_wired_gb": 12.69,
+    "min_available_gb": 0.59,
+    "swap_growth_gb": 1.02,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 3.97,
+    "peak_server_footprint_gb": 2.79,
+    "steps": 40,
+    "budget_hits": 1,
+    "length_stops": 0,
+    "reasoning_share": 0.894,
+    "reasoning_chars": 30647,
+    "tool_seconds": 7,
+    "requests": 40,
+    "prefill_seconds": 3363,
+    "prefill_tokens": 45381,
+    "decode_seconds": 2789,
+    "decode_tokens": 17745,
+    "decode_by_context": [
+      [
+        0,
+        5049,
+        694.5,
+        21
+      ],
+      [
+        16000,
+        8887,
+        1427.4,
+        16
+      ],
+      [
+        24000,
+        3809,
+        666.7,
+        3
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 384",
+      "seconds": 0.9,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden find tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "find tests: 15 passed, 0 failed",
+      "seconds": 0.4,
+      "output": "checks/hidden-find-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
+}

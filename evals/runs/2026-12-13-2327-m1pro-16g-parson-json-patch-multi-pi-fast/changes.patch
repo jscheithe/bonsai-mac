@@ -1,0 +1,693 @@
+diff --git a/parson.c b/parson.c
+index d0bbee0..943aafe 100644
+--- a/parson.c
++++ b/parson.c
+@@ -2492,3 +2492,377 @@ void json_set_float_serialization_format(const char *format) {
+ void json_set_number_serialization_function(JSON_Number_Serialization_Function func) {
+     parson_number_serialization_function = func;
+ }
++
++/*
++ * Decode a JSON pointer token: "~1" becomes "/" and "~0" becomes "~".
++ * Any other "~" escape is invalid. On success the decoded token is
++ * written to out (NUL terminated) and 1 is returned, otherwise 0.
++ */
++static int json_pointer_decode_token(const char *start, const char *end, char *out) {
++    const char *p = start;
++    size_t o = 0;
++
++    while (p < end) {
++        if (*p == '~') {
++            if (p + 1 == end || (p[1] != '0' && p[1] != '1')) {
++                return 0;
++            }
++            out[o++] = (p[1] == '1') ? '/' : '~';
++            p += 2;
++        } else {
++            out[o++] = *p++;
++        }
++    }
++    out[o] = '\0';
++    return 1;
++}
++
++/*
++ * Parse a JSON pointer array index: decimal digits only, no leading
++ * zeros except for "0" itself, and the value must not exceed max_index.
++ * On success *index is set and 1 is returned, otherwise 0.
++ */
++static int json_pointer_parse_index(const char *token, size_t token_len, size_t max_index, size_t *index) {
++    size_t i = 0;
++    size_t value = 0;
++
++    if (token_len == 0) {
++        return 0;
++    }
++    if (token_len > 1 && token[0] == '0') {
++        return 0;
++    }
++    for (i = 0; i < token_len; i++) {
++        if (token[i] < '0' || token[i] > '9') {
++            return 0;
++        }
++        if (value > (max_index - (size_t)(token[i] - '0')) / 10) {
++            return 0; /* index exceeds max_index or the token overflows */
++        }
++        value = value * 10 + (size_t)(token[i] - '0');
++    }
++    *index = value;
++    return 1;
++}
++
++JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer) {
++    const JSON_Value *current = NULL;
++    size_t i = 0;
++
++    if (root == NULL || pointer == NULL) {
++        return NULL;
++    }
++    current = root;
++    if (*pointer == '\0') {
++        return (JSON_Value *)current;
++    }
++    if (pointer[0] != '/') {
++        return NULL;
++    }
++    i = 1;
++    while (1) {
++        const char *token_start = pointer + i;
++        const char *token_end = pointer + i;
++        size_t token_len = 0;
++        char *token = NULL;
++        const JSON_Value *next = NULL;
++        size_t index = 0;
++
++        while (*token_end != '\0' && *token_end != '/') {
++            token_end++;
++        }
++        token_len = (size_t)(token_end - token_start);
++        token = (char *)parson_malloc(token_len + 1);
++        if (token == NULL) {
++            return NULL;
++        }
++        if (!json_pointer_decode_token(token_start, token_end, token)) {
++            parson_free(token);
++            return NULL;
++        }
++        switch (json_value_get_type(current)) {
++            case JSONObject:
++                next = json_object_get_value(json_value_get_object(current), token);
++                break;
++            case JSONArray:
++                if (json_pointer_parse_index(token, token_len, json_array_get_count(json_value_get_array(current)), &index)) {
++                    next = json_array_get_value(json_value_get_array(current), index);
++                }
++                break;
++            default:
++                next = NULL; /* traversing a scalar is invalid */
++                break;
++        }
++        parson_free(token);
++        if (next == NULL) {
++            return NULL;
++        }
++        current = next;
++        if (*token_end == '\0') {
++            break; /* last token reached */
++        }
++        i = (size_t)(token_end - pointer) + 1; /* skip past '/' */
++    }
++    return (JSON_Value *)current;
++}
++
++/*
++ * Walk the pointer path, stopping at the parent of the value addressed by
++ * the last token. On success *parent is set to the object or array that
++ * contains that value, and *last_token is a malloc'd, NUL terminated, decoded
++ * copy of the last token. The caller must free *last_token. Returns 1 on
++ * success, 0 on failure (NULL root/pointer, malformed path, or the parent
++ * cannot be found). The returned parent may be a scalar; callers must check
++ * its type.
++ */
++static int json_patch_find_parent(const JSON_Value *root, const char *pointer,
++                                  JSON_Value **parent, char **last_token) {
++    const char *token_start = NULL, *token_end = NULL;
++    const JSON_Value *current = NULL;
++    size_t i = 0;
++    char *token = NULL;
++
++    if (root == NULL || pointer == NULL) {
++        return 0;
++    }
++    if (*pointer == '\0' || pointer[0] != '/') {
++        return 0; /* need at least one token to have a parent */
++    }
++    current = root;
++    i = 1;
++    while (1) {
++        token_start = pointer + i;
++        token_end = pointer + i;
++        while (*token_end != '\0' && *token_end != '/') {
++            token_end++;
++        }
++        token = (char *)parson_malloc((size_t)(token_end - token_start) + 1);
++        if (token == NULL) {
++            return 0;
++        }
++        if (*token_end == '\0') {
++            /* this is the last token */
++            if (!json_pointer_decode_token(token_start, token_end, token)) {
++                parson_free(token);
++                return 0;
++            }
++            *last_token = token;
++            *parent = (JSON_Value *)current;
++            return 1;
++        }
++        /* not the last token: decode and traverse */
++        if (!json_pointer_decode_token(token_start, token_end, token)) {
++            parson_free(token);
++            return 0;
++        }
++        switch (json_value_get_type(current)) {
++            case JSONObject:
++                current = (const JSON_Value *)json_object_get_value(json_value_get_object(current), token);
++                break;
++            case JSONArray: {
++                size_t index = 0;
++                size_t token_len = (size_t)(token_end - token_start);
++                if (!json_pointer_parse_index(token, token_len, json_array_get_count(json_value_get_array(current)), &index)) {
++                    parson_free(token);
++                    return 0;
++                }
++                current = (const JSON_Value *)json_array_get_value(json_value_get_array(current), index);
++                break;
++            }
++            default:
++                current = NULL; /* traversing a scalar is invalid */
++                break;
++        }
++        parson_free(token);
++        if (current == NULL) {
++            return 0;
++        }
++        i = (size_t)(token_end - pointer) + 1; /* skip past '/' */
++    }
++}
++
++/*
++ * Insert value into the array at the given index (0..count, inclusive). If
++ * index equals count the value is appended. The value must have no parent.
++ * Returns 1 on success, 0 on failure. The caller retains ownership of value
++ * (it becomes part of the array on success).
++ */
++static int json_patch_array_insert(JSON_Array *array, size_t index, JSON_Value *value) {
++    size_t shift_bytes = 0;
++    size_t count = json_array_get_count(array);
++
++    if (array == NULL || value == NULL || value->parent != NULL || index > count) {
++        return 0;
++    }
++    if (count >= array->capacity) {
++        size_t new_capacity = MAX(array->capacity * 2, STARTING_CAPACITY);
++        if (json_array_resize(array, new_capacity) != JSONSuccess) {
++            return 0;
++        }
++    }
++    shift_bytes = (count - index) * sizeof(JSON_Value*);
++    if (shift_bytes > 0) {
++        memmove(array->items + index + 1, array->items + index, shift_bytes);
++    }
++    value->parent = json_array_get_wrapping_value(array);
++    array->items[index] = value;
++    array->count++;
++    return 1;
++}
++
++/*
++ * Apply an "add" operation to result. The value is inserted according to
++ * the path ("" replaces the whole document). Returns 1 on success, 0 on
++ * failure. On success the value is owned by result; on failure the caller
++ * keeps ownership and must free it.
++ */
++static int json_patch_add(JSON_Value **result, const char *path, JSON_Value *value) {
++    JSON_Value *parent = NULL;
++    char *last_token = NULL;
++    int ok = 0;
++
++    if (result == NULL || path == NULL || value == NULL) {
++        return 0;
++    }
++    if (*path == '\0') {
++        /* replace the whole document with value (the caller passes a
++         * deep copy, so ownership transfers to result) */
++        json_value_free(*result);
++        *result = value;
++        return 1;
++    }
++    if (!json_patch_find_parent(*result, path, &parent, &last_token)) {
++        return 0;
++    }
++    switch (json_value_get_type(parent)) {
++        case JSONObject: {
++            JSON_Object *object = json_value_get_object(parent);
++            char *name_copy = NULL;
++            if (json_object_has_value(object, last_token)) {
++                /* replace existing member: remove (and free) the old one */
++                json_object_remove(object, last_token);
++            }
++            name_copy = parson_strdup(last_token);
++            if (name_copy == NULL) {
++                ok = 0;
++                break;
++            }
++            if (json_object_add(object, name_copy, value) != JSONSuccess) {
++                parson_free(name_copy);
++                ok = 0;
++                break;
++            }
++            ok = 1;
++            break;
++        }
++        case JSONArray: {
++            JSON_Array *array = json_value_get_array(parent);
++            size_t count = json_array_get_count(array);
++            size_t index = 0;
++            if (last_token[0] == '-' && last_token[1] == '\0') {
++                index = count; /* append */
++            } else if (!json_pointer_parse_index(last_token, (size_t)strlen(last_token), count, &index)) {
++                ok = 0; /* non-numeric, leading zero, or out of range */
++                break;
++            }
++            if (!json_patch_array_insert(array, index, value)) {
++                ok = 0;
++                break;
++            }
++            ok = 1;
++            break;
++        }
++        default:
++            ok = 0; /* parent must be an object or an array */
++            break;
++    }
++    parson_free(last_token);
++    return ok;
++}
++
++/*
++ * Apply a single patch operation to result. Returns 1 on success, 0 on
++ * failure. result is never modified on failure (it is only modified after
++ * all operations have been validated, so the caller can free it as a whole).
++ */
++static int json_patch_apply_op(JSON_Value *result, const JSON_Value *op) {
++    JSON_Object *op_object = NULL;
++    const char *op_name = NULL;
++    const char *path = NULL;
++    JSON_Value *value = NULL;
++    const JSON_Value *target = NULL;
++
++    if (op == NULL || json_value_get_type(op) != JSONObject) {
++        return 0;
++    }
++    op_object = json_value_get_object(op);
++    op_name = json_object_get_string(op_object, "op");
++    path = json_object_get_string(op_object, "path");
++    if (op_name == NULL || path == NULL) {
++        return 0; /* op or path missing or not a string */
++    }
++    if (strcmp(op_name, "add") == 0) {
++        value = json_object_get_value(op_object, "value");
++        if (value == NULL) {
++            return 0; /* value missing for add */
++        }
++        /* insert a deep copy of the patch value so that result does not
++         * share nodes with the patch document */
++        value = json_value_deep_copy(value);
++        if (value == NULL) {
++            return 0;
++        }
++        if (!json_patch_add(&result, path, value)) {
++            json_value_free(value);
++            return 0;
++        }
++        return 1;
++    }
++    if (strcmp(op_name, "test") == 0) {
++        value = json_object_get_value(op_object, "value");
++        if (value == NULL) {
++            return 0; /* value missing for test */
++        }
++        /* the target must exist and be equal to value; an empty path
++         * refers to the whole document */
++        target = json_value_get_pointer(result, path);
++        if (target == NULL) {
++            return 0; /* target missing or path malformed */
++        }
++        if (!json_value_equals(target, value)) {
++            return 0; /* target not equal to value */
++        }
++        return 1;
++    }
++    /* unknown operation */
++    return 0;
++}
++
++JSON_Value *json_value_patch(const JSON_Value *document, const JSON_Value *patch) {
++    JSON_Value *result = NULL;
++    JSON_Array *patch_array = NULL;
++    size_t i = 0;
++    size_t count = 0;
++
++    if (document == NULL || patch == NULL) {
++        return NULL;
++    }
++    if (json_value_get_type(patch) != JSONArray) {
++        return NULL;
++    }
++    patch_array = json_value_get_array(patch);
++    count = json_array_get_count(patch_array);
++
++    result = json_value_deep_copy(document);
++    if (result == NULL) {
++        return NULL;
++    }
++    for (i = 0; i < count; i++) {
++        const JSON_Value *op = json_array_get_value(patch_array, i);
++        if (!json_patch_apply_op(result, op)) {
++            json_value_free(result);
++            return NULL; /* any failure: no effect at all */
++        }
++    }
++    return result;
++}
+diff --git a/parson.h b/parson.h
+index ee92be0..628ecfe 100644
+--- a/parson.h
++++ b/parson.h
+@@ -258,6 +258,23 @@ double          json_value_get_number (const JSON_Value *value);
+ int             json_value_get_boolean(const JSON_Value *value);
+ JSON_Value  *   json_value_get_parent (const JSON_Value *value);
+ 
++/*
++ * Resolve an RFC 6901 JSON Pointer against root and return the
++ * (borrowed) value it addresses, or NULL if root or pointer is NULL,
++ * the pointer is malformed, the path is missing, or traversal
++ * reaches a scalar. The empty pointer "" resolves to root.
++ */
++JSON_Value  *   json_value_get_pointer (const JSON_Value *root, const char *pointer);
++
++/*
++ * Apply an RFC 6902 JSON Patch to document and return a NEW value:
++ * a deep copy of document with every operation of patch applied in
++ * order. The caller owns the result; document is never modified.
++ * Returns NULL if document or patch is NULL, patch is not an array,
++ * any operation is invalid, or any operation fails.
++ */
++JSON_Value  *   json_value_patch (const JSON_Value *document, const JSON_Value *patch);
++
+ /* Same as above, but shorter */
+ JSON_Value_Type json_type   (const JSON_Value *value);
+ JSON_Object *   json_object (const JSON_Value *value);
+diff --git a/tests.c b/tests.c
+index 2dcfc4c..5fe4219 100644
+--- a/tests.c
++++ b/tests.c
+@@ -65,6 +65,8 @@ void test_suite_9(void); /* Test serialization (pretty) */
+ void test_suite_10(void); /* Testing for memory leaks */
+ void test_suite_11(void); /* Additional things that require testing */
+ void test_suite_12(void); /* Reading past string's end */
++void test_suite_13(void); /* Test json_value_get_pointer */
++void test_suite_14(void); /* Test json_value_patch */
+ void test_memory_leaks(void);
+ void test_failing_allocations(void);
+ void test_custom_number_format(void);
+@@ -137,6 +139,8 @@ int tests_main(int argc, char *argv[]) {
+     test_suite_10();
+     test_suite_11();
+     test_suite_12();
++    test_suite_13();
++    test_suite_14();
+     test_memory_leaks();
+     test_failing_allocations();
+     test_custom_number_format();
+@@ -789,6 +793,260 @@ void test_object_clear(void) {
+     TEST(g_malloc_count == 0);
+ }
+ 
++void test_suite_13(void) {
++    JSON_Value *value = NULL;
++    JSON_Value *found = NULL;
++
++    value = json_parse_string(
++        "{\"a\": {\"b\": {\"c\": 42}}, \"arr\": [1, 2, 3], "
++        "\"~\": \"tilda\", \"a/b\": \"slash\", \"a~b\": \"tilde\", \"\": \"empty key\"}");
++    TEST(value != NULL);
++
++    /* empty pointer resolves to root */
++    TEST(json_value_get_pointer(value, "") == value);
++    /* object keys, incl. nested */
++    found = json_value_get_pointer(value, "/a");
++    TEST(found == json_object_get_value(json_value_get_object(value), "a"));
++    TEST(found != NULL && json_value_get_type(found) == JSONObject);
++    TEST(json_value_get_pointer(value, "/a/b/c") != NULL);
++    TEST(json_value_get_number(json_value_get_pointer(value, "/a/b/c")) == 42);
++    /* array indices */
++    TEST(json_value_get_pointer(value, "/arr/0") != NULL);
++    TEST(json_value_get_number(json_value_get_pointer(value, "/arr/0")) == 1);
++    TEST(json_value_get_number(json_value_get_pointer(value, "/arr/2")) == 3);
++    /* escapes: ~1 -> '/', ~0 -> '~' */
++    TEST(json_value_get_pointer(value, "/~0") != NULL);
++    TEST(STREQ(json_value_get_string(json_value_get_pointer(value, "/~0")), "tilda"));
++    TEST(json_value_get_pointer(value, "/a~1b") != NULL);
++    TEST(STREQ(json_value_get_string(json_value_get_pointer(value, "/a~1b")), "slash"));
++    TEST(json_value_get_pointer(value, "/a~0b") != NULL);
++    TEST(STREQ(json_value_get_string(json_value_get_pointer(value, "/a~0b")), "tilde"));
++    /* empty token addresses the empty key */
++    TEST(json_value_get_pointer(value, "/") != NULL);
++    TEST(STREQ(json_value_get_string(json_value_get_pointer(value, "/")), "empty key"));
++
++    /* error cases: all return NULL */
++    TEST(json_value_get_pointer(NULL, "") == NULL);
++    TEST(json_value_get_pointer(value, NULL) == NULL);
++    /* non-empty pointer must start with '/' */
++    TEST(json_value_get_pointer(value, "a") == NULL);
++    TEST(json_value_get_pointer(value, "a/b") == NULL);
++    /* invalid escapes: ~2, trailing ~ */
++    TEST(json_value_get_pointer(value, "/a~2b") == NULL);
++    TEST(json_value_get_pointer(value, "/~") == NULL);
++    TEST(json_value_get_pointer(value, "/a~") == NULL);
++    /* invalid array indices: leading zeros, "-", out of range, non-numeric */
++    TEST(json_value_get_pointer(value, "/arr/01") == NULL);
++    TEST(json_value_get_pointer(value, "/arr/00") == NULL);
++    TEST(json_value_get_pointer(value, "/arr/-") == NULL);
++    TEST(json_value_get_pointer(value, "/arr/3") == NULL);
++    TEST(json_value_get_pointer(value, "/arr/x") == NULL);
++    TEST(json_value_get_pointer(value, "/arr/1x") == NULL);
++    /* index into an object is invalid */
++    TEST(json_value_get_pointer(value, "/a/0") == NULL);
++    /* missing keys */
++    TEST(json_value_get_pointer(value, "/missing") == NULL);
++    TEST(json_value_get_pointer(value, "/a/missing") == NULL);
++    TEST(json_value_get_pointer(value, "/a/b/d") == NULL);
++    /* traversal through a scalar */
++    TEST(json_value_get_pointer(value, "/a/b/c/0") == NULL);
++    TEST(json_value_get_pointer(value, "/a/b/c/x") == NULL);
++    /* empty token "//": first token is the empty key (a string),
++     * the second token traverses into a scalar */
++    TEST(json_value_get_pointer(value, "//") == NULL);
++
++    /* missing empty key */
++    value = json_parse_string("{\"a\": 1}");
++    TEST(value != NULL);
++    TEST(json_value_get_pointer(value, "/") == NULL);
++
++    json_value_free(value);
++}
++
++void test_suite_14(void) {
++    JSON_Value *doc = NULL;
++    JSON_Value *patch = NULL;
++    JSON_Value *result = NULL;
++    JSON_Value *added = NULL;
++    JSON_Value *op_value = NULL;
++
++    /* document: {"a": 1, "b": [10, 20, 30], "c": {"d": "e"}} */
++    doc = json_parse_string("{\"a\": 1, \"b\": [10, 20, 30], \"c\": {\"d\": \"e\"}}");
++    TEST(doc != NULL);
++
++    /* add to object: new key */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/new\", \"value\": 5}]");
++    TEST(patch != NULL);
++    result = json_value_patch(doc, patch);
++    TEST(result != NULL);
++    TEST(json_value_get_type(result) == JSONObject);
++    TEST(json_object_has_value(json_value_get_object(result), "new"));
++    TEST(json_value_get_number(json_object_get_value(json_value_get_object(result), "new")) == 5);
++    /* document is never modified */
++    TEST(!json_object_has_value(json_value_get_object(doc), "new"));
++    json_value_free(result);
++    json_value_free(patch);
++
++    /* add to object: replace existing member */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/a\", \"value\": 99}]");
++    result = json_value_patch(doc, patch);
++    TEST(result != NULL);
++    TEST(json_value_get_number(json_object_get_value(json_value_get_object(result), "a")) == 99);
++    TEST(json_value_get_number(json_object_get_value(json_value_get_object(doc), "a")) == 1);
++    json_value_free(result);
++    json_value_free(patch);
++
++    /* add to array: insert at index 0 (later elements shift right) */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/b/0\", \"value\": 5}]");
++    result = json_value_patch(doc, patch);
++    TEST(result != NULL);
++    TEST(json_array_get_count(json_value_get_array(result)) == 4);
++    TEST(json_value_get_number(json_array_get_value(json_value_get_array(result), 0)) == 5);
++    TEST(json_value_get_number(json_array_get_value(json_value_get_array(result), 1)) == 10);
++    TEST(json_value_get_number(json_array_get_value(json_value_get_array(result), 3)) == 30);
++    json_value_free(result);
++
++    /* add to array: insert at index 1 */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/b/1\", \"value\": 25}]");
++    result = json_value_patch(doc, patch);
++    TEST(result != NULL);
++    TEST(json_array_get_count(json_value_get_array(result)) == 4);
++    TEST(json_value_get_number(json_array_get_value(json_value_get_array(result), 1)) == 25);
++    TEST(json_value_get_number(json_array_get_value(json_value_get_array(result), 2)) == 20);
++    json_value_free(result);
++
++    /* add to array: append with "-" */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/b/-\", \"value\": 40}]");
++    result = json_value_patch(doc, patch);
++    TEST(result != NULL);
++    TEST(json_array_get_count(json_value_get_array(result)) == 4);
++    TEST(json_value_get_number(json_array_get_value(json_value_get_array(result), 3)) == 40);
++    json_value_free(result);
++
++    /* add to array: append with index == length */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/b/3\", \"value\": 40}]");
++    result = json_value_patch(doc, patch);
++    TEST(result != NULL);
++    TEST(json_array_get_count(json_value_get_array(result)) == 4);
++    TEST(json_value_get_number(json_array_get_value(json_value_get_array(result), 3)) == 40);
++    json_value_free(result);
++
++    /* add to array: invalid indices fail (leading zero, out of range, non-numeric) */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/b/01\", \"value\": 5}]");
++    TEST(json_value_patch(doc, patch) == NULL);
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/b/4\", \"value\": 5}]");
++    TEST(json_value_patch(doc, patch) == NULL);
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/b/x\", \"value\": 5}]");
++    TEST(json_value_patch(doc, patch) == NULL);
++    json_value_free(patch);
++
++    /* add: parent missing or not object/array fails */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/missing/x\", \"value\": 5}]");
++    TEST(json_value_patch(doc, patch) == NULL);
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/a/0\", \"value\": 5}]");
++    TEST(json_value_patch(doc, patch) == NULL);
++    json_value_free(patch);
++
++    /* add to root (path "") replaces the whole document */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"\", \"value\": {\"z\": 1}}]");
++    result = json_value_patch(doc, patch);
++    TEST(result != NULL);
++    TEST(json_value_get_type(result) == JSONObject);
++    TEST(json_object_has_value(json_value_get_object(result), "z"));
++    TEST(!json_object_has_value(json_value_get_object(result), "a"));
++    /* document unchanged */
++    TEST(json_object_has_value(json_value_get_object(doc), "a"));
++    json_value_free(result);
++    json_value_free(patch);
++
++    /* test op: success */
++    patch = json_parse_string(
++        "[{\"op\": \"test\", \"path\": \"/a\", \"value\": 1}]");
++    result = json_value_patch(doc, patch);
++    TEST(result != NULL);
++    json_value_free(result);
++    /* test op: target missing */
++    patch = json_parse_string(
++        "[{\"op\": \"test\", \"path\": \"/nope\", \"value\": 1}]");
++    TEST(json_value_patch(doc, patch) == NULL);
++    /* test op: mismatch */
++    patch = json_parse_string(
++        "[{\"op\": \"test\", \"path\": \"/a\", \"value\": 2}]");
++    TEST(json_value_patch(doc, patch) == NULL);
++    /* test op: empty path refers to the whole document */
++    patch = json_parse_string(
++        "[{\"op\": \"test\", \"path\": \"\", "
++        "\"value\": {\"a\": 1, \"b\": [10, 20, 30], \"c\": {\"d\": \"e\"}}]"));
++    TEST(json_value_patch(doc, patch) != NULL);
++    json_value_free(patch);
++    /* test op: missing value fails */
++    patch = json_parse_string(
++        "[{\"op\": \"test\", \"path\": \"/a\"}]");
++    TEST(json_value_patch(doc, patch) == NULL);
++    json_value_free(patch);
++
++    /* invalid operations: all fail */
++    patch = json_parse_string("[{\"path\": \"/a\"}]");
++    TEST(json_value_patch(doc, patch) == NULL); /* missing op */
++    patch = json_parse_string("[{\"op\": \"add\"}]");
++    TEST(json_value_patch(doc, patch) == NULL); /* missing path */
++    patch = json_parse_string("[{\"op\": 1, \"path\": \"/a\"}]");
++    TEST(json_value_patch(doc, patch) == NULL); /* op not a string */
++    patch = json_parse_string("[{\"op\": \"add\", \"path\": 1, \"value\": 2}]");
++    TEST(json_value_patch(doc, patch) == NULL); /* path not a string */
++    patch = json_parse_string("[{\"op\": \"nope\", \"path\": \"/a\"}]");
++    TEST(json_value_patch(doc, patch) == NULL); /* unknown op */
++    patch = json_parse_string("[{\"op\": \"add\", \"path\": \"/a\"}]");
++    TEST(json_value_patch(doc, patch) == NULL); /* missing value for add */
++    patch = json_parse_string("[{\"op\": \"test\", \"path\": \"/a\"}]");
++    TEST(json_value_patch(doc, patch) == NULL); /* missing value for test */
++    json_value_free(patch);
++
++    /* patch not an array fails */
++    patch = json_parse_string("{\"op\": \"add\", \"path\": \"/a\", \"value\": 1}");
++    TEST(json_value_patch(doc, patch) == NULL);
++    json_value_free(patch);
++
++    /* result is a deep copy: patch document is not shared with result */
++    patch = json_parse_string(
++        "[{\"op\": \"add\", \"path\": \"/new\", "
++        "\"value\": {\"k\": [1, 2]}}]");
++    result = json_value_patch(doc, patch);
++    TEST(result != NULL);
++    TEST(json_object_has_value(json_value_get_object(result), "new"));
++    /* the "new" member of the result is a copy of the patch "value" */
++    added = json_object_get_value(json_value_get_object(result), "new");
++    op_value = json_object_get_value(
++        json_value_get_object(json_array_get_value(json_value_get_array(patch), 0)), "value");
++    TEST(added != NULL);
++    TEST(op_value != NULL);
++    TEST(added != op_value);
++    TEST(json_value_get_type(added) == JSONObject);
++    TEST(json_array_get_count(json_value_get_array(
++        json_object_get_value(json_value_get_object(added), "k"))) == 2);
++    /* mutating the result must not affect the patch */
++    json_object_set_number(json_value_get_object(added), "k", 99);
++    TEST(json_value_get_type(json_object_get_value(json_value_get_object(op_value), "k")) == JSONArray);
++    /* mutating the patch must not affect the result */
++    json_object_set_number(json_value_get_object(op_value), "k", 5);
++    TEST(json_value_get_type(json_object_get_value(json_value_get_object(added), "k")) == JSONNumber);
++    json_value_free(result);
++    json_value_free(patch);
++    json_value_free(doc);
++}
++
+ void print_commits_info(const char *username, const char *repo) {
+     JSON_Value *root_value;
+     JSON_Array *commits;

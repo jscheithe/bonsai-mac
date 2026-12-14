@@ -1,0 +1,112 @@
+{
+  "id": "2026-12-13-1809-m1pro-16g-parson-json-pointer-multi-pi-fast",
+  "problem": "parson-json-pointer",
+  "mode": "multi",
+  "harness": "pi",
+  "profile": "fast",
+  "model": "bonsai/bonsai-fast",
+  "local": true,
+  "context": 49152,
+  "kv": "f16",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 420.0,
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-13T18:09:22",
+  "status": "complete",
+  "bonsai": "0.6.0",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "",
+  "finished": "2026-12-13T19:59:07",
+  "seconds": 6585,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 6,
+    "failed_sessions": 0,
+    "seconds": 6574,
+    "tools": 106,
+    "tool_errors": 1,
+    "input_tokens": 65091,
+    "cache_read_tokens": 1316294,
+    "output_tokens": 44117,
+    "cost": 0,
+    "peak_context": 31908,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 205,
+    "tasks_done": "6/6",
+    "avg_tok_per_s": 8.38,
+    "peak_wired_gb": 13.16,
+    "min_available_gb": 0.48,
+    "swap_growth_gb": 1.38,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 1.65,
+    "peak_server_footprint_gb": 4.29,
+    "steps": 86,
+    "budget_hits": 7,
+    "length_stops": 0,
+    "reasoning_share": 0.909,
+    "reasoning_chars": 97753,
+    "tool_seconds": 0,
+    "requests": 86,
+    "prefill_seconds": 1146,
+    "prefill_tokens": 65091,
+    "decode_seconds": 5411,
+    "decode_tokens": 44117,
+    "decode_by_context": [
+      [
+        0,
+        13614,
+        1605.2,
+        43
+      ],
+      [
+        16000,
+        21145,
+        2594.9,
+        22
+      ],
+      [
+        24000,
+        9358,
+        1210.6,
+        21
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 454",
+      "seconds": 0.9,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "pointer tests: 44 passed, 0 failed",
+      "seconds": 0.5,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
+}
