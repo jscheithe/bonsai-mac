@@ -1363,19 +1363,33 @@ class CollectionInRepoTests(IsolatedTest):
     def test_local_suite_lines_name_their_harness_and_time_limit_and_appear_once(self):
         # A pass takes the harness bonsai picks for lines without --harness, and a line
         # without --max-minutes gets 24 hours; a line in two suites runs twice in a clean
-        # round. 16g-harness compares within one pass, so it repeats 16g-defaults' Pi run.
+        # round. 16g-harness compares within one pass, so it repeats 16g-defaults' Pi run;
+        # 16g-new-models is a first look that repeats lines of the new models' suites.
         from bonsai.evals import suites
         settings = Settings.load()
+        repeats = ("16g-harness", "16g-new-models")
         seen = {}
-        for name in sorted(suites.names(self.ROOT), key=lambda n: n == "16g-harness"):
+        for name in sorted(suites.names(self.ROOT), key=lambda n: n in repeats):
             for e in suites.parse(self.ROOT, name, settings, check_models=False).entries:
                 if e.kind != "run" or e.model:
                     continue
                 self.assertRegex(e.text, r"--harness \w+", f"{name}: {e.text}")
                 self.assertGreater(e.max_minutes, 0, f"{name}: {e.text}")
-                if name != "16g-harness":
+                if name not in repeats:
                     self.assertNotIn(e.key, seen, f"{name} and {seen.get(e.key)}: {e.text}")
-                seen[e.key] = name
+                    seen[e.key] = name
+                elif name == "16g-new-models":     # so its runs compare with the full suites'
+                    self.assertIn(e.key, seen, f"{name} only repeats lines of other suites: {e.text}")
+
+    def test_new_models_suite_defines_its_profile_as_16g_prismml_does(self):
+        # Its runs are compared with 16g-prismml's by profile name.
+        from bonsai.evals import suites
+        settings = Settings.load()
+        quick = suites.parse(self.ROOT, "16g-new-models", settings, check_models=False)
+        prism = suites.parse(self.ROOT, "16g-prismml", settings, check_models=False)
+        self.assertTrue(quick.profiles)
+        for name, prof in quick.profiles.items():
+            self.assertEqual(prof, prism.profiles[name], name)
 
     def test_list_on_every_problem_and_suite(self):
         from bonsai.evals import collection, info, suites

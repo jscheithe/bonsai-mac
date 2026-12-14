@@ -137,7 +137,8 @@ What we learned running a 27B model on a 16 GB Mac for days on end; the numbers 
   are as reliable is untested. `bonsai setup --download ornith` (10.3 GB) or `--download qwen4`
   (23.4 GB; it keeps an 11.5 GB table on the SSD) fetches one, profiles of the same name run it
   (`bonsai task -p ornith`), and `bonsai eval run 16g-ornith` or `16g-qwen4` compares it with
-  Bonsai's runs. Their memory figures are estimates until `bonsai bench -p ornith` has run
+  Bonsai's runs; `16g-new-models` takes a first look at both and at PrismML's PTQ1_0 in one
+  night. Their memory figures are estimates until `bonsai bench -p ornith` has run
   ([measurements](docs/measurements.md#ornith-35b-a3b-not-measured-yet)).
 
 ## Commands
