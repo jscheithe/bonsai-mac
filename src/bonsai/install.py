@@ -40,9 +40,11 @@ def parse_llama_version(text: str) -> tuple[int | None, str]:
     Builds made outside llama.cpp's release pipeline (LM Studio's, local
     builds) report a placeholder number such as 0 or 1; those count as unknown.
     """
-    m = re.search(r"version:\s*(\d+)(?:\s*\(([0-9a-f]{6,})\))?", text)
-    if not m:   # newer builds: 'version: b12368 (build 12368, commit cefef7c9d)'
-        m = re.search(r"version:.*?\(build\s+(\d+),\s*commit\s+([0-9a-f]{6,})", text)
+    # newer builds name the build: 'version: b12368 (build 12368, commit cefef7c9d)',
+    # Homebrew's 'version: 1.1.1 (build 12977, commit 1579b0254)'
+    m = re.search(r"version:.*?\(build\s+(\d+),\s*commit\s+([0-9a-f]{6,})", text)
+    if not m:
+        m = re.search(r"version:\s*(\d+)(?:\s*\(([0-9a-f]{6,})\))?", text)
     if not m:
         return None, ""
     build = int(m.group(1))

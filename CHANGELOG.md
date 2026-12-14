@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- llama-server's build is read from Homebrew's newer version line too
+  (`version: 1.1.1 (build 12977, …)`). bonsai took it for a build of
+  unknown number, so runs recorded no build and Qwen4's minimum went unchecked.
+
 ## 0.6.0 (2026-12-14)
 
 0.5.1 was never tagged; runs made while it was developed record `bonsai 0.5.1`.

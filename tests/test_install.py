@@ -13,6 +13,12 @@ class VersionTests(IsolatedTest):
     def test_release_build(self):
         self.assertEqual(parse_llama_version("version: 12720 (33aeb17)\nbuilt with clang"), (12720, "33aeb17"))
 
+    def test_build_named_after_a_semantic_version(self):
+        # Homebrew's llama.cpp 1.1.1: the first number is not the build
+        self.assertEqual(parse_llama_version("version: 1.1.1 (build 12977, commit 1579b0254)\n"
+                                             "built with AppleClang 21.0.0.21000401 for Darwin arm64"),
+                         (12977, "1579b0254"))
+
     def test_vendor_builds_report_placeholder_numbers(self):
         # LM Studio's bundled llama-server prints "version: 1 (…)"
         self.assertEqual(parse_llama_version("version: 1 (33aeb17)"), (None, "33aeb17"))
