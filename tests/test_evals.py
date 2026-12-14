@@ -312,7 +312,7 @@ class EvalTests(_EvalBase):
         (self.tmp / "script.json").write_text(json.dumps(script))
         rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single")
         self.assertEqual(rc, 1)
-        self.assertIn("is gone", out)
+        self.assertIn("is gone", flat(out))      # wrapped after a long run path (CI: m2provirtual-14g)
 
     def test_run_with_any_kilo_model(self):
         rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single",

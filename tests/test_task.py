@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import FAKE_KILO, IsolatedTest, terminal, too_wide
+from helpers import FAKE_KILO, IsolatedTest, flat, terminal, too_wide
 
 from bonsai import clean, events, kilo, preflight, proc, runners, session, summary, task
 from bonsai.config import Settings
@@ -505,7 +505,7 @@ class TaskLoopTests(IsolatedTest):
         self.script(step(swap))
         rc, out = self.run_task("Build it")
         self.assertEqual(rc, 1)
-        self.assertIn("was moved, replaced or deleted", out)
+        self.assertIn("was moved, replaced or deleted", flat(out))
         self.assertNotIn("invalid state.json", out)
 
     def test_refuses_to_auto_approve_without_the_sandbox(self):

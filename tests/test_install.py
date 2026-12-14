@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest import mock
 
-from helpers import IsolatedTest
+from helpers import IsolatedTest, flat
 
 from bonsai import install
 from bonsai.install import parse_llama_version, source_label
@@ -175,7 +175,7 @@ class UninstallTests(IsolatedTest):
         finally:
             del os.environ["BONSAI_CONFIG_DIR"]
         self.assertTrue(self.home.exists())
-        self.assertIn("doesn't look like a bonsai folder", out)
+        self.assertIn("doesn't look like a bonsai folder", flat(out))
 
 
 class PinnedModelTests(IsolatedTest):
