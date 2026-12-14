@@ -16,8 +16,7 @@
   "commit": "ec53fb6",
   "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
   "started": "2026-12-14T22:44:56",
-  "status": "running",
-  "pid": 92041,
+  "status": "interrupted",
   "bonsai": "0.6.0",
   "kilo": null,
   "pi": "1.8.0",
@@ -30,5 +29,90 @@
   "cpu_moe": 10,
   "suite": "16g-new-models",
   "suite_entry": "parson-json-pointer --mode multi -p qwen4 --max-minutes 420 --harness pi",
-  "suite_run": "2026-12-14-1919-m1pro-16g"
+  "suite_run": "2026-12-14-1919-m1pro-16g",
+  "finished": "2026-12-14T23:10:37",
+  "seconds": 1541,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 3,
+    "failed_sessions": 0,
+    "seconds": 1525,
+    "tools": 50,
+    "tool_errors": 2,
+    "input_tokens": 32498,
+    "cache_read_tokens": 579407,
+    "output_tokens": 21761,
+    "cost": 0,
+    "peak_context": 25997,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 70,
+    "tasks_done": "2/5",
+    "avg_tok_per_s": 19.44,
+    "peak_wired_gb": 12.99,
+    "min_available_gb": 0.5,
+    "swap_growth_gb": 0.52,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 1.14,
+    "peak_server_footprint_gb": 1.85,
+    "steps": 39,
+    "budget_hits": 3,
+    "length_stops": 0,
+    "reasoning_share": 0.951,
+    "reasoning_chars": 54042,
+    "tool_seconds": 0,
+    "requests": 39,
+    "prefill_seconds": 349,
+    "prefill_tokens": 32498,
+    "decode_seconds": 1156,
+    "decode_tokens": 21761,
+    "decode_by_context": [
+      [
+        0,
+        5574,
+        285.8,
+        17
+      ],
+      [
+        16000,
+        13436,
+        731.5,
+        15
+      ],
+      [
+        24000,
+        2751,
+        138.5,
+        7
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 366",
+      "seconds": 1.1,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": false,
+      "exit": 1,
+      "summary": "FAIL: pointer tests do not link (missing or misdeclared API?)",
+      "seconds": 0.2,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
 }

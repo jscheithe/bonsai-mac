@@ -1,0 +1,191 @@
+diff --git a/parson.c b/parson.c
+index d0bbee0..7a4157c 100644
+--- a/parson.c
++++ b/parson.c
+@@ -198,6 +198,16 @@ static JSON_Value *  parse_number_value(const char **string);
+ static JSON_Value *  parse_null_value(const char **string);
+ static JSON_Value *  parse_value(const char **string, size_t nesting);
+ 
++/* JSON Pointer (RFC 6901) */
++static JSON_Status parson_pointer_next_token(const char **pointer,
++                                             const char **token_start,
++                                             size_t *token_len);
++static JSON_Status parson_pointer_decode_token(const char *token,
++                                               size_t token_len,
++                                               char *out,
++                                               size_t *out_len);
++static int parson_pointer_token_is_index(const char *token, size_t token_len);
++
+ /* Serialization */
+ static int json_serialize_to_buffer_r(const JSON_Value *value, char *buf, int level, parson_bool_t is_pretty, char *num_buf);
+ static int json_serialize_string(const char *string, size_t len, char *buf);
+@@ -1604,6 +1614,103 @@ JSON_Value * json_value_get_parent (const JSON_Value *value) {
+     return value ? value->parent : NULL;
+ }
+ 
++/* Consumes the next RFC 6901 reference token from *pointer. *pointer must
++ * point at the start of a token; the caller guarantees the pointer is empty
++ * or starts with '/' before the first call. *token_start and *token_len
++ * receive the raw (still escaped) token and *pointer advances past the
++ * following '/' or to the end of the string. A pointer "/" has one (empty)
++ * token, "//" two, and so on. */
++static JSON_Status parson_pointer_next_token(const char **pointer,
++                                             const char **token_start,
++                                             size_t *token_len) {
++    const char *start = *pointer;
++    const char *cursor = start;
++
++    while (*cursor != '\0' && *cursor != '/') {
++        cursor++;
++    }
++    *token_start = start;
++    *token_len = (size_t)(cursor - start);
++    *pointer = (*cursor == '/') ? cursor + 1 : cursor;
++    return JSONSuccess;
++}
++
++/* Decodes a reference token: "~1" becomes '/', "~0" becomes '~'. Any other
++ * '~' sequence is invalid. The decoded token is written to out and *out_len
++ * receives its length; decoding never expands the token, so out needs room
++ * for only token_len bytes. */
++static JSON_Status parson_pointer_decode_token(const char *token,
++                                               size_t token_len,
++                                               char *out,
++                                               size_t *out_len) {
++    size_t i;
++    size_t out_pos = 0;
++
++    for (i = 0; i < token_len; i++) {
++        if (token[i] != '~') {
++            out[out_pos++] = token[i];
++        } else {
++            if (i + 1 >= token_len) {
++                return JSONFailure;
++            }
++            if (token[i + 1] == '0') {
++                out[out_pos++] = '~';
++            } else if (token[i + 1] == '1') {
++                out[out_pos++] = '/';
++            } else {
++                return JSONFailure;
++            }
++            i++;
++        }
++    }
++    *out_len = out_pos;
++    return JSONSuccess;
++}
++
++/* Checks that token is a valid decimal array index: only ASCII digits, no
++ * leading zeros except a lone "0", and the value fits in size_t. "-" is not
++ * a valid index (RFC 6901 reserves it for array append). */
++static int parson_pointer_token_is_index(const char *token, size_t token_len) {
++    size_t i;
++    size_t value = 0;
++    size_t limit = (size_t)-1; /* SIZE_MAX */
++
++    if (token_len == 0) {
++        return 0;
++    }
++    if (token_len > 1 && token[0] == '0') {
++        return 0; /* no leading zeros except a lone "0" */
++    }
++    for (i = 0; i < token_len; i++) {
++        if (token[i] < '0' || token[i] > '9') {
++            return 0;
++        }
++    }
++    for (i = 0; i < token_len; i++) {
++        size_t digit = (size_t)(token[i] - '0');
++        if (value > limit / 10) {
++            return 0; /* would overflow on multiply */
++        }
++        value *= 10;
++        if (digit > limit - value) {
++            return 0; /* would overflow on add */
++        }
++        value += digit;
++    }
++    return 1;
++}
++
++JSON_Value * json_value_get_pointer(const JSON_Value *root, const char *pointer) {
++    if (root == NULL || pointer == NULL) {
++        return NULL;
++    }
++    if (*pointer == '\0') {
++        return (JSON_Value *)root; /* empty pointer addresses the root */
++    }
++    /* Traversal of non-empty pointers is implemented in a later task. */
++    return NULL;
++}
++
+ void json_value_free(JSON_Value *value) {
+     switch (json_value_get_type(value)) {
+         case JSONObject:
+diff --git a/parson.h b/parson.h
+index ee92be0..616634a 100644
+--- a/parson.h
++++ b/parson.h
+@@ -258,6 +258,22 @@ double          json_value_get_number (const JSON_Value *value);
+ int             json_value_get_boolean(const JSON_Value *value);
+ JSON_Value  *   json_value_get_parent (const JSON_Value *value);
+ 
++/*
++ *JSON Pointer (RFC 6901)
++ */
++
++/* Returns a borrowed pointer to the value at pointer, or NULL if the path is
++ * malformed, missing, or traversal reaches a scalar. pointer is "" (root) or
++ * starts with '/'; tokens are separated by '/', where ~1 decodes to '/' and
++ * ~0 to '~'. */
++JSON_Value * json_value_get_pointer(const JSON_Value *root, const char *pointer);
++
++/* Replaces the value at pointer and frees the old value. Returns 1 on success
++ * (new_value becomes owned by the tree), 0 for root "", malformed pointers,
++ * missing paths, or a non-container parent (new_value stays caller-owned).
++ * Does not create missing containers. */
++int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);
++
+ /* Same as above, but shorter */
+ JSON_Value_Type json_type   (const JSON_Value *value);
+ JSON_Object *   json_object (const JSON_Value *value);
+diff --git a/tests.c b/tests.c
+index 2dcfc4c..fbe70d2 100644
+--- a/tests.c
++++ b/tests.c
+@@ -70,6 +70,7 @@ void test_failing_allocations(void);
+ void test_custom_number_format(void);
+ void test_custom_number_serialization_function(void);
+ void test_object_clear(void);
++void test_pointer_smoke(void); /* JSON pointer smoke test */
+ 
+ void print_commits_info(const char *username, const char *repo);
+ void persistence_example(void);
+@@ -142,6 +143,7 @@ int tests_main(int argc, char *argv[]) {
+     test_custom_number_format();
+     test_custom_number_serialization_function();
+     test_object_clear();
++    test_pointer_smoke();
+ 
+     printf("Tests failed: %d\n", g_tests_failed);
+     printf("Tests passed: %d\n", g_tests_passed);
+@@ -789,6 +791,18 @@ void test_object_clear(void) {
+     TEST(g_malloc_count == 0);
+ }
+ 
++void test_pointer_smoke(void) {
++    JSON_Value *root = json_value_init_object();
++    JSON_Value *result;
++
++    TEST(root != NULL);
++    result = json_value_get_pointer(root, "");
++    TEST(result == root);
++    TEST(json_value_get_pointer(NULL, "") == NULL);
++    TEST(json_value_get_pointer(root, NULL) == NULL);
++    json_value_free(root);
++}
++
+ void print_commits_info(const char *username, const char *repo) {
+     JSON_Value *root_value;
+     JSON_Array *commits;

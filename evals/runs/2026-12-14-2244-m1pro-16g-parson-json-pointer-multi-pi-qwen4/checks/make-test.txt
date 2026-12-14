@@ -1,0 +1,19 @@
+$ make test >/dev/null && out=$(./test); printf '%s\n' "$out"; printf '%s\n' "$out" | grep -q '^Tests failed: 0$'
+(exit 0)
+
+################################################################################
+Running parson tests
+Testing failing allocations: OK (tested 536 failing allocations)
+Tests failed: 0
+Tests passed: 366
+################################################################################
+parson.c:1623:20: warning: unused function 'parson_pointer_next_token' [-Wunused-function]
+ 1623 | static JSON_Status parson_pointer_next_token(const char **pointer,
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+parson.c:1642:20: warning: unused function 'parson_pointer_decode_token' [-Wunused-function]
+ 1642 | static JSON_Status parson_pointer_decode_token(const char *token,
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+parson.c:1673:12: warning: unused function 'parson_pointer_token_is_index' [-Wunused-function]
+ 1673 | static int parson_pointer_token_is_index(const char *token, size_t token_len) {
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3 warnings generated.

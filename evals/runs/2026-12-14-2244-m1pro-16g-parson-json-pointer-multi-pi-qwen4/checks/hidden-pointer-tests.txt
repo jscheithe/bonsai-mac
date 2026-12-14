@@ -1,0 +1,33 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+ok: parson.c compiles with -std=c89 -pedantic-errors
+FAIL: pointer tests do not link (missing or misdeclared API?)
+parson.c:1623:20: warning: unused function 'parson_pointer_next_token' [-Wunused-function]
+ 1623 | static JSON_Status parson_pointer_next_token(const char **pointer,
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+parson.c:1642:20: warning: unused function 'parson_pointer_decode_token' [-Wunused-function]
+ 1642 | static JSON_Status parson_pointer_decode_token(const char *token,
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+parson.c:1673:12: warning: unused function 'parson_pointer_token_is_index' [-Wunused-function]
+ 1673 | static int parson_pointer_token_is_index(const char *token, size_t token_len) {
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3 warnings generated.
+Undefined symbols for architecture arm64:
+  "_json_value_set_pointer", referenced from:
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      _test_set in pointer_test-dee5ed.o
+      ...
+ld: symbol(s) not found for architecture arm64
+clang: error: linker command failed with exit code 1 (use -v to see invocation)

@@ -1,0 +1,147 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nImplement RFC 6901 JSON Pointer support and add it to the public API:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);\n\nRequired semantics:\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\";\n  \"-\" is invalid for get and set.\n- get returns a borrowed pointer into root, or NULL if the path is missing,\n  malformed, or traversal reaches a scalar.\n- set replaces the existing value at the path and frees the old value. It must not\n  create missing containers. It returns 1 on success and 0 for root \"\", malformed\n  pointers, missing paths, or a non-container parent. On success new_value becomes\n  owned by the tree; on failure the caller still owns it.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan of at most 10 lines naming the functions/files you\n   will change.\n2. Implement, then add tests to tests.c covering: root, nested object, empty key,\n   ~0, ~1, invalid ~ escape, array index, leading zero, \"-\", out of range, scalar\n   traversal, set success, set missing parent, set root, and ownership on failure.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about.",
+  "status": "in_progress",
+  "next_task_id": "T2",
+  "created": "2026-12-14T21:45:11Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [
+        "parson.h",
+        "tests.c",
+        "Makefile",
+        "parson.c:1-170",
+        "parson.c:2090-2150",
+        "parson.c:1940-1990"
+      ],
+      "read_ranges": [
+        "parson.h:1-274",
+        "tests.c:1-250",
+        "Makefile:1-24",
+        "parson.c:126-170",
+        "parson.c:2090-2150",
+        "parson.c:1940-1990"
+      ],
+      "verify": "true",
+      "progress": null,
+      "result": "4 tasks planned: T1 (declarations + helpers + smoke test), T2 (get traversal + tests), T3 (set + smoke test), T4 (set tests + full check)",
+      "evidence": {
+        "command": "",
+        "result": "4 tasks planned: T1 (declarations+helpers+smoke test), T2 (get traversal+tests), T3 (set+smoke test), T4 (set tests+full check)",
+        "time": "2026-12-14T21:55:11Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "Add declarations to parson.h; implement pointer token parsing and array index validation helpers in parson.c; add smoke test for get_pointer(\"\") returning root",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "2 declarations in parson.h, ~60 lines of static helpers in parson.c (split pointer, decode ~0/~1, validate index), ~15 lines smoke test in tests.c",
+      "files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.h:260-274",
+        "parson.c:126-170",
+        "tests.c:1-145"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "make test: Tests failed: 0, Tests passed: 366; 3 unused-static warnings expected (helpers used by T2)",
+        "time": "2026-12-14T22:08:41Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "Implement json_value_get_pointer traversal (object keys, array indices, error returns); add tests for root, nested object, empty key, ~0, ~1, invalid ~, array index, leading zero, \"-\", out of range, scalar traversal",
+      "status": "in_progress",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "~90 lines of traversal logic in parson.c, ~70 lines of tests in tests.c",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:2090-2150"
+      ],
+      "verify": "make test",
+      "progress": {
+        "time": "2026-12-14T22:09:54Z",
+        "done": [],
+        "remaining": [],
+        "files_changed": [],
+        "last_command": "",
+        "result": "",
+        "next_action": "Read T1 helpers in parson.c (unused-static warnings), then implement json_value_get_pointer traversal and add get tests",
+        "read_ranges": []
+      },
+      "next_action": "Read T1 helpers in parson.c (unused-static warnings), then implement json_value_get_pointer traversal and add get tests"
+    },
+    {
+      "id": "T3",
+      "title": "Implement json_value_set_pointer (find parent container, replace value, ownership rules); add smoke test for successful set",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "~70 lines of set logic in parson.c, ~20 lines smoke test in tests.c",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:1940-1960",
+        "parson.c:2090-2150"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T4",
+      "title": "Add remaining set tests (missing parent, root, ownership on failure); run full make test as final check",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "~50 lines of test cases in tests.c, run full suite",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [],
+      "verify": "make test",
+      "progress": null
+    }
+  ],
+  "last_result": "make test: Tests failed: 0, Tests passed: 366; 3 unused-static warnings expected (helpers used by T2)"
+}
