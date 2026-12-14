@@ -79,6 +79,12 @@ examples, not rates. Sources: the pass analyses in `evals/passes/dev/` and
 - Against other models: the cloud suites (Qwen3.8 27B, Bonsai 2, DeepSeek V4.1
   Flash) haven't run yet.
 - Whether 0.6.0's planning change (a first test in each implementation task) ends
-  the throwaway checking, and what it costs in task size.
-- Vague requests: every problem but one is a precise spec, and that one
-  (ledger-import-vague, suite `16g-vague-prompt`) has no run yet.
+  the throwaway checking, and what it costs in task size. In the 0.6.0 check
+  round (one run each, `passes/dev/check-0.6.0/`), json-pointer, signup-a11y,
+  array-find and ledger wrote no throwaway program and filled no context;
+  json-patch still did, in a task that merged what earlier plans split in two
+  or three.
+- Vague requests: every problem but one is a precise spec. Its one run so far
+  (ledger-import-vague) made the two sample files import and stopped there: no
+  handling of bad rows, missing files or a second import, README not updated
+  (13 of 20 checks; the samples alone give 11).

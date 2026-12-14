@@ -23,6 +23,9 @@ nudge was mostly not followed; what it did was make the server drop the
 session's older reasoning. `evals/capabilities.md` sums up what the model can
 and can't do.
 
+A check round of six runs before the tag (`evals/passes/dev/check-0.6.0/`)
+found a bug in the stall stop (under The task loop); the other changes held.
+
 ### Upgrading
 
 - Suites were renamed and regrouped, one question each: `local-16g` is now
