@@ -128,9 +128,8 @@ bonsai eval run 16g-defaults 16g-hard -y   # one after another, asked once (-y: 
 ```
 
 Each suite answers one question, and a run line is in one suite only, except
-that `16g-harness` repeats `16g-defaults`' Pi run of parson-json-pointer, since
-it compares the two harnesses within one pass, and `16g-new-models` is a first
-look made of lines from `16g-qwen4` and `16g-prismml`. One run is one sample (identical
+that `16g-new-models` is a first look made of lines from `16g-qwen4` and
+`16g-prismml`. One run is one sample (identical
 runs have differed by two hours and a few hidden tests), so a suite doesn't
 repeat its lines: another pass is the repeat.
 
@@ -138,14 +137,14 @@ repeat its lines: another pass is the repeat.
 |---|---|---|
 | `16g-defaults` | **start here, the one to run and share**: what do bonsai's defaults do on this Mac? Benchmarks of both default profiles, the easy problem in one session and in the loop, the medium problem in the loop. | one night, 6–7 h (at most 13) |
 | `16g-profile-benchmarks` | how fast is each built-in profile, and how much memory does it take? No agent: after a macOS or llama.cpp update, or for a profile of your own. | 5–6 h |
-| `16g-prismml` | is PrismML's llama.cpp faster here, which packing (Q2_0, PQ2_0, PTQ1_0) decodes fastest, and do n-gram or MTP drafts pay in a session? Benchmarks, then the medium problem on PTQ1_0 without and with each kind of draft. Needs `bonsai setup --download …` first (the suite file says which). | benchmarks 2.5 h, then 10–11 h (21) |
+| `16g-prismml` | is PrismML's llama.cpp faster here, which packing (Q2_0, PQ2_0, PTQ1_0) decodes fastest, and do n-gram or MTP drafts pay? Benchmarks, then the medium problem on PTQ1_0 without and with MTP drafts. Needs `bonsai setup --download …` first (the suite file says which). | benchmarks 2.5 h, then 7–8 h (14) |
+| `16g-profile-design` | what should each model's lite, fast, long and max profile be? Benchmarks of those cells for PQ2_0, PTQ1_0 and Qwen4, then the medium problem on PQ2_0 (the default candidate), Qwen4 on two more profiles, and PTQ1_0 at 64K on `lite`. | benchmarks 3.5 h, then 10–14 h (33) |
 | `16g-variety` | does the task loop work on more than a C function? SQL reports, an accessible page, a test suite and a data report on the task default. | 10–11 h (32) |
 | `16g-single-session` | on jobs that fit one window, how far does one session get, and how much faster is it than the loop? The easy problem and `16g-variety`'s four, one session each on the same profile. | 5–6 h (20) |
 | `16g-vague-prompt` | how much of what a user expects does the agent do when the prompt doesn't say it? `ledger-import-vague` on the task default. | at most 4 h |
 | `16g-hard` | how far does the loop carry a job larger than one window? The hard problem and the Python architecture problem on the task default. | 10–11 h (20) |
 | `16g-new-models` | is Qwen4 or Bonsai on PrismML's PTQ1_0 worth its full suite? A quick benchmark of each, then the medium problem on each, lines from `16g-qwen4` and `16g-prismml`. Needs the `bonsai setup --download …` in the suite file. | 6–8 h if Qwen4's speed-up holds (15) |
 | `16g-qwen4` | is a 2-bit 35B-A3B MoE (Qwen4) as reliable as Bonsai, and how much faster? Benchmarks of its profiles, then `16g-defaults`' runs and the hard problem on it. Its n-gram table stays on the SSD. Needs `bonsai setup --download qwen4` and llama.cpp b12969 or later. | 5–7 h if the speed-up holds (26) |
-| `16g-harness` | Kilo or Pi? The easy problem in one session on `long`, the medium one in the loop on `fast`, on each harness. After either harness changes a lot. | 8–10 h (22) |
 | `cloud-qwen3.8-27b` | what does the ternary compression cost? The full-precision model Bonsai 2.5 compresses, on the three parson problems. | |
 | `cloud-ternary-bonsai-2-27b` | what did Bonsai 2 → 2.5 improve? | |
 | `cloud-deepseek-v4.1-flash-1017` | how far does the same setup get with a much larger, inexpensive model? | |
@@ -164,8 +163,9 @@ still find it, and an unfinished pass can be finished; no new pass starts.
 In 0.6.0, `local-16g` became `16g-defaults` and `hard-16g` became `16g-hard`,
 and the cloud suites got the `cloud-` prefix; `debug-16g`, `harness-16g` and
 `next-16g` answered their questions (their passes' `analysis.md`) and were
-retired, with their benchmarks kept in `16g-profile-benchmarks` and the harness
-comparison in `16g-harness`. Before their first clean pass, `16g-all` (every
+retired, with their benchmarks kept in `16g-profile-benchmarks`. `16g-harness`,
+which repeated the harness comparison, was deleted before it ever ran: Pi is
+the default and the answer stands. Before their first clean pass, `16g-all` (every
 problem once) and `16g-breadth` were split into the suites above, one question
 each.
 

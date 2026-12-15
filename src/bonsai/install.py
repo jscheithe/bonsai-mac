@@ -10,7 +10,6 @@ import re
 import shutil
 import subprocess
 import time
-from dataclasses import replace
 from pathlib import Path
 
 from . import config as cfg
@@ -37,8 +36,8 @@ def _version(cmd: list[str]) -> str:
 def parse_llama_version(text: str) -> tuple[int | None, str]:
     """('version: 12720 (33aeb17)') -> (12720, '33aeb17').
 
-    Builds made outside llama.cpp's release pipeline (LM Studio's, local
-    builds) report a placeholder number such as 0 or 1; those count as unknown.
+    Builds made outside llama.cpp's release pipeline (local builds, some
+    bundled ones) report a placeholder number such as 0 or 1; those count as unknown.
     """
     # newer builds name the build: 'version: b12368 (build 12368, commit cefef7c9d)',
     # Homebrew's 'version: 1.1.1 (build 12977, commit 1579b0254)'
@@ -61,10 +60,23 @@ def llama_swap_release(path: Path) -> int | None:
     return (int(m.group(0)) or None) if m else None   # dev builds say 0
 
 
+# Where other apps keep their downloads. Only named before a download, never searched:
+# bonsai looks for models in one folder, the one `--model-dir` picks.
+OTHER_MODEL_FOLDERS = (("LM Studio", ".lmstudio/models"), ("Hugging Face", ".cache/huggingface/hub"))
+
+
+def model_dir_hint(folder: Path) -> None:
+    """Before the first download: where models are looked for, and how to point at a copy
+    another app already has."""
+    ui.hint(f"bonsai looks for models in {ui.home_path(folder)} only; if you have them already, "
+            "run: bonsai setup --model-dir <their folder>")
+    for app, rel in OTHER_MODEL_FOLDERS:
+        if (Path.home() / rel).is_dir():
+            ui.hint(f"{app} keeps its models in ~/{rel}")
+
+
 def source_label(path: Path) -> str:
     s = str(path)
-    if "/.lmstudio/" in s:
-        return "LM Studio"
     if "/homebrew/" in s or "/Cellar/" in s or s.startswith("/usr/local/bin"):
         return "Homebrew"
     return ui.home_path(path)
@@ -479,6 +491,11 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
         settings.weights = "" if weights == cfg.DEFAULT_MODEL else weights
         settings.save()
         settings = Settings.load()
+    if model_dir:
+        # the one folder models are looked for in and downloaded to, from now on
+        settings.model_dir = str(Path(model_dir).expanduser().resolve())
+        settings.save()
+        settings = Settings.load()
     ui.logo([
         ui.style("bonsai setup", "leaf", "bold"),
         "",
@@ -549,6 +566,7 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     if settings.weights:
         ui.info(f"profiles load {cfg.MODELS[settings.weights].label} "
                 + ui.muted("(bonsai setup --weights bonsai goes back to Q2_0)"))
+    hinted = False
     for key in wanted:
         m = cfg.MODELS[key]
         model = cfg.find_model(settings, key)
@@ -565,7 +583,10 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
             ui.warn(f"{m.file} not downloaded (--skip-model)")
             problems += 1
         else:
-            dest = (Path(model_dir).expanduser() if model_dir else cfg.default_model_path(key).parent) / m.file
+            dest = cfg.model_path(settings, key)
+            if not hinted:
+                hinted = True
+                model_dir_hint(dest.parent)
             ui.info(f"{m.file} ({ui.size(m.size)}) from huggingface.co/{m.repo}"
                     + (f", and {len(m.parts)} more file{'s' if len(m.parts) > 1 else ''} beside it "
                        f"({ui.size(m.total_size - m.size)})" if m.parts else ""))
@@ -574,9 +595,7 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
                     model = dest
             if not model:
                 problems += 1
-                ui.hint("or download it yourself and set \"model\" in " + ui.home_path(Settings.path()))
-        if model and cfg.find_model(replace(settings, model=""), key) != model:
-            settings.model = str(model)    # found only where the setting or --model-dir says
+                ui.hint(f"or put {m.file} in a folder yourself and run: bonsai setup --model-dir <folder>")
     for key in optional_models(settings, wanted):
         m = cfg.MODELS[key]
         names = ", ".join(p.name for p in settings.profiles.values() if p.model == key)
@@ -671,7 +690,7 @@ def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
 
     ui.title("bonsai uninstall")
     # What bonsai owns. Folders shared with other tools (Kilo itself, Homebrew,
-    # LM Studio, projects' .bonsai/ folders) are never touched.
+    # projects' .bonsai/ folders, a model_dir outside bonsai's data folder) are never touched.
     folders, skipped = [], []
     for p in (cfg.config_dir(), cfg.state_dir(), cfg.log_dir()):
         if p.exists():
@@ -684,7 +703,8 @@ def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
     kilo_files += [cfg.kilo_config_dir() / rel for rel in kilo.MANAGED_FILES
                    if (cfg.kilo_config_dir() / rel).exists()]
     models_dir = cfg.data_dir()
-    model = cfg.find_model(settings)
+    elsewhere = cfg.models_dir(settings)
+    elsewhere = None if models_dir.resolve() in (elsewhere.resolve(), *elsewhere.resolve().parents) else elsewhere
     own_model = models_dir.exists() and safe_to_delete(models_dir) and any(models_dir.rglob("*"))
     running = server.is_up(settings)
     autostart = server.autostart_enabled()
@@ -745,8 +765,8 @@ def uninstall(assume_yes: bool = False, keep_model: bool = False) -> int:
             ui.ok(f"deleted {ui.home_path(models_dir)}")
         else:
             ui.info(f"kept the model in {ui.home_path(models_dir)}")
-    elif model:
-        ui.info(f"the model at {ui.home_path(model)} belongs to another app and was left alone")
+    if elsewhere and elsewhere.exists():
+        ui.info(f"the models in {ui.home_path(elsewhere)} (your model_dir) were left alone")
     _final_hints()
     return 0
 

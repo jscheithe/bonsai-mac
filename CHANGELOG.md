@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- New suite `16g-profile-design`: the lite, fast, long and max cells for
+  Bonsai on PQ2_0 and PTQ1_0 and for Qwen4, benchmarked before they become
+  built-in profiles, then the medium problem on PQ2_0 (the default
+  candidate), Qwen4's hard problem on 8 CPU layers and its medium one on
+  `qwen4-lite`, and PTQ1_0 at 64K on a q4_0 cache. `16g-prismml` drops its
+  n-gram task run (the bench decoded slower than no drafts) and hands its
+  64K PTQ1_0 bench to the new suite. `16g-harness` is gone; it never ran.
+- No more LM Studio or Hugging Face cache lookups. Models live in one
+  folder, `~/.local/share/bonsai/models` unless `bonsai setup --model-dir
+  <folder>` picks another; that choice is now remembered (`model_dir` in
+  config.json, `BONSAI_MODEL_DIR` for one shell). The old `model` path
+  setting and `BONSAI_MODEL` are gone: a model that lived elsewhere is
+  downloaded again unless you move it into the folder or point `--model-dir`
+  at it. Before a download, setup names LM Studio's and Hugging Face's
+  model folders if you have them. LM Studio's bundled llama-server isn't
+  used either; Homebrew's is.
 - `bonsai eval run` with several names keeps the Mac awake for the whole
   queue. Each suite released its own caffeinate when it ended, and a Mac idle
   for hours went to sleep in the seconds before the next suite took one: on

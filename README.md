@@ -45,8 +45,10 @@ bonsai setup
 ```
 
 `bonsai setup` asks before it changes anything and is safe to rerun. It installs llama.cpp and
-llama-swap, downloads the model from a pinned commit and checks its SHA-256 (or reuses LM Studio's),
-and asks which agent to use, installing it if needed. Then, in a project:
+llama-swap, downloads the model from a pinned commit and checks its SHA-256, and asks which agent to
+use, installing it if needed. Models live in one folder, `~/.local/share/bonsai/models` unless
+`bonsai setup --model-dir <folder>` picks another (a file already there is checked, not downloaded
+again). Then, in a project:
 
 ```sh
 bonsai code                    # use the agent on the local model for quick changes
@@ -128,7 +130,7 @@ What we learned running a 27B model on a 16 GB Mac for days on end; the numbers 
   8.3 GB of compressed memory and swap). `bonsai task`'s memory guard does the same when memory
   gets critical: it pauses the server for a minute and resumes from the checkpoint.
 - **Lid open, charger in.** bonsai keeps the Mac awake, but closing the lid still sleeps it
-  (clamshell mode with an external display works). Don't run LM Studio with the model loaded
+  (clamshell mode with an external display works). Don't run another app with a model loaded
   next to bonsai: two copies don't fit.
 - **One run is one sample.** Two identical runs differed by 1.7 hours and 35K output tokens:
   compare tests passed and tokens more than wall time, and repeat before trusting a difference.

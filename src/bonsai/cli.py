@@ -647,7 +647,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = add("setup", cmd_setup, "Install the runtime, the model and an agent harness (safe to rerun).")
     sp.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")
-    sp.add_argument("--model-dir", help="where to download the model (default ~/.local/share/bonsai/models)")
+    sp.add_argument("--model-dir", help="the folder to look for models in and download them to; remembered "
+                    "(default ~/.local/share/bonsai/models)")
     sp.add_argument("--skip-model", action="store_true", help="do not download the model")
     sp.add_argument("--harness", choices=("pi", "kilo"),
                     help="the agent bonsai uses (default: asks, recommending Pi; installs it if missing)")

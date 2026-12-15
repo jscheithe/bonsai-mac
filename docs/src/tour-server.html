@@ -76,17 +76,18 @@ random nonce so the prompt cache can't make it look fast), and reads prefill and
 lowest available and swap growth. Results are printed and saved as JSON in the state folder.</p>
 
 <h2 id="setup">How the pieces get installed</h2>
-<p>[[install.setup]] checks, in order: the machine, llama-server (Homebrew, or LM Studio's bundled build; older than
+<p>[[install.setup]] checks, in order: the machine, llama-server (the setting, then <code>PATH</code>, else Homebrew; older than
 [[install.MIN_LLAMA_BUILD]] gets a warning), llama-swap, Kilo, and the model. It asks before each install.</p>
 <p>The model is downloaded from a pinned Hugging Face commit ([[config.MODEL_URL]]) by [[install.download]]: resumable
 <code>curl</code>, a progress line, then a SHA-256 check against [[config.MODEL_SHA256]]. A file that doesn't match is
-deleted; a server that announces a different hash isn't downloaded from at all. A model found elsewhere (LM Studio,
-the Hugging Face cache, a path in your settings) is hashed once by [[install.verify_model]] and the result
-remembered. Setup then saves settings, writes Kilo's provider and agent files, and makes sure Kilo's sandbox is on
+deleted; a server that announces a different hash isn't downloaded from at all. Models are looked for in one folder only, [[config.models_dir]] (the
+<code>model_dir</code> setting, else the data folder), so a model you put there yourself is hashed once by
+[[install.verify_model]] and the result remembered. Setup then saves settings, writes Kilo's provider and agent files, and makes sure Kilo's sandbox is on
 ([[install.ensure_sandbox]]).</p>
 <p><code>bonsai uninstall</code> ([[install.uninstall]]) is careful about what it deletes: only folders that are
 clearly bonsai-mac's ([[install.safe_to_delete]]: named <code>bonsai</code> or directly inside one, never your home folder
-or a parent of it), and the model only after a separate question. A model that came from LM Studio is never touched.</p>
+or a parent of it), and the model only after a separate question. A <code>model_dir</code> outside bonsai's data folder is never
+touched.</p>
 
 <div class="warn"><p><strong>No password on the server.</strong> llama-swap listens only on <code>127.0.0.1</code>, but
 any program on your Mac can use it and read its request log while it runs. <code>bonsai stop</code> when you don't

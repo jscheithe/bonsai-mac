@@ -398,7 +398,7 @@ _builds: dict = {}
 
 
 def _build(path) -> int | None:
-    """llama-server's build number (None if it doesn't say: LM Studio's prints 1), once a path."""
+    """llama-server's build number (None if it doesn't say: some builds print 1), once a path."""
     if path not in _builds:
         from .install import llama_build
         _builds[path] = llama_build(path)[0]

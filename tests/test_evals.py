@@ -1406,11 +1406,10 @@ class CollectionInRepoTests(IsolatedTest):
     def test_local_suite_lines_name_their_harness_and_time_limit_and_appear_once(self):
         # A pass takes the harness bonsai picks for lines without --harness, and a line
         # without --max-minutes gets 24 hours; a line in two suites runs twice in a clean
-        # round. 16g-harness compares within one pass, so it repeats 16g-defaults' Pi run;
-        # 16g-new-models is a first look that repeats lines of the new models' suites.
+        # round. 16g-new-models is a first look that repeats lines of the new models' suites.
         from bonsai.evals import suites
         settings = Settings.load()
-        repeats = ("16g-harness", "16g-new-models")
+        repeats = ("16g-new-models",)
         seen = {}
         for name in sorted(suites.names(self.ROOT), key=lambda n: n in repeats):
             for e in suites.parse(self.ROOT, name, settings, check_models=False).entries:

@@ -1,0 +1,65 @@
+# The four profiles a model would get (lite, fast, long, max) for Bonsai on
+# PQ2_0 and PTQ1_0 and for Qwen4, measured before they become built-in, then
+# the task runs that answer the open questions: is PQ2_0 as good as Q2_0 (the
+# default candidate), does Qwen4 hold up on a lighter or a faster profile, and
+# does PTQ1_0's extra window pay. Benches about 3.5 h, then 1-7 h a task run;
+# more than one night, so it is fine to stop it in the morning and continue.
+#
+# First:              bonsai setup --download bonsai-pq2 --download bonsai-ptq1
+#                     --download qwen4   (PrismML's build, llama.cpp b12969+)
+# Tonight:            bonsai eval run 16g-profile-design 16g-prismml 16g-qwen4 -y
+# Progress:           bonsai eval list 16g-profile-design
+#
+# Reboot first and keep other apps closed. Wired figures are estimates from
+# the earlier benches (16g-prismml, 16g-qwen4) plus the cache each window
+# needs (Bonsai 64 KiB a token at f16, Qwen4 20 KiB); the benches check them.
+# PTQ1_0 is 1.3 GB smaller than PQ2_0, which buys it a larger window in every
+# category at about the same memory. Already measured, so no bench here:
+# fast-pq2 (16g-prismml) and qwen4-lite (16g-qwen4, built in).
+#
+# Names are category-model for now; they become model:category once models
+# and profiles are separate. fast-pq2 and fast64-ptq1 are defined as in
+# 16g-prismml, so their numbers compare.
+
+profile lite-pq2 {"context": 49152, "kv": "q4_0", "wired_gb": 10.2, "model": "bonsai-pq2", "use": "lite on PQ2_0"}
+profile fast-pq2 {"context": 49152, "kv": "f16", "wired_gb": 12.9, "model": "bonsai-pq2", "use": "fast on PQ2_0"}
+profile long-pq2 {"context": 98304, "kv": "q4_0", "wired_gb": 11.8, "model": "bonsai-pq2", "use": "long on PQ2_0"}
+profile max-pq2 {"context": 131072, "kv": "q4_0", "wired_gb": 13.0, "model": "bonsai-pq2", "experimental": true, "use": "max on PQ2_0"}
+
+profile lite-ptq1 {"context": 65536, "kv": "q4_0", "wired_gb": 9.9, "model": "bonsai-ptq1", "use": "lite on PTQ1_0, 64K"}
+profile fast64-ptq1 {"context": 65536, "kv": "f16", "wired_gb": 11.9, "ubatch": 256, "model": "bonsai-ptq1", "use": "fast64 on PTQ1_0"}
+profile long-ptq1 {"context": 131072, "kv": "q4_0", "wired_gb": 11.8, "model": "bonsai-ptq1", "use": "long on PTQ1_0, 128K"}
+profile max-ptq1 {"context": 196608, "kv": "q4_0", "wired_gb": 13.0, "model": "bonsai-ptq1", "experimental": true, "use": "max on PTQ1_0, 192K"}
+
+profile fast-qwen4 {"context": 49152, "kv": "f16", "wired_gb": 12.7, "model": "qwen4", "cpu_moe": 8, "min_p": 0.01, "experimental": true, "use": "Qwen4, experts of 8 layers on the CPU"}
+profile long-qwen4 {"context": 131072, "kv": "f16", "wired_gb": 12.8, "model": "qwen4", "cpu_moe": 14, "min_p": 0.01, "experimental": true, "use": "Qwen4 at 128K, 14 layers on the CPU"}
+profile max-qwen4 {"context": 262144, "kv": "q8_0", "wired_gb": 13.2, "model": "qwen4", "cpu_moe": 14, "min_p": 0.01, "experimental": true, "use": "Qwen4 at 256K, q8_0 cache"}
+
+# 1. Speed and memory of every new cell (~3.5 h). The deep sizes only where a
+#    profile is meant to be used that deep; max is mostly about whether it fits.
+bench -p lite-pq2 --sizes 4000,16000,32000,46000
+bench -p long-pq2 --sizes 4000,64000
+bench -p max-pq2 --sizes 4000
+bench -p lite-ptq1 --sizes 4000,32000,62000
+bench -p fast64-ptq1 --sizes 4000,16000,32000,62000
+bench -p long-ptq1 --sizes 4000,64000
+bench -p max-ptq1 --sizes 4000
+bench -p fast-qwen4 --sizes 4000,16000,32000,46000
+bench -p long-qwen4 --sizes 4000,64000,126000
+bench -p max-qwen4 --sizes 4000,128000,250000
+
+# 2. PQ2_0 as the default: the medium problem on fast-pq2 (Q2_0 on `fast`:
+#    3.9 h and 44/44 in 16g-defaults). Same weights, so the score should match
+#    and the time drop by its faster decode.
+parson-json-pointer -p fast-pq2 --harness pi --max-minutes 420
+
+# 3. Qwen4 on the other cells: the hard problem on fast-qwen4 (on `qwen4`,
+#    10 layers on the CPU: 124/124 in 1.8 h), a second sample with two layers
+#    more on the GPU; the medium one on qwen4-lite, the profile you could run
+#    beside a browser.
+parson-json-patch -p fast-qwen4 --harness pi --max-minutes 720
+parson-json-pointer -p qwen4-lite --harness pi --max-minutes 420
+
+# 4. PTQ1_0's larger window in a real session: the medium problem on lite-ptq1
+#    (64K, q4_0 cache). Slower per token than f16, so the longest line: last.
+parson-json-pointer -p lite-ptq1 --harness pi --max-minutes 420

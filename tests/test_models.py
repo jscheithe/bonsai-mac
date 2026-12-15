@@ -14,7 +14,7 @@ from bonsai import profileedit as pe
 def make_qwen4(size=None):
     """Qwen4's files (sparse), both parts: it counts as downloaded only with its n-gram table."""
     m = cfg.MODELS["qwen4"]
-    first = cfg.default_model_path("qwen4")
+    first = cfg.model_path(None, "qwen4")
     first.parent.mkdir(parents=True, exist_ok=True)
     for path, n in ((first, size or m.size), (first.parent / m.parts[0][0], m.parts[0][2])):
         with open(path, "wb") as fh:
@@ -64,10 +64,10 @@ class ModelTableTests(IsolatedTest):
         with self.assertRaisesRegex(ValueError, "cpu_moe must be 0 to 40"):
             cfg.profile_override(cfg.PROFILES, "x", {"model": "qwen4", "cpu_moe": 41}, strict=True)
 
-    def test_moe_files_sit_beside_a_moved_bonsai(self):
+    def test_every_model_lives_in_the_model_dir(self):
         s = cfg.Settings.load()
-        s.model = str(self.tmp / "elsewhere" / cfg.MODEL_FILE)
-        self.assertIn(self.tmp / "elsewhere" / cfg.MODELS["qwen4"].file, cfg.model_candidates(s, "qwen4"))
+        s.model_dir = str(self.tmp / "elsewhere")
+        self.assertEqual(cfg.model_path(s, "qwen4"), self.tmp / "elsewhere" / cfg.MODELS["qwen4"].file)
 
     def test_find_model_per_model(self):
         s = cfg.Settings.load()
@@ -127,7 +127,7 @@ class SetupTests(IsolatedTest):
                 mock.patch.object(install, "choose_harness", return_value=0):
             self.capture(install.setup, assume_yes=True, download=("qwen4",))
         calls = [c.args for c in dl.call_args_list]
-        self.assertIn((m.url, cfg.default_model_path("qwen4"), m.sha256, m.size), calls)
+        self.assertIn((m.url, cfg.model_path(None, "qwen4"), m.sha256, m.size), calls)
 
     def test_the_moe_is_needed_when_a_default_profile_uses_it(self):
         s = cfg.Settings.load()
@@ -218,7 +218,7 @@ class SplitModelTests(IsolatedTest):
     def test_found_only_with_all_its_parts(self):
         m = cfg.MODELS["qwen4"]
         s = cfg.Settings.load()
-        first = cfg.default_model_path("qwen4")
+        first = cfg.model_path(None, "qwen4")
         first.parent.mkdir(parents=True)
         with open(first, "wb") as fh:
             fh.truncate(m.size)                                   # sparse

@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from pathlib import Path
 
 from helpers import IsolatedTest
 
@@ -97,10 +98,10 @@ class SettingsTests(IsolatedTest):
     def test_save_keeps_unknown_keys(self):
         self.write({"profiles": {"lite": {"context": 65536}}})
         s = cfg.Settings.load()
-        s.model = "/models/x.gguf"
+        s.model_dir = "/models"
         s.save()
         raw = json.loads(cfg.Settings.path().read_text())
-        self.assertEqual(raw["model"], "/models/x.gguf")
+        self.assertEqual(raw["model_dir"], "/models")
         self.assertEqual(raw["profiles"]["lite"]["context"], 65536)
 
     def test_environment_overrides_are_not_saved(self):
@@ -109,17 +110,31 @@ class SettingsTests(IsolatedTest):
         try:
             s = cfg.Settings.load()
             self.assertEqual(s.llama_server, "/tmp/experiment/llama-server")
-            s.model = "/models/m.gguf"            # a real change made by setup
+            s.model_dir = "/models"               # a real change made by setup
             s.save()
         finally:
             del os.environ["BONSAI_LLAMA_SERVER"], os.environ["BONSAI_PORT"]
         raw = json.loads(cfg.Settings.path().read_text())
         self.assertEqual(raw["llama_server"], "")
         self.assertEqual(raw["port"], cfg.DEFAULT_PORT)
-        self.assertEqual(raw["model"], "/models/m.gguf")
+        self.assertEqual(raw["model_dir"], "/models")
+
+    def test_model_dir_from_the_environment_is_not_saved(self):
+        self.write({"model": "/old/x.gguf"})          # the old path setting is dropped on save
+        os.environ["BONSAI_MODEL_DIR"] = "/tmp/elsewhere"
+        try:
+            s = cfg.Settings.load()
+            self.assertEqual(cfg.model_path(s), Path("/tmp/elsewhere") / cfg.MODEL_FILE)
+            s.save()
+        finally:
+            del os.environ["BONSAI_MODEL_DIR"]
+        raw = json.loads(cfg.Settings.path().read_text())
+        self.assertNotIn("model", raw)
+        self.assertNotIn("model_dir", raw)
+        self.assertEqual(cfg.model_path(cfg.Settings.load()), cfg.data_dir() / "models" / cfg.MODEL_FILE)
 
     def test_find_model_ignores_partial_downloads(self):
-        target = cfg.default_model_path()
+        target = cfg.model_path()
         target.parent.mkdir(parents=True)
         with open(target, "wb") as fh:
             fh.truncate(1024)
@@ -127,17 +142,6 @@ class SettingsTests(IsolatedTest):
         with open(target, "wb") as fh:
             fh.truncate(cfg.MODELS["bonsai"].min_bytes)  # sparse file, no real disk use
         self.assertEqual(cfg.find_model(cfg.Settings.load()), target)
-
-    def test_lmstudio_runtime_prefers_newest(self):
-        base = self.home / ".lmstudio/extensions/backends"
-        for v in ("2.9.0", "2.83.0", "2.10.1"):
-            d = base / f"llama.cpp-mac-arm64-apple-metal-advsimd-{v}"
-            d.mkdir(parents=True)
-            exe = d / "llama-server"
-            exe.write_text("#!/bin/sh\n")
-            exe.chmod(0o755)
-        found = cfg.lmstudio_llama_servers()
-        self.assertTrue(str(found[0]).endswith("advsimd-2.83.0/llama-server"))
 
 
 if __name__ == "__main__":

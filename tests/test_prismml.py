@@ -111,19 +111,18 @@ class SettingsTests(IsolatedTest):
         s.save()
         self.assertNotIn("prismml_server", json.loads(Settings.path().read_text()))
 
-    def test_models_are_found_beside_the_one_set(self):
+    def test_models_are_found_in_the_model_dir(self):
         d = self.tmp / "models"
         d.mkdir()
         for key in ("bonsai", "bonsai-ptq1"):
             with open(d / cfg.MODELS[key].file, "wb") as fh:
                 fh.truncate(cfg.MODELS[key].min_bytes)          # sparse
         s = Settings.load()
-        s.model = str(d / cfg.MODEL_FILE)
+        self.assertIsNone(cfg.find_model(s))                    # not in the default folder
+        s.model_dir = str(d)
         self.assertEqual(cfg.find_model(s, "bonsai-ptq1"), d / cfg.MODELS["bonsai-ptq1"].file)
         self.assertEqual(cfg.find_model(s), d / cfg.MODEL_FILE)
         self.assertIsNone(cfg.find_model(s, "bonsai-pq2"))
-        s.model = str(d / cfg.MODELS["bonsai-ptq1"].file)       # the setting names the other file
-        self.assertEqual(cfg.find_model(s), d / cfg.MODEL_FILE)
 
     def test_prismml_server_from_the_data_folder_or_the_setting(self):
         s = Settings.load()

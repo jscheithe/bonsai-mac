@@ -592,7 +592,7 @@ def config_page(mods, targets) -> Page:
         "BONSAI_CONFIG_DIR": "use this folder instead of ~/.config/bonsai",
         "BONSAI_STATE_DIR": "use this folder instead of ~/.local/state/bonsai (also moves the logs on macOS)",
         "BONSAI_PORT": "llama-swap's port (default 1235)",
-        "BONSAI_MODEL": "path of the GGUF to serve",
+        "BONSAI_MODEL_DIR": "folder to look for models in and download them to (setting model_dir)",
         "BONSAI_LLAMA_SERVER": "llama-server binary to use",
         "BONSAI_LLAMA_SWAP": "llama-swap binary to use",
         "BONSAI_HEARTBEAT_SECS": "seconds between status lines in a session; overrides status_minutes (0 = off)",

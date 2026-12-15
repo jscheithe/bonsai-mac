@@ -20,7 +20,7 @@ class VersionTests(IsolatedTest):
                          (12977, "1579b0254"))
 
     def test_vendor_builds_report_placeholder_numbers(self):
-        # LM Studio's bundled llama-server prints "version: 1 (…)"
+        # some bundled llama-server builds print "version: 1 (…)"
         self.assertEqual(parse_llama_version("version: 1 (33aeb17)"), (None, "33aeb17"))
         self.assertEqual(parse_llama_version("version: 0 (unknown)"), (None, ""))
 
@@ -29,7 +29,17 @@ class VersionTests(IsolatedTest):
 
     def test_source_label(self):
         self.assertEqual(source_label(Path("/opt/homebrew/bin/llama-server")), "Homebrew")
-        self.assertEqual(source_label(Path("/Users/x/.lmstudio/extensions/backends/a/llama-server")), "LM Studio")
+
+
+class ModelDirHintTests(IsolatedTest):
+    def test_names_other_apps_folders_that_exist(self):
+        from bonsai import install
+        (self.home / ".lmstudio/models").mkdir(parents=True)
+        _, out = self.capture(install.model_dir_hint, self.home / "m")
+        out = flat(out)
+        self.assertIn("bonsai setup --model-dir", out)
+        self.assertIn("LM Studio keeps its models in ~/.lmstudio/models", out)
+        self.assertNotIn("Hugging Face", out)
 
 
 class PiInstallTests(IsolatedTest):
@@ -132,7 +142,7 @@ class UninstallTests(IsolatedTest):
         cfgjson.write_text(_json.dumps(data))
         (cfg.kilo_config_dir() / "kilo.jsonc").write_text("// mine\n{}\n")
         (cfg.state_dir() / "bench").mkdir(parents=True)
-        self.model = cfg.default_model_path()
+        self.model = cfg.model_path()
         self.model.parent.mkdir(parents=True)
         self.model.write_bytes(b"x" * 100)
 
@@ -164,6 +174,20 @@ class UninstallTests(IsolatedTest):
         self.assertEqual(rc, 1)
         self.assertTrue(self.cfg.config_dir().exists())
         self.assertTrue(self.model.exists())
+
+    def test_keeps_a_model_dir_of_the_users_own(self):
+        from bonsai.install import uninstall
+        mine = self.tmp / "my-models"
+        mine.mkdir()
+        (mine / "m.gguf").write_bytes(b"x")
+        os.environ["BONSAI_MODEL_DIR"] = str(mine)
+        try:
+            rc, out = self.capture(uninstall, assume_yes=True)
+        finally:
+            del os.environ["BONSAI_MODEL_DIR"]
+        self.assertEqual(rc, 0, out)
+        self.assertTrue((mine / "m.gguf").exists())
+        self.assertIn("(your model_dir) were left alone", flat(out))
 
     def test_never_deletes_home_or_foreign_folders(self):
         from bonsai.install import safe_to_delete

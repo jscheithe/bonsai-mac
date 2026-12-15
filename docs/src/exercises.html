@@ -56,9 +56,9 @@ score as suspect and read the transcript.</p></details>
 <code>tools/gendocs.py</code>, and <code>tests/test_docs.py</code> fails. The docs can't silently drift from the
 code.</p></details>
 
-<details><summary>12. A model file found in LM Studio's folder has a different hash. What does setup do?</summary>
+<details><summary>12. A model file you put in your <code>model_dir</code> has a different hash. What does setup do?</summary>
 <p>It warns that the file isn't the pinned build and suggests deleting it and downloading again, but leaves it alone:
-LM Studio owns that file ([[install.verify_model]], [[install.setup]]).</p></details>
+it's your file ([[install.verify_model]], [[install.setup]]).</p></details>
 
 <h2>Hands-on</h2>
 <ol class="steps">

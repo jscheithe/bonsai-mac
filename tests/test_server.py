@@ -162,8 +162,7 @@ class ReinstallTests(IsolatedTest):
             (binaries / name).chmod(0o755)
         model = self.tmp / "m.gguf"
         model.write_text("")
-        settings.llama_server, settings.llama_swap, settings.model = (str(binaries / "llama-server"),
-                                                                     str(binaries / "llama-swap"), str(model))
+        settings.llama_server, settings.llama_swap = str(binaries / "llama-server"), str(binaries / "llama-swap")
         with mock.patch.object(cfg, "find_model", return_value=model):
             server.prepare(settings)
         text = server.swap_config_file().read_text()

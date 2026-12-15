@@ -10,16 +10,19 @@ uv tool install git+https://github.com/jscheithe/bonsai-mac
 bonsai setup</code></pre>
 <p><code>bonsai setup</code> asks before each change and only fixes what is missing, so it is safe to rerun. In order:</p>
 <ul>
-  <li><strong>Runtime.</strong> llama.cpp's <code>llama-server</code> and <code>llama-swap</code> from Homebrew. It reuses
-    LM Studio's <code>llama-server</code> if you have one.</li>
+  <li><strong>Runtime.</strong> llama.cpp's <code>llama-server</code> and <code>llama-swap</code> from Homebrew (or the
+    ones on your <code>PATH</code>, or named in <code>config.json</code>).</li>
   <li><strong>Agent.</strong> It explains what Pi and Kilo each do well, shows which are installed, and asks which
     one bonsai should use, recommending Pi. The one you pick is installed if missing (Pi:
     <code>npm install -g --ignore-scripts @earendil-works/pi-coding-agent</code>, with Node.js 22.19 or newer from
     Homebrew first if needed) and saved in <code>config.json</code>. <code>bonsai setup --harness kilo</code> changes
     it later. If Kilo is installed, setup adds bonsai's provider and agent to Kilo's config and turns on Kilo's
     sandbox. See <a href="#harnesses">harnesses</a>.</li>
-  <li><strong>Model.</strong> Downloads the 7.1 GB model from a pinned commit and checks its SHA-256 (or uses the one
-    LM Studio or the Hugging Face cache already has). <code>--weights</code> picks another packing of the same
+  <li><strong>Model.</strong> Downloads the 7.1 GB model from a pinned commit and checks its SHA-256. Every model
+    lives in one folder, <code>~/.local/share/bonsai/models</code>; <code>--model-dir &lt;folder&gt;</code> picks
+    another and is remembered (<code>model_dir</code> in <code>config.json</code>). A file already in that folder is
+    hashed instead of downloaded; before a download, setup names LM Studio's and Hugging Face's model folders if
+    you have them, so you can point <code>--model-dir</code> at a copy you already have. <code>--weights</code> picks another packing of the same
     weights for every profile, and <code>--download</code> fetches one without making it the default; both also
     download PrismML's llama.cpp when the file needs it (see <a href="#prismml">below</a>).</li>
   <li><strong>Tab completion</strong> for zsh or bash, with the one line to enable it.</li>

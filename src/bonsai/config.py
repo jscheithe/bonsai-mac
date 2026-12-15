@@ -5,7 +5,6 @@ missing is detected at runtime. Environment variables override the file.
 """
 from __future__ import annotations
 
-import glob
 import json
 import os
 import platform
@@ -434,7 +433,7 @@ class Settings:
     port: int = DEFAULT_PORT
     llama_server: str = ""      # empty = detect
     llama_swap: str = ""        # empty = detect
-    model: str = ""             # empty = detect
+    model_dir: str = ""         # the one folder models are looked for in and downloaded to; empty = models_dir()
     default_profile: str = DEFAULT_PROFILE
     task_profile: str = ""      # empty: DEFAULT_TASK_PROFILE, or KILO_TASK_PROFILE on Kilo
     harness: str = DEFAULT_HARNESS  # "auto", "pi" or "kilo"
@@ -459,7 +458,7 @@ class Settings:
                 raw = json.loads(p.read_text())
             except (OSError, ValueError) as exc:
                 raise ConfigError(f"cannot read {p}: {exc}") from None
-        for key in ("llama_server", "llama_swap", "model", "default_profile", "task_profile", "prismml_server"):
+        for key in ("llama_server", "llama_swap", "model_dir", "default_profile", "task_profile", "prismml_server"):
             if isinstance(raw.get(key), str):
                 setattr(s, key, raw[key])
         if raw.get("weights") in MODELS and MODELS[raw["weights"]].repo == MODEL_REPO:
@@ -487,14 +486,14 @@ class Settings:
             s.profiles = {n: with_weights(p, s.weights) if p.model == DEFAULT_MODEL and n not in own_model else p
                           for n, p in s.profiles.items()}
         # Environment wins over the file, but is never written back by save().
-        s._file_values = {k: getattr(s, k) for k in ("port", "llama_server", "llama_swap", "model", "harness",
+        s._file_values = {k: getattr(s, k) for k in ("port", "llama_server", "llama_swap", "model_dir", "harness",
                                                      "prismml_server")}
         env = os.environ
         if env.get("BONSAI_PORT", "").isdigit():
             s.port = int(env["BONSAI_PORT"])
         s.llama_server = env.get("BONSAI_LLAMA_SERVER", s.llama_server)
         s.llama_swap = env.get("BONSAI_LLAMA_SWAP", s.llama_swap)
-        s.model = env.get("BONSAI_MODEL", s.model)
+        s.model_dir = env.get("BONSAI_MODEL_DIR", s.model_dir)
         s.prismml_server = env.get("BONSAI_PRISMML_SERVER", s.prismml_server)
         if env.get("BONSAI_HARNESS") in HARNESSES:
             s.harness = env["BONSAI_HARNESS"]
@@ -512,16 +511,17 @@ class Settings:
                 raw = {}
         file_values = getattr(self, "_file_values", {})
         env_keys = {"port": "BONSAI_PORT", "llama_server": "BONSAI_LLAMA_SERVER",
-                    "llama_swap": "BONSAI_LLAMA_SWAP", "model": "BONSAI_MODEL",
+                    "llama_swap": "BONSAI_LLAMA_SWAP", "model_dir": "BONSAI_MODEL_DIR",
                     "harness": "BONSAI_HARNESS", "prismml_server": "BONSAI_PRISMML_SERVER"}
-        for key in ("port", "llama_server", "llama_swap", "model", "default_profile", "task_profile",
+        raw.pop("model", None)      # the old path setting; model_dir took its place
+        for key in ("port", "llama_server", "llama_swap", "model_dir", "default_profile", "task_profile",
                     "harness", "idle_unload_minutes", "weights", "prismml_server"):
             value = getattr(self, key)
-            if key in ("weights", "prismml_server") and not value and key not in raw:
-                continue    # new keys: written only once set
             env_value = os.environ.get(env_keys.get(key, ""), None)
             if key in env_keys and env_value is not None and str(value) == env_value:
                 value = file_values.get(key, value)  # came from the environment: keep the file's value
+            if key in ("weights", "prismml_server", "model_dir") and not value and key not in raw:
+                continue    # new keys: written only once set
             raw[key] = value
         p.write_text(json.dumps(raw, indent=2) + "\n")
         return p
@@ -555,28 +555,13 @@ class Settings:
 # --------------------------------------------------------------------------
 # Discovery
 
-def lmstudio_llama_servers() -> list[Path]:
-    """LM Studio's bundled llama.cpp builds, newest version first."""
-    pattern = str(Path.home() / ".lmstudio/extensions/backends/llama.cpp-mac-arm64-*/llama-server")
-
-    def version_key(path: str):
-        m = re.search(r"-(\d+(?:\.\d+)*)/llama-server$", path)
-        return tuple(int(x) for x in m.group(1).split(".")) if m else ()
-
-    found = [p for p in glob.glob(pattern) if os.access(p, os.X_OK)]
-    return [Path(p) for p in sorted(found, key=version_key, reverse=True)]
-
-
 def find_llama_server(settings: Settings, runtime: str = "upstream") -> Path | None:
     if runtime == "prismml":
         return find_prismml_server(settings)
     if settings.llama_server and os.access(settings.llama_server, os.X_OK):
         return Path(settings.llama_server)
     on_path = shutil.which("llama-server")
-    if on_path:
-        return Path(on_path)
-    lms = lmstudio_llama_servers()
-    return lms[0] if lms else None
+    return Path(on_path) if on_path else None
 
 
 def prismml_dir() -> Path:
@@ -598,44 +583,30 @@ def find_llama_swap(settings: Settings) -> Path | None:
     return Path(on_path) if on_path else None
 
 
-def default_model_path(key: str = DEFAULT_MODEL) -> Path:
-    return data_dir() / "models" / MODELS[key].file
+def models_dir(settings: Settings | None = None) -> Path:
+    """The one folder bonsai looks for models in and downloads them to: the model_dir
+    setting (`bonsai setup --model-dir`), else ~/.local/share/bonsai/models."""
+    if settings and settings.model_dir:
+        return Path(settings.model_dir).expanduser()
+    return data_dir() / "models"
 
 
-def model_candidates(settings: Settings, key: str = DEFAULT_MODEL) -> list[Path]:
-    """Where `key`'s file may be. The "model" setting (a path) names the default file, or
-    any of the others by its file name; the others are also looked for beside it."""
-    m = MODELS[key]
-    out = []
-    if settings.model:
-        own = Path(settings.model).expanduser()
-        if own.name == m.file or (key == DEFAULT_MODEL and own.name not in {x.file for x in MODELS.values()}):
-            out.append(own)
-        out.append(own.parent / m.file)
-    out.append(default_model_path(key))
-    out.append(Path.home() / ".lmstudio/models" / m.repo / m.file)
-    out.extend(Path(p) for p in glob.glob(str(Path.home() / ".lmstudio/models/**" / m.file), recursive=True))
-    hf = Path.home() / ".cache/huggingface/hub" / ("models--" + m.repo.replace("/", "--"))
-    out.extend(Path(p) for p in glob.glob(str(hf / "snapshots/*" / m.file)))
-    seen, unique = set(), []
-    for p in out:
-        if p not in seen:
-            seen.add(p)
-            unique.append(p)
-    return unique
+def model_path(settings: Settings | None = None, key: str = DEFAULT_MODEL) -> Path:
+    """Where `key`'s first file is, or goes."""
+    return models_dir(settings) / MODELS[key].file
 
 
 def find_model(settings: Settings, key: str = DEFAULT_MODEL) -> Path | None:
     """The model's first file, where it and its parts (a split GGUF) all are."""
     m = MODELS[key]
-    for p in model_candidates(settings, key):
-        try:
-            if p.is_file() and p.stat().st_size >= m.min_bytes and all(
-                    (p.parent / f).is_file() and (p.parent / f).stat().st_size >= size * 9 // 10
-                    for f, _, size in m.parts):
-                return p
-        except OSError:
-            continue
+    p = model_path(settings, key)
+    try:
+        if p.is_file() and p.stat().st_size >= m.min_bytes and all(
+                (p.parent / f).is_file() and (p.parent / f).stat().st_size >= size * 9 // 10
+                for f, _, size in m.parts):
+            return p
+    except OSError:
+        pass
     return None
 
 
