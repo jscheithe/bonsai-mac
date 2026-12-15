@@ -1,0 +1,45 @@
+d929048 01:17 bonsai: #02 T1 Declare json_value_get_pointer/json_value_patch in parson
+
+ parson.c | 12 ++++++++++++
+ parson.h | 14 ++++++++++++++
+ tests.c  | 13 +++++++++++++
+ 3 files changed, 39 insertions(+)
+3e86fde 01:25 bonsai: #03 T2 json_value_get_pointer: token parsing with ~1/~0 escape d
+
+ parson.c | 57 ++++++++++++++++++++++++++++++++++++++++++++++++++++++---
+ tests.c  | 16 +++++++++++++++-
+ 2 files changed, 69 insertions(+), 4 deletions(-)
+87e889d 01:35 bonsai: #04 T3 json_value_get_pointer: array traversal (decimal index, n
+
+ parson.c | 55 +++++++++++++++++++++++++++++++++++++++++++++++++------
+ tests.c  | 14 ++++++++++++++
+ 2 files changed, 63 insertions(+), 6 deletions(-)
+378b021 01:45 bonsai: #05 T4 json_value_patch skeleton: validate patch is array of obj
+
+ parson.c | 60 ++++++++++++++++++++++++++++++++++++++++++++++
+ tests.c  | 84 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 144 insertions(+)
+f066828 02:00 bonsai: #06 T5 json_value_patch: add operation ("" replaces result; obje
+
+ parson.c | 172 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++---
+ tests.c  |  87 ++++++++++++++++++++++++++++++--
+ 2 files changed, 248 insertions(+), 11 deletions(-)
+66b7505 02:07 bonsai: #07 T6 json_value_patch: add operation error cases; tests (leadi
+
+ tests.c | 69 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 69 insertions(+)
+9a97b1c 02:23 bonsai: #08 T7 json_value_patch: remove and replace operations; tests (r
+
+ parson.c | 228 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ tests.c  | 174 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 399 insertions(+), 3 deletions(-)
+396ac5a 02:39 bonsai: #09 T8 json_value_patch: move and copy operations; tests (from m
+
+ parson.c | 149 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ tests.c  | 139 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 285 insertions(+), 3 deletions(-)
+0304ca2 02:48 bonsai: #10 T9 json_value_patch: test operation via json_value_equals; f
+
+ parson.c | 39 ++++++++++++++++++++++++--
+ tests.c  | 97 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 133 insertions(+), 3 deletions(-)
