@@ -528,6 +528,7 @@ def _eval_run(a, s: Settings, root: Path, unsafe: bool) -> int:
     stops the rest; a failed one doesn't, so a night's queue keeps going."""
     from .evals import collection, run, suites
     from .evals.collection import EvalError
+    from .proc import keep_awake
     names = list(dict.fromkeys(a.name))     # a name given twice runs once
     problems = set(collection.problem_names(root))
     kinds = {}
@@ -569,13 +570,21 @@ def _eval_run(a, s: Settings, root: Path, unsafe: bool) -> int:
     if not a.dry_run and sys.stdin.isatty() and not ui.confirm(question, default=not cloud, assume_yes=a.yes):
         return 0
     results = []
-    for i, name in enumerate(names, 1):
-        ui.say("")
-        ui.say(ui.rule(f"{ui.style(f'{i}/{len(names)}', 'leaf', 'bold')}  {kinds[name]} {name}"))
-        rc = one(name, True)
-        results.append((name, rc))
-        if rc == 130:
-            break
+    # One caffeinate for the whole queue: each suite releases its own when it ends, and a Mac
+    # idle for hours sleeps in the seconds before the next one takes it. Then the next suite
+    # ran only in the Mac's short maintenance wakes (16g-prismml after 16g-qwen4, 2026-12-15).
+    caffeinate = keep_awake() if not a.dry_run else None
+    try:
+        for i, name in enumerate(names, 1):
+            ui.say("")
+            ui.say(ui.rule(f"{ui.style(f'{i}/{len(names)}', 'leaf', 'bold')}  {kinds[name]} {name}"))
+            rc = one(name, True)
+            results.append((name, rc))
+            if rc == 130:
+                break
+    finally:
+        if caffeinate:
+            caffeinate.terminate()
     if not a.dry_run:
         ui.say("")
         for name, rc in results:

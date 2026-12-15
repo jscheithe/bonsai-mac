@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `bonsai eval run` with several names keeps the Mac awake for the whole
+  queue. Each suite released its own caffeinate when it ended, and a Mac idle
+  for hours went to sleep in the seconds before the next suite took one: on
+  2026-12-15 16g-prismml then ran only in the Mac's short maintenance wakes,
+  from 02:48 until someone woke it at about 9:00. That pass's `fast`
+  benchmark (prefill 3 tok/s) is deleted, so the pass measures it again.
+- A benchmark prompt the Mac slept through is an error ("the Mac slept …; its
+  speeds are not valid"): llama-server's timings include the sleep.
 - `bonsai eval run` takes several suites or problems and runs them one after
   another: `bonsai eval run 16g-new-models 16g-hard -y`. It checks every name
   first and asks once (or not, with `-y`), so the queue doesn't wait at a

@@ -1214,6 +1214,18 @@ class SuiteTests(_EvalBase):
         self.assertIn("problem hello: exit 1", out)
         self.assertIn("suite later: done", out)
 
+        # One caffeinate for the whole queue: a Mac idle for hours slept between two suites
+        events = []
+
+        class Awake:
+            def terminate(self):
+                events.append("released")
+        with mock.patch("bonsai.proc.keep_awake", side_effect=lambda: events.append("held") or Awake()), \
+                mock.patch.object(self.suites, "run", side_effect=lambda r, n, *x, **k: events.append(n) or 0), \
+                mock.patch.object(evals.run, "run", side_effect=lambda r, n, *x, **k: events.append(n) or 0):
+            rc, out = self.capture(cli.main, [*ev, "run", "nightly", "later", "-y"])
+        self.assertEqual(events, ["held", "nightly", "later", "released"])
+
         order.clear()
         with mock.patch.object(self.suites, "run", side_effect=lambda r, n, *x, **k: order.append(n) or 130), \
                 mock.patch.object(evals.run, "run", side_effect=AssertionError("ran after Ctrl-C")):

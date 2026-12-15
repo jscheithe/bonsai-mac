@@ -59,6 +59,18 @@ class Sample:
     draft_accepted: int = 0
 
 
+SLEEP_GAP_SECONDS = 60   # wall clock ahead of the monotonic one by more than this: the Mac slept
+
+
+def slept_seconds(start_monotonic: float, start_wall: float) -> float:
+    """How long the Mac slept since the two starts (0 if not noticeably). The monotonic clock
+    stops during sleep, the wall clock doesn't; llama-server's timings include the sleep, so a
+    prompt the Mac slept through reads as a prefill of a few tokens a second (16g-prismml,
+    2026-12-15: 3 tok/s at 02:48, after the queue's previous suite released its caffeinate)."""
+    gap = (time.time() - start_wall) - (time.monotonic() - start_monotonic)
+    return gap if gap > SLEEP_GAP_SECONDS else 0.0
+
+
 class MemorySampler:
     def __init__(self, interval: float = 1.0):
         self.interval = interval
@@ -153,7 +165,7 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
                    cpu_moe=profile.cpu_moe)
         base = server.memory()
         with ui.Spinner(f"{profile.name}: {ui.tokens(size)}-token prompt") as sp, MemorySampler() as mem:
-            start = time.monotonic()
+            start, start_wall = time.monotonic(), time.time()
             try:
                 res = request(settings, profile.model_id, make_prompt(size), max_tokens)
             except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -170,9 +182,14 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
             s.decode_tokens = int(timings.get("predicted_n") or usage.get("completion_tokens") or 0)
             s.draft_tokens = int(timings.get("draft_n") or 0)
             s.draft_accepted = int(timings.get("draft_n_accepted") or 0)
-            sp.update(text=f"{profile.name}: {ui.tokens(s.prompt_tokens)} prompt · "
-                           f"{s.prefill_tps:.0f} prefill · {s.decode_tps:.1f} decode tok/s"
-                           + (f" · {accepted(s)} of drafts kept" if s.draft_tokens else ""))
+            slept = slept_seconds(start, start_wall)
+            if slept:
+                s.error = f"the Mac slept {ui.duration(slept)} during this prompt; its speeds are not valid"
+                sp.failed(f"{profile.name}: {s.error}")
+            else:
+                sp.update(text=f"{profile.name}: {ui.tokens(s.prompt_tokens)} prompt · "
+                               f"{s.prefill_tps:.0f} prefill · {s.decode_tps:.1f} decode tok/s"
+                               + (f" · {accepted(s)} of drafts kept" if s.draft_tokens else ""))
         wired, free, swap, pressure = mem.summary(base.swap_used if base else 0)
         s.peak_wired_gb, s.min_free_gb, s.swap_growth_gb, s.pressure = (
             round(wired, 2), round(free, 2), round(swap, 2), pressure)

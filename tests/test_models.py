@@ -4,7 +4,7 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from unittest import mock
 
-from helpers import IsolatedTest
+from helpers import IsolatedTest, flat
 
 from bonsai import bench, install, kilo, server
 from bonsai import config as cfg
@@ -178,6 +178,32 @@ class ProfileEditTests(IsolatedTest):
 
 
 class BenchTests(IsolatedTest):
+    def _bench(self, wall_jump):
+        clock = {"jump": 0.0}
+        real = bench.time.time
+
+        def request(*a, **k):
+            clock["jump"] += wall_jump                        # the wall clock runs on while asleep
+            return {"timings": {"prompt_n": 4000, "prompt_per_second": 3.0, "predicted_per_second": 9.0,
+                                "predicted_n": 128}}
+        s = cfg.Settings.load()
+        with mock.patch.object(server, "unavailable", return_value=""), \
+                mock.patch.object(server, "unload_all"), mock.patch.object(server, "memory", return_value=None), \
+                mock.patch.object(server, "load_model", return_value=7.0), \
+                mock.patch.object(bench, "request", side_effect=request), \
+                mock.patch.object(bench.time, "time", side_effect=lambda: real() + clock["jump"]), \
+                mock.patch.object(bench.time, "sleep"):
+            return self.capture(bench.bench_profile, s, s.profile("fast"), [4000], 128)
+
+    def test_a_prompt_the_mac_slept_through_is_an_error(self):
+        # 16g-prismml, 2026-12-15: `fast` read prompts at 3 tok/s while the Mac slept for 6 hours
+        samples, out = self._bench(6 * 3600 + 30)
+        self.assertIn("the Mac slept 6h", samples[0].error)
+        self.assertIn("not valid", flat(out))
+        samples, out = self._bench(0)
+        self.assertEqual(samples[0].error, "")
+
+
     def test_paged_in_is_the_growth_during_the_request(self):
         sampler = bench.MemorySampler()
         sampler.samples = [server.Memory(pageins=2**30), server.Memory(pageins=3 * 2**30)]
