@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Qwen4 can draft with its own MTP head** (`"spec": "draft-mtp"` in a Qwen4
+  profile), on Homebrew's llama.cpp from build 13005, 2 tokens a draft as
+  Unsloth recommends; bonsai names an older build. `"attn_rot": false` turns
+  off llama.cpp's rotation of a quantized KV cache for one profile. Neither is
+  a default until measured.
+- **AitherZeal 35B-A3B** (`bonsai setup --download aitherzeal`, 23.6 GB):
+  Qwen4-35B-A3B with ternary experts in PTQ1_0, 8.8 GiB on the GPU, so all
+  experts fit there. No llama.cpp release loads it on a Mac yet, so it runs
+  on a llama-server you build from PrismML's Qwen4 branch; `bonsai setup`
+  prints the commands, and the new `custom_server` setting (or
+  `BONSAI_CUSTOM_SERVER`) names the result.
+- New suite `16g-showdown-candidates` (~2 h): Qwen4 with and without MTP
+  drafts, `lite` and `qwen4-long` with and without rotation, and AitherZeal's
+  benchmark and the medium problem.
 - **`-m qwen4`** runs one command on a model other than the chosen one:
   `bonsai code -m qwen4`, `bonsai task -m qwen4`, and `bonsai eval run
   16g-defaults -m qwen4`, which starts or continues that suite's Qwen4 pass

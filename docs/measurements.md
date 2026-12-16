@@ -445,9 +445,14 @@ Kilo provider timeout is 90 minutes.
 
 A community report on a V100 measured q4_0 KV at +0.16% perplexity over f16 and
 retrieval at 8/8 for both up to 128K. That run used Prism's llama.cpp fork, which
-rotates the K cache and supports a mean-centring bias. Stock llama.cpp has
-neither, so q4 keys may be slightly worse here. In practice q4_0 works for agent
-runs; its main cost is decode speed at long context.
+rotates the K cache and supports a mean-centring bias. Both llama.cpp builds
+bonsai uses now rotate Q, K and V (a Hadamard transform) before a quantized
+cache by default; `LLAMA_ATTN_ROT_DISABLE=1` turns that off, and a profile's
+`"attn_rot": false` sets it. In practice q4_0 works for agent runs; its main
+cost is decode speed at long context, and `16g-showdown-candidates` measures how
+much of that is the rotation (`lite` and `qwen4-long` with and without). A
+faster cache without it would still need a task run to show answers don't
+suffer.
 
 ## Models and profiles (16g-profile-design, December 2026)
 
@@ -614,6 +619,38 @@ from repeating identifiers in code). Its template knows the efforts xhigh, high,
 low and off, not medium, so the server's default effort is high for it. The
 GGUF's own chat template; the 2K reasoning budget, the output limit and the
 other server flags are Bonsai's.
+
+**Drafting with its MTP head** (to be measured, `16g-showdown-candidates`).
+Every Unsloth file carries Qwen4's MTP head, and upstream llama.cpp drafts with
+it; builds before 13005 (5 December, #33702 and #33778) fed the head the wrong
+hidden input. Unsloth recommends 2 tokens a draft with no probability cut; one
+M5 24 GB report went from 33 to 43 tok/s at 98K with 1. The pinned file is the
+4 December upload; Unsloth updated the head on 7 December (mean accepted length
+2.51 → 3.07 on their GPU), so a newer file may draft better. The head's layer
+and its experts stay on the GPU (`--n-cpu-moe` counts from the first layer):
+an estimated +0.4 GB.
+
+## AitherZeal 35B-A3B (candidate)
+
+[AitherZeal-35B v2](https://huggingface.co/Aitherium/AitherZeal-35B-v2-PTQ1_0-MoTE)
+(Aitherium, Apache 2.0) is Qwen4-35B-A3B with its routed experts trained to
+ternary weights (distillation, then quantization-aware training against the
+original), as Bonsai's are, where Unsloth's IQ2_XXS compresses them after
+training; that difference is what sank Ornith. One 21.9 GiB file at 1.75 bits
+a weight in PrismML's PTQ1_0: 8.8 GiB goes to the GPU (Qwen4's IQ2_XXS: 11.1
+GiB), the rest is its n-gram table at Q5_0, kept on the SSD as Qwen4's is. All
+40 layers' experts fit on the GPU in what `qwen4-fast` wires with 10 on the
+CPU (~12.2 GB at 48K f16). Its vendor reports scores from its own suite only,
+runs it in its own engine (CUDA, Vulkan, NEON; no Metal), and suggests
+temperature 0.2 with presence penalty 1.0 and no thinking against loops.
+
+**Running it on a Mac.** Upstream llama.cpp has PTQ1_0 since build 13279 (14
+December), on the CPU only; PrismML's release b12368 has the Metal kernels but
+not Qwen4's tokenizer. PrismML's branch that ports upstream's Qwen4
+(`codex/qwen4-upstream-20261204`, commit 938a15ff) has both, so bonsai runs it
+on a llama-server built from that commit (runtime `custom`). Sampling is Qwen4's
+(the thinking set, min_p 0.01), so the two compare; the card's set is the
+fallback if it loops. To be measured in `16g-showdown-candidates`.
 
 ## Why not MLX
 
