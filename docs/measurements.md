@@ -449,10 +449,20 @@ rotates the K cache and supports a mean-centring bias. Both llama.cpp builds
 bonsai uses now rotate Q, K and V (a Hadamard transform) before a quantized
 cache by default; `LLAMA_ATTN_ROT_DISABLE=1` turns that off, and a profile's
 `"attn_rot": false` sets it. In practice q4_0 works for agent runs; its main
-cost is decode speed at long context, and `16g-showdown-candidates` measures how
-much of that is the rotation (`lite` and `qwen4-long` with and without). A
-faster cache without it would still need a task run to show answers don't
-suffer.
+cost is decode speed at long context, and little of that is the rotation
+(`16g-showdown-candidates`, 16 December 2026, one benchmark each, decode tok/s):
+
+| cell | rotation | 4K | deep |
+|---|---|---:|---:|
+| `lite` (Bonsai PTQ1_0, 48K q4_0, PrismML's build) | on | 13.0 | 7.2 at 28K |
+| | off | 13.0 | 7.2 at 28K |
+| `qwen4-long` (96K q4_0, Homebrew's build 13368) | on | 18.3 | 16.0 at 60K |
+| | off | 21.2 | 17.9 at 60K |
+
+On PrismML's build it costs nothing (its log confirms it was off), so `lite`'s
+slowdown when deep is the q4_0 cache itself. Qwen4 decodes 12-16% faster without
+it; turning it off for `qwen4-long` and `qwen4-max` would first need a task run
+to show the answers don't suffer.
 
 ## Models and profiles (16g-profile-design, December 2026)
 
@@ -620,46 +630,49 @@ low and off, not medium, so the server's default effort is high for it. The
 GGUF's own chat template; the 2K reasoning budget, the output limit and the
 other server flags are Bonsai's.
 
-**Drafting with its MTP head** (to be measured, `16g-showdown-candidates`).
-Every Unsloth file carries Qwen4's MTP head, and upstream llama.cpp drafts with
-it; builds before 13005 (5 December, #33702 and #33778) fed the head the wrong
-hidden input. Unsloth recommends 2 tokens a draft with no probability cut; one
-M5 24 GB report went from 33 to 43 tok/s at 98K with 1. The pinned file is the
-4 December upload; Unsloth updated the head on 7 December (mean accepted length
-2.51 → 3.07 on their GPU), so a newer file may draft better. The head's layer
-and its experts stay on the GPU (`--n-cpu-moe` counts from the first layer):
-an estimated +0.4 GB.
+**Drafting with its MTP head: slower.** Every Unsloth file carries Qwen4's MTP
+head, and upstream llama.cpp drafts with it (builds before 13005 fed the head
+the wrong hidden input; #33702, #33778). Unsloth recommends 2 tokens a draft
+with no probability cut; one M5 24 GB report went from 33 to 43 tok/s at 98K
+with 1. On the M1 Pro (`16g-showdown-candidates`, 16 December 2026, build 13368,
+`qwen4-fast` with and without; decode tok/s at 4K / 24K / 43K):
 
-## AitherZeal 35B-A3B (candidate)
+| drafts | 4K | 24K | 43K | accepted | wired | read back a prompt |
+|---|---:|---:|---:|---:|---:|---|
+| none | 21.1 | 22.4 | 20.5 | | 12.1 | 0.7-1.4 GB |
+| 2 tokens | 16.9 | 18.3 | 14.2 | 61% | 12.7-12.8, "warn" | 2.7-4.2 GB |
+| 1 token | 12.7 | 17.8 | 15.9 | 76% | 12.7-12.8, "warn" | 2.6-4.7 GB |
+
+The easy problem with drafts of 2 passed as before (15/15) but generated at
+15.1 tok/s against 19.1 and took 24m30s against 12m54s, its prompts read
+slower too (56 s of start-up a session against 21). The drafts are accepted
+often enough even on this repeated-paragraph prompt; what costs is memory: the
+head's layer and its experts stay on the GPU (+0.6 GB wired), which pushes the
+mapped experts and the n-gram table out, so every prompt reads gigabytes back
+from the SSD. A newer head (Unsloth updated it on 7 December) wouldn't change
+that; on a Mac with more memory it should pay, as on the M5. Without drafts,
+build 13368 decodes as 12977 did (22.8 → 20.8); its "Flash Attention over K/V
+rows not supported" warning for one layer costs nothing measurable.
+
+## AitherZeal 35B-A3B (didn't load)
 
 [AitherZeal-35B v2](https://huggingface.co/Aitherium/AitherZeal-35B-Orchestrator-v2-PTQ1_0-MoTE)
 (Aitherium, Apache 2.0) is Qwen4-35B-A3B with its routed experts trained to
-ternary weights (distillation, then quantization-aware training against the
-original), as Bonsai's are, where Unsloth's IQ2_XXS compresses them after
-training; that difference is what sank Ornith. One 21.9 GiB file at 1.75 bits
-a weight in PrismML's PTQ1_0: 8.8 GiB goes to the GPU (Qwen4's IQ2_XXS: 11.1
-GiB), the rest is its n-gram table at Q5_0, kept on the SSD as Qwen4's is. All
-40 layers' experts fit on the GPU in what `qwen4-fast` wires with 10 on the
-CPU (~12.2 GB at 48K f16). Its vendor reports scores from its own suite only,
-runs it in its own engine (CUDA, Vulkan, NEON; no Metal), and suggests
-temperature 0.2 with presence penalty 1.0 and no thinking against loops.
+ternary weights (quantization-aware), as Bonsai's are, in PrismML's PTQ1_0:
+8.8 GiB on the GPU against 11.1 GiB for Qwen4's IQ2_XXS, so every expert would
+fit there at `qwen4-fast`'s memory. Its vendor reports scores from its own suite
+only and runs it in its own engine (CUDA, Vulkan, NEON; no Metal). v2 because
+the vendor's v2.1 card reports 2 of 5 tool calls and loops without its engine's
+loop steering, and Engineer-v1-Mixed puts 14.3 GiB on the GPU.
 
-**Why v2.** The vendor's other Qwen4 builds fit worse. v2.1 is its research
-line: the same size, a little higher on the vendor's 65-item bench, but its card
-reports 2 of 5 OpenAI tool calls (v2: 5 of 5) and loops on 4 of 5 test prompts
-without the vendor engine's loop steering. Engineer-v1-Mixed puts 14.3 GiB on
-the GPU, past what a 16 GB Mac can wire. The pruned 128-expert v2 (5.5 GiB on
-the GPU) scores 66.7% against v2's 73.8% on the vendor's 345-task bench: a
-fallback if v2 doesn't fit. The repository was renamed to
-`AitherZeal-35B-Orchestrator-v2-PTQ1_0-MoTE`; the pinned commit is unchanged.
-
-**Running it on a Mac.** Upstream llama.cpp has PTQ1_0 since build 13279 (14
-December), on the CPU only; PrismML's release b12368 has the Metal kernels but
-not Qwen4's tokenizer. PrismML's branch that ports upstream's Qwen4
-(`codex/qwen4-upstream-20261204`, commit 938a15ff) has both, so bonsai runs it
-on a llama-server built from that commit (runtime `custom`). Sampling is Qwen4's
-(the thinking set, min_p 0.01), so the two compare; the card's set is the
-fallback if it loops. To be measured in `16g-showdown-candidates`.
+No llama.cpp loads it on a Mac (16 December 2026). Upstream runs PTQ1_0 on the
+CPU only; PrismML's release lacks Qwen4's tokenizer. On PrismML's Qwen4 branch
+(commit 938a15ff, built by hand) the file fails at its header: it has
+`prism.hadamard.block_size` twice, which every llama.cpp refuses. Past that,
+PrismML's branch also refuses Hadamard-folded weights on Qwen4, which upstream
+allowed on 15 December (#34647, two lines). Patching llama.cpp for a candidate
+was too much, so bonsai dropped it; worth another look once a llama.cpp release
+loads it on Metal and the file is fixed.
 
 ## Why not MLX
 

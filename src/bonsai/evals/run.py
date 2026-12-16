@@ -316,8 +316,7 @@ def _machine() -> str:
 
 def llama_version(settings: Settings, profile=None) -> str:
     """'12720 (33aeb17)': the build number and commit of the llama-server that runs
-    `profile` (the default one without), 'prismml 12368 (cefef7c9d)' for PrismML's,
-    'custom …' for one of your own build."""
+    `profile` (the default one without), 'prismml 12368 (cefef7c9d)' for PrismML's."""
     from ..install import parse_llama_version
     runtime = profile.server_runtime if profile else "upstream"
     path = cfg.find_llama_server(settings, runtime)

@@ -136,7 +136,6 @@ repeat its lines: another pass is the repeat.
 | `16g-defaults` | **start here, the one to run and share**: what do bonsai's defaults do on this Mac? Benchmarks of both default profiles, the easy problem in one session and in the loop, the medium problem in the loop. | one night, 6–7 h (at most 13) |
 | `16g-profile-benchmarks` | how fast is each built-in profile, and how much memory does it take? No agent: after a macOS or llama.cpp update, or for a profile of your own. | 5–6 h |
 | `16g-profile-design` | what should each model's lite, fast, long and max profile be? Benchmarks of those cells for PQ2_0, PTQ1_0 and Qwen4, then task runs: PQ2_0 at 48K, PTQ1_0 at 48K and 64K, `qwen4-lite`, the hard problem at 64K, and 64K on a q4_0 cache. | benchmarks 8.5 h, then 12–15 h (40) |
-| `16g-showdown-candidates` | which candidates go into the showdown, and on what settings? Does Qwen4 decode faster drafting with its own MTP head (benchmarks, then the easy problem), does a q4_0 cache decode faster without llama.cpp's rotation (`lite`, `qwen4-long`), and does AitherZeal load and do the medium problem (capped at an hour)? AitherZeal needs a llama-server of your own build. | about 2 h (1.5) |
 | `16g-variety` | does the task loop work on more than a C function? SQL reports, an accessible page, a test suite and a data report on the task default. | 10–11 h (32) |
 | `16g-single-session` | on jobs that fit one window, how far does one session get, and how much faster is it than the loop? The easy problem and `16g-variety`'s four, one session each on the same profile. | 5–6 h (20) |
 | `16g-vague-prompt` | how much of what a user expects does the agent do when the prompt doesn't say it? `ledger-import-vague` on the task default. | at most 4 h |
@@ -166,7 +165,9 @@ problem once) and `16g-breadth` were split into the suites above, one question
 each.
 When Bonsai and Qwen4 became the two models, `16g-prismml`,
 `16g-new-models` and `16g-qwen4` were retired: answered, and the main suites run
-on either model now.
+on either model now. `16g-showdown-candidates` (one pass, 16 December 2026) asked
+what else should go into the Bonsai-against-Qwen4 showdown and was retired with
+its answer, no: see docs/measurements.md.
 
 **One pass per model.** A suite's `-p lite` … `-p max` lines (and lines without
 `-p`) mean the chosen model's profiles (`bonsai model`), so each model gets passes
