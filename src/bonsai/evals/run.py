@@ -112,10 +112,6 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     }
     if target.profile and target.profile.runs_on:
         info.update(weights=target.profile.model, spec=target.profile.spec or None)
-        if target.profile.spec_draft:
-            info["spec_draft"] = target.profile.spec_draft
-        if not target.profile.attn_rot:
-            info["attn_rot"] = False
     if target.profile and target.profile.cpu_moe:
         info["cpu_moe"] = target.profile.cpu_moe
     if no_compact:
@@ -316,8 +312,7 @@ def _machine() -> str:
 
 def llama_version(settings: Settings, profile=None) -> str:
     """'12720 (33aeb17)': the build number and commit of the llama-server that runs
-    `profile` (the default one without), 'prismml 12368 (cefef7c9d)' for PrismML's,
-    'custom …' for one of your own build."""
+    `profile` (the default one without), 'prismml 12368 (cefef7c9d)' for PrismML's."""
     from ..install import parse_llama_version
     runtime = profile.server_runtime if profile else "upstream"
     path = cfg.find_llama_server(settings, runtime)
@@ -329,7 +324,7 @@ def llama_version(settings: Settings, profile=None) -> str:
         return ""
     build, commit = parse_llama_version(res.stdout + res.stderr)
     text = f"{build or '?'} ({commit})" if commit else (str(build) if build else "")
-    return f"{runtime} {text}".strip() if runtime != "upstream" else text
+    return f"prismml {text}".strip() if runtime == "prismml" else text
 
 
 def _tool_version(cmd: list[str]) -> str:

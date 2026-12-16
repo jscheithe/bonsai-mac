@@ -139,14 +139,7 @@ downloads as a pinned release into <code>~/.local/share/bonsai/runtimes/</code>.
 }</code></pre>
 <p><code>ngram-mod</code> drafts from text already in the context and needs no memory; <code>draft-mtp</code> drafts
 one token at a time with the model's own head. Neither is a default: on a 16 GB M1 Pro both decoded slower than no
-drafts (<code>16g-prismml</code>). Qwen4's file carries a head too: with <code>"spec": "draft-mtp"</code> a Qwen4
-profile drafts on Homebrew's build (13005 or later), 2 tokens at a time (<code>"spec_draft"</code> changes that);
-<code>16g-showdown-candidates</code> measures whether it pays. <code>"attn_rot": false</code> turns off llama.cpp's
-rotation of a q4_0 or q8_0 cache for one profile, to measure what it costs.</p>
-<p><strong>A build of your own.</strong> A file neither release loads yet, such as AitherZeal (Qwen4-35B-A3B with
-ternary experts, in PTQ1_0, <code>bonsai setup --download aitherzeal</code>), runs on a llama-server you build
-yourself: <code>bonsai setup</code> prints the commands, and <code>"custom_server"</code> in <code>config.json</code>
-(or <code>BONSAI_CUSTOM_SERVER</code>) names the result.</p>
+drafts (<code>16g-prismml</code>).</p>
 
 <h2 id="harnesses">Harnesses: Pi and Kilo</h2>
 <p>bonsai runs the model; an agent harness gives it tools (read, edit, shell) and a loop. bonsai works with either

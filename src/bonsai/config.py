@@ -37,19 +37,7 @@ PRISMML_ASSET = f"llama-{PRISMML_RELEASE}-bin-macos-arm64.tar.gz"
 PRISMML_SHA256 = "374fed1bdc94e078476e3c4eb9d83a2747cec2c132e591d41292141a8da80a6f"
 PRISMML_SIZE = 13_241_355
 PRISMML_URL = f"https://github.com/PrismML-Eng/llama.cpp/releases/download/{PRISMML_RELEASE}/{PRISMML_ASSET}"
-# "custom": a llama-server you built yourself, named by the custom_server setting; for a file
-# that neither release loads yet (a model's build_hint says which source to build).
-RUNTIMES = ("upstream", "prismml", "custom")   # llama.cpp as Homebrew ships it; PrismML's build of it
-
-# Speculative decoding (a profile's "spec"): llama-server's --spec-type values bonsai knows.
-# ngram-mod drafts from text already in the context (no memory, no extra file); draft-mtp
-# drafts with the model's own MTP head (a file that carries one, on the build its Model
-# names). Output is the same as without; only speed changes. The draft settings below are
-# PrismML's measured ones for Bonsai on Metal (presets/llama.cpp/mtp-metal.json): 1 token,
-# kept only at p >= 0.6; a model may carry its own (Model.mtp_draft, mtp_p_min).
-SPEC_TYPES = ("ngram-mod", "draft-mtp")
-MTP_DRAFT_MAX = 1
-MTP_DRAFT_P_MIN = 0.6
+RUNTIMES = ("upstream", "prismml")   # llama.cpp as Homebrew ships it; PrismML's build of it
 
 
 @dataclass(frozen=True)
@@ -61,7 +49,7 @@ class Model:
     sha256: str
     size: int
     label: str              # short, for tables: "Q2_0", "PTQ1_0 + MTP"
-    runtime: str = "upstream"    # "prismml": only PrismML's llama.cpp loads it; "custom": a build of your own
+    runtime: str = "upstream"    # "prismml": only PrismML's llama.cpp loads it
     mtp: bool = False            # carries the MTP draft head (speculative decoding: spec "draft-mtp")
     repo: str = MODEL_REPO
     revision: str = MODEL_REVISION
@@ -78,11 +66,6 @@ class Model:
     server_args: tuple = ()      # llama-server flags this model needs
     effort: str = "medium"       # llama-server --reasoning-effort: a level the model's template knows
     min_build: int = 0           # the oldest llama.cpp build that runs it (0: any bonsai supports)
-    mtp_runtime: str = "prismml"  # the llama-server that drafts with its MTP head
-    mtp_min_build: int = 0        # the oldest upstream build whose drafting with that head is right
-    mtp_draft: int = MTP_DRAFT_MAX     # draft-mtp defaults for this model: most tokens a draft,
-    mtp_p_min: float = MTP_DRAFT_P_MIN  # and the probability below which a drafted token is dropped
-    build_hint: str = ""          # runtime "custom": which llama.cpp to build for it, and how
 
     @property
     def url(self) -> str:
@@ -106,13 +89,6 @@ def _bonsai(key: str, packing: str, sha256: str, size: int, runtime: str, mtp: b
     return Model(key, f"Ternary-Bonsai-2.5-27B-{packing}{'-mtp' if mtp else ''}.gguf", sha256, size,
                  packing + (" + MTP" if mtp else ""), runtime, mtp)
 
-
-# Qwen4's n-gram table stays on the CPU, memory-mapped and read from the SSD as needed (Unsloth's
-# guide); its derivatives keep the same table.
-QWEN4_SERVER_ARGS = ("-ot", "per_layer_token_embd=CPU", "--load-mode", "mmap", "--lazy-mode", "on")
-# PrismML's port of upstream's Qwen4 support (branch codex/qwen4-upstream-20261204, not in a
-# release yet): what AitherZeal needs, built by hand (MODELS["aitherzeal"].build_hint).
-PRISMML_QWEN4_COMMIT = "938a15ff9e26e2d016cb4310bdfa8eddda72f7cc"
 
 # Same commit as MODEL_REVISION. PTQ1_0 is the tightest packing (1.68 GB less than Q2_0),
 # PQ2_0 the one PrismML's demo uses on Metal; both need PrismML's build. The -mtp files add
@@ -145,34 +121,7 @@ MODELS: dict[str, Model] = {m.key: m for m in (
                   "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4", 11_520_258_240),),
           name="Qwen4 35B-A3B", short="Qwen4 35B-A3B", template="", kv_kib=20, moe_layers=40,
           expert_gib=0.23, family="qwen4", effort="high", min_build=12969,
-          # Every Unsloth quant carries Qwen4's MTP head (this upload: the 4 December one, before
-          # Unsloth's 7 December update of the head). Upstream llama.cpp drafts with it; builds
-          # before 13005 (5 December, #33702 and #33778) fed the head the wrong hidden input.
-          # Unsloth recommends 2 tokens a draft and no probability cut.
-          mtp=True, mtp_runtime="upstream", mtp_min_build=13005, mtp_draft=2, mtp_p_min=0.0,
-          server_args=QWEN4_SERVER_ARGS),
-    # A candidate third model (16g-showdown-candidates): AitherZeal-35B v2, Qwen4-35B-A3B with its routed
-    # experts trained to ternary weights (distillation, then quantization-aware training against
-    # the frozen original), as Bonsai's are, where the IQ2_XXS files compress them after
-    # training. 1.75 bits a weight in PrismML's PTQ1_0 packing: 8.8 GiB of the 21.9 GiB file go
-    # to the GPU, against 11.1 GiB for Qwen4's IQ2_XXS, so every expert can stay there; the rest
-    # is its n-gram table (Q5_0, 13.1 GiB), kept on the SSD as Qwen4's is. Its vendor publishes
-    # scores from its own suite only, and runs it in its own engine (CUDA, Vulkan, NEON; no
-    # Metal). Neither llama.cpp release loads it on a Mac: upstream has PTQ1_0 since build 13279
-    # but only on the CPU, and PrismML's release (b12368) has the Metal kernels but predates
-    # Qwen4's tokenizer. PrismML's branch that ported upstream's Qwen4 has both. Apache 2.0.
-    Model("aitherzeal", "AitherZeal-35B-v2-PTQ1_0-MoTE.gguf",
-          "100ba4d5f1bcc919d419416a03ae137d26d902785e11f52207d28cbfbf97c637", 23_550_832_512,
-          "AitherZeal PTQ1_0", runtime="custom", repo="Aitherium/AitherZeal-35B-v2-PTQ1_0-MoTE",
-          revision="86133022ac0c874706012520e2c2a85e201efa12",
-          name="AitherZeal 35B-A3B", short="AitherZeal 35B-A3B", template="", kv_kib=20, moe_layers=40,
-          expert_gib=0.20, family="qwen4", effort="high", server_args=QWEN4_SERVER_ARGS,
-          build_hint=("build PrismML's llama.cpp at the commit that ported Qwen4 (PTQ1_0 on Metal and "
-                      "Qwen4's tokenizer): git clone https://github.com/PrismML-Eng/llama.cpp "
-                      "~/src/llama.cpp-prism-qwen4 && cd ~/src/llama.cpp-prism-qwen4 && git checkout "
-                      f"{PRISMML_QWEN4_COMMIT} && cmake -B build -DLLAMA_CURL=OFF && cmake --build build "
-                      "-j --target llama-server; then set \"custom_server\" in ~/.config/bonsai/config.json "
-                      "to ~/src/llama.cpp-prism-qwen4/build/bin/llama-server")),
+          server_args=("-ot", "per_layer_token_embd=CPU", "--load-mode", "mmap", "--lazy-mode", "on")),
 )}
 # The file a profile loads unless it names another: PTQ1_0, the smallest packing. It decodes
 # 7% slower than PQ2_0 but wires 1.2 GB less, which buys a larger window in every profile
@@ -199,6 +148,15 @@ FAMILIES: dict[str, Family] = {f.key: f for f in (
            "a 2-bit MoE, llama.cpp b12969+: about twice as fast; experimental"),
 )}
 DEFAULT_FAMILY = "bonsai"
+
+# Speculative decoding (a profile's "spec"): llama-server's --spec-type values bonsai knows.
+# ngram-mod drafts from text already in the context (no memory, no extra file); draft-mtp
+# drafts with the model's own MTP head (an -mtp file, PrismML's build). Output is the same
+# as without; only speed changes. Draft settings for draft-mtp are PrismML's measured ones
+# for Metal (presets/llama.cpp/mtp-metal.json): 1 token, kept only at p >= 0.6.
+SPEC_TYPES = ("ngram-mod", "draft-mtp")
+MTP_DRAFT_MAX = 1
+MTP_DRAFT_P_MIN = 0.6
 
 DEFAULT_PORT = 1235
 KILO_PROVIDER = "bonsai"
@@ -277,14 +235,11 @@ class Profile:
     kv_v: str = ""               # V cache type when it differs from K (an experiment: is it K or V
                                  # whose dequantization slows decode at long context?)
     model: str = DEFAULT_MODEL   # a key of MODELS: which file (packing) the profile loads
-    runtime: str = ""            # a RUNTIMES name; empty: what the model needs (MODELS)
+    runtime: str = ""            # "upstream" or "prismml"; empty: what the model needs (MODELS)
     spec: str = ""               # speculative decoding: SPEC_TYPES, comma-separated; empty = off
-    spec_draft: int = 0          # most tokens a draft-mtp draft may have; 0 = the model's (Model.mtp_draft)
+    spec_draft: int = 0          # most tokens a draft-mtp draft may have; 0 = MTP_DRAFT_MAX
     cpu_moe: int = 0             # llama-server --n-cpu-moe (a mixture-of-experts model): the experts of
                                  # this many layers stay in ordinary, pageable memory and run on the CPU
-    attn_rot: bool = True        # llama.cpp rotates Q, K and V (Hadamard) before a quantized KV cache,
-                                 # for accuracy at some decode cost; false sets LLAMA_ATTN_ROT_DISABLE=1
-                                 # for the profile's server. No effect on an f16 cache.
     # Sampling: the model card's recommendation for thinking mode
     # (huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF). Kilo sends none of
     # these, so the server's values are what the model uses.
@@ -311,9 +266,7 @@ class Profile:
         and PrismML's for drafting with the MTP head."""
         if self.runtime:
             return self.runtime
-        if self.weights.runtime != "upstream":
-            return self.weights.runtime
-        return self.weights.mtp_runtime if "draft-mtp" in self.spec_types else "upstream"
+        return "prismml" if self.weights.runtime == "prismml" or "draft-mtp" in self.spec_types else "upstream"
 
     @property
     def spec_types(self) -> list[str]:
@@ -326,8 +279,8 @@ class Profile:
             return []
         args = ["--spec-type", ",".join(types)]
         if "draft-mtp" in types:
-            args += ["--spec-draft-n-max", str(self.spec_draft or self.weights.mtp_draft),
-                     "--spec-draft-p-min", f"{self.weights.mtp_p_min:g}"]
+            args += ["--spec-draft-n-max", str(self.spec_draft or MTP_DRAFT_MAX),
+                     "--spec-draft-p-min", f"{MTP_DRAFT_P_MIN:g}"]
         return args   # ngram-mod keeps llama.cpp's defaults: 24-token match, 48-64-token drafts
 
     @property
@@ -355,9 +308,7 @@ class Profile:
         if "ngram-mod" in self.spec_types:
             parts.append("n-gram drafts")
         if "draft-mtp" in self.spec_types:
-            parts.append(f"MTP drafts of {self.spec_draft}" if self.spec_draft else "MTP drafts")
-        if not self.attn_rot and self.kv != "f16":
-            parts.append("no KV rotation")
+            parts.append("MTP drafts")
         return ", ".join(parts)
 
     def problem(self) -> str:
@@ -372,11 +323,8 @@ class Profile:
         if "draft-mtp" in self.spec_types and not self.weights.mtp:
             return (f"profile `{self.name}`: spec draft-mtp needs a model with the MTP head "
                     f"({', '.join(k for k, m in MODELS.items() if m.mtp)})")
-        if self.weights.runtime != "upstream" and self.server_runtime != self.weights.runtime:
-            return f"profile `{self.name}`: {self.weights.label} needs runtime {self.weights.runtime}"
-        if ("draft-mtp" in self.spec_types and self.weights.mtp_runtime != "upstream"
-                and self.server_runtime == "upstream"):
-            return f"profile `{self.name}`: drafting with {self.weights.label}'s MTP head needs runtime {self.weights.mtp_runtime}"
+        if self.server_runtime == "upstream" and (self.weights.runtime == "prismml" or "draft-mtp" in self.spec_types):
+            return f"profile `{self.name}`: {self.weights.label} needs runtime prismml"
         if not 0 <= self.cpu_moe <= self.weights.moe_layers:
             return (f"profile `{self.name}`: cpu_moe must be 0 to {self.weights.moe_layers} for {self.weights.label}"
                     if self.weights.moe_layers else f"profile `{self.name}`: cpu_moe needs a mixture-of-experts model")
@@ -521,7 +469,6 @@ class Settings:
     task_profile: str = ""      # empty: DEFAULT_TASK_PROFILE, or KILO_TASK_PROFILE on Kilo
     harness: str = DEFAULT_HARNESS  # "auto", "pi" or "kilo"
     prismml_server: str = ""    # PrismML's llama-server; empty = the one `bonsai setup` downloads
-    custom_server: str = ""     # a llama-server you built, for runtime "custom" (a model's build_hint)
     idle_unload_minutes: int = 60
     status_minutes: int = 10     # a status line during long sessions (speed, context, memory); 0 = off
     profiles: dict[str, Profile] = field(default_factory=lambda: dict(PROFILES))
@@ -541,8 +488,7 @@ class Settings:
                 raw = json.loads(p.read_text())
             except (OSError, ValueError) as exc:
                 raise ConfigError(f"cannot read {p}: {exc}") from None
-        for key in ("llama_server", "llama_swap", "model_dir", "default_profile", "task_profile", "prismml_server",
-                    "custom_server"):
+        for key in ("llama_server", "llama_swap", "model_dir", "default_profile", "task_profile", "prismml_server"):
             if isinstance(raw.get(key), str):
                 setattr(s, key, raw[key])
         if raw.get("model") in FAMILIES:
@@ -564,7 +510,7 @@ class Settings:
                 continue
         # Environment wins over the file, but is never written back by save().
         s._file_values = {k: getattr(s, k) for k in ("port", "llama_server", "llama_swap", "model_dir", "harness",
-                                                     "prismml_server", "custom_server", "model")}
+                                                     "prismml_server", "model")}
         env = os.environ
         if env.get("BONSAI_PORT", "").isdigit():
             s.port = int(env["BONSAI_PORT"])
@@ -572,7 +518,6 @@ class Settings:
         s.llama_swap = env.get("BONSAI_LLAMA_SWAP", s.llama_swap)
         s.model_dir = env.get("BONSAI_MODEL_DIR", s.model_dir)
         s.prismml_server = env.get("BONSAI_PRISMML_SERVER", s.prismml_server)
-        s.custom_server = env.get("BONSAI_CUSTOM_SERVER", s.custom_server)
         if env.get("BONSAI_MODEL") in FAMILIES:
             s.model = env["BONSAI_MODEL"]
         if env.get("BONSAI_HARNESS") in HARNESSES:
@@ -592,16 +537,15 @@ class Settings:
         file_values = getattr(self, "_file_values", {})
         env_keys = {"port": "BONSAI_PORT", "llama_server": "BONSAI_LLAMA_SERVER",
                     "llama_swap": "BONSAI_LLAMA_SWAP", "model_dir": "BONSAI_MODEL_DIR",
-                    "harness": "BONSAI_HARNESS", "prismml_server": "BONSAI_PRISMML_SERVER",
-                    "custom_server": "BONSAI_CUSTOM_SERVER", "model": "BONSAI_MODEL"}
+                    "harness": "BONSAI_HARNESS", "prismml_server": "BONSAI_PRISMML_SERVER", "model": "BONSAI_MODEL"}
         raw.pop("weights", None)    # another packing for every profile: the models took its place
         for key in ("port", "llama_server", "llama_swap", "model_dir", "model", "default_profile", "task_profile",
-                    "harness", "idle_unload_minutes", "prismml_server", "custom_server"):
+                    "harness", "idle_unload_minutes", "prismml_server"):
             value = getattr(self, key)
             env_value = os.environ.get(env_keys.get(key, ""), None)
             if key in env_keys and env_value is not None and str(value) == env_value:
                 value = file_values.get(key, value)  # came from the environment: keep the file's value
-            if key in ("prismml_server", "custom_server", "model_dir") and not value and key not in raw:
+            if key in ("prismml_server", "model_dir") and not value and key not in raw:
                 continue    # new keys: written only once set
             raw[key] = value
         p.write_text(json.dumps(raw, indent=2) + "\n")
@@ -664,9 +608,6 @@ class Settings:
 def find_llama_server(settings: Settings, runtime: str = "upstream") -> Path | None:
     if runtime == "prismml":
         return find_prismml_server(settings)
-    if runtime == "custom":
-        path = Path(settings.custom_server).expanduser() if settings.custom_server else None
-        return path if path and os.access(path, os.X_OK) else None
     if settings.llama_server and os.access(settings.llama_server, os.X_OK):
         return Path(settings.llama_server)
     on_path = shutil.which("llama-server")
