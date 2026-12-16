@@ -1,0 +1,65 @@
+# Three cheap questions before the showdown, about 2 h: does Qwen4 decode faster
+# when it drafts with its own MTP head, does a q4_0 cache decode faster without
+# llama.cpp's rotation (Bonsai and Qwen4), and is AitherZeal, Qwen4-35B-A3B with
+# ternary experts in PrismML's PTQ1_0, worth a place in the showdown?
+#
+# First:              brew upgrade llama.cpp   (drafting with Qwen4's MTP head needs build 13005+)
+#                     bonsai setup --download aitherzeal   (23.6 GB; ~9 GB of it is loaded)
+#                     AitherZeal needs PrismML's llama.cpp built from its Qwen4 branch (~10 min):
+#                     `bonsai setup` prints the commands, then set "custom_server" in config.json
+# Start or continue:  bonsai eval run 16g-showdown-candidates -y
+# Progress:           bonsai eval list 16g-showdown-candidates
+#
+# Reboot first and keep other apps closed. AitherZeal goes first, so a build or
+# load problem shows within minutes; a failed line doesn't stop the others.
+# The benches are one cold prompt per size, a summary of a repeated paragraph
+# at temperature 0: easy text for any draft, so the MTP benches are the best
+# case, and the session in step 4 is the real one.
+
+# AitherZeal: all 40 layers' experts on the GPU. Its GPU part (8.8 GiB) is what
+# qwen4-fast keeps there with 10 layers on the CPU, so the wired estimate is
+# qwen4-fast's. Sampling as Qwen4's profiles (the thinking set, min_p 0.01), so
+# the two compare; the card's own (temperature 0.2, presence penalty 1.0, no
+# thinking) is the fallback if it loops.
+profile aitherzeal-fast {"context": 49152, "kv": "f16", "wired_gb": 12.3, "model": "aitherzeal", "min_p": 0.01, "experimental": true, "use": "AitherZeal 48K f16, all experts on the GPU"}
+
+# Qwen4 drafting with its MTP head (the pinned file's head, 4 December):
+# Unsloth's 2 tokens a draft (the model's default here) and 1, as PrismML found
+# best for Bonsai on Metal. The head and its experts stay on the GPU: ~0.4 GB more.
+profile mtp-qwen4 {"context": 49152, "kv": "f16", "wired_gb": 12.6, "model": "qwen4", "cpu_moe": 10, "min_p": 0.01, "spec": "draft-mtp", "experimental": true, "use": "qwen4-fast drafting 2 tokens with its MTP head"}
+profile mtp1-qwen4 {"context": 49152, "kv": "f16", "wired_gb": 12.6, "model": "qwen4", "cpu_moe": 10, "min_p": 0.01, "spec": "draft-mtp", "spec_draft": 1, "experimental": true, "use": "qwen4-fast drafting 1 token with its MTP head"}
+
+# Rotation: on by default for a quantized cache. lite as built in (PTQ1_0, 48K
+# q4_0, GPU batch 256), with and without; qwen4-long without (with: built in).
+profile rot-lite {"context": 49152, "kv": "q4_0", "wired_gb": 9.6, "ubatch": 256, "model": "bonsai-ptq1", "use": "lite as built in, for the rotation comparison"}
+profile norot-lite {"context": 49152, "kv": "q4_0", "wired_gb": 9.6, "ubatch": 256, "model": "bonsai-ptq1", "attn_rot": false, "use": "lite without KV rotation"}
+profile norot-qwen4-long {"context": 98304, "kv": "q4_0", "wired_gb": 10.9, "model": "qwen4", "cpu_moe": 14, "min_p": 0.01, "attn_rot": false, "experimental": true, "use": "qwen4-long without KV rotation"}
+
+# 1. Does AitherZeal load, how fast, how much memory (~8 min)? Qwen4 on
+#    qwen4-fast: 22.8 → 20.8 tok/s at 43K, 12.1-12.2 GB.
+bench -p aitherzeal-fast --sizes 4000,24000,46000
+
+# 2. MTP (~20 min): qwen4-fast again first, since the new llama.cpp build may
+#    change its numbers too; the same sizes with drafts of 2 and 1.
+bench -p qwen4-fast --sizes 4000,24000,46000
+bench -p mtp-qwen4 --sizes 4000,24000,46000
+bench -p mtp1-qwen4 --sizes 4000,24000,46000
+
+# 3. Rotation (~25 min): where a q4_0 cache slows down, deep. lite: 13.0 → 7.0
+#    tok/s at 30K (64K q4_0); qwen4-long 15.7 → 14.9 at 88K. If it is faster
+#    without, a task run decides whether answers suffer (not in this suite).
+bench -p rot-lite --sizes 4000,30000
+bench -p norot-lite --sizes 4000,30000
+bench -p qwen4-long --sizes 4000,64000
+bench -p norot-qwen4-long --sizes 4000,64000
+
+# 4. MTP in a real session (~12 min): the easy problem, as on `qwen4` (15/15,
+#    12m54s, 18.7 tok/s, 72% of the output reasoning). Same answers expected;
+#    the generation speed is the measurement.
+parson-array-find -p mtp-qwen4 --harness pi --max-minutes 30
+
+# 5. Is AitherZeal good enough for the showdown? The medium problem, capped at
+#    an hour (Qwen4: 43/44 in 1.0 h; Bonsai on `fast`: 44/44 in 1h42m). A run
+#    stopped by the cap still shows how far it got and whether it went round in
+#    circles, as Ornith did.
+parson-json-pointer -p aitherzeal-fast --harness pi --max-minutes 60

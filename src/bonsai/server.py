@@ -67,6 +67,11 @@ def server_command(settings: Settings, profile: Profile, llama_server: Path, mod
     return args
 
 
+# llama.cpp rotates Q, K and V before a quantized KV cache unless this is set (src/llama-kv-cache.cpp);
+# llama-swap puts it in the environment of a profile whose attn_rot is off.
+ATTN_ROT_OFF = "LLAMA_ATTN_ROT_DISABLE=1"
+
+
 def server_flags(profile: Profile) -> list[str]:
     """cfg.SERVER_FLAGS with the reasoning effort the profile's model knows."""
     flags = list(cfg.SERVER_FLAGS)
@@ -142,6 +147,8 @@ def swap_config(settings: Settings, llama_server, model, only: str | None = None
             "    proxy: http://127.0.0.1:${PORT}",
             f"    ttl: {ttl}",
         ]
+        if not p.attn_rot:
+            lines += ["    env:", f"      - {_yaml_str(ATTN_ROT_OFF)}"]
     return "\n".join(lines) + "\n"
 
 
@@ -385,14 +392,20 @@ def unavailable(settings: Settings, profile: Profile) -> str:
     if not cfg.find_llama_server(settings, profile.server_runtime):
         if profile.server_runtime == "prismml":
             return f"profile `{profile.name}` needs PrismML's llama.cpp; run `{fix}`"
+        if profile.server_runtime == "custom":
+            return (f"profile `{profile.name}` needs a llama-server of your own build (custom_server in "
+                    f"config.json, or BONSAI_CUSTOM_SERVER): {profile.weights.build_hint or 'none is set'}")
         return "llama-server not found; run `bonsai setup` (or `brew install llama.cpp`)"
     if not cfg.find_model(settings, profile.model):
         return f"{profile.weights.file} not found; run `{fix}` to download it"
-    need = profile.weights.min_build
-    if need and profile.server_runtime == "upstream":
-        build = _build(cfg.find_llama_server(settings, "upstream"))
+    if profile.server_runtime == "upstream":
+        mtp = "draft-mtp" in profile.spec_types
+        need = max(profile.weights.min_build, profile.weights.mtp_min_build if mtp else 0)
+        build = _build(cfg.find_llama_server(settings, "upstream")) if need else None
         if build and build < need:
-            return (f"{profile.weights.name} needs llama.cpp build {need} or later, this llama-server is "
+            what = (f"drafting with {profile.weights.name}'s MTP head" if mtp and need > profile.weights.min_build
+                    else profile.weights.name)
+            return (f"{what} needs llama.cpp build {need} or later, this llama-server is "
                     f"{build}; run `brew upgrade llama.cpp`")
     return ""
 
