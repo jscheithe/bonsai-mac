@@ -388,6 +388,17 @@ def cmd_code(a, s: Settings) -> int:
     return 1   # only reached if exec could not replace this process
 
 
+def _local_model(a) -> None:
+    """`-m qwen4` on code, task and eval run: that local model, for this command alone, as
+    BONSAI_MODEL=qwen4 would choose it (never saved; runs it starts inherit it). A cloud
+    model's id names its provider (anthropic/…), a local model's never does."""
+    if getattr(a, "model", None) not in cfg.FAMILIES:
+        return
+    if a.func in (cmd_code, cmd_task) or (a.func is cmd_eval and getattr(a, "eval_cmd", "") == "run"):
+        os.environ["BONSAI_MODEL"] = a.local_model = a.model
+        a.model = None
+
+
 def cmd_task(a, s: Settings) -> int:
     from .task import TaskOptions, run_task
     opts = TaskOptions(
@@ -587,7 +598,8 @@ def _eval_run(a, s: Settings, root: Path, unsafe: bool) -> int:
     def one(name: str, assume_yes: bool) -> int:
         if kinds[name] == "suite":
             return suites.run(root, name, s, list_only=a.dry_run, assume_yes=assume_yes, unsafe=unsafe,
-                              harness=a.harness or "", fresh=a.new, run_ref=a.pass_ref or "", verbose=a.verbose)
+                              harness=a.harness or "", fresh=a.new, run_ref=a.pass_ref or "", verbose=a.verbose,
+                              model_flag=getattr(a, "local_model", ""))
         return run.run(root, name, s, mode=a.mode or "multi", profile_name=a.profile or "",
                        variant=a.variant or "high", dry_run=a.dry_run, model=a.model or "",
                        max_minutes=a.max_minutes or 0, unsafe=unsafe, harness=a.harness or "", verbose=a.verbose,
@@ -664,7 +676,8 @@ class _Parser(argparse.ArgumentParser):
 PROFILE_HELP = ("local profile: lite, fast, long or max of the chosen model (bonsai model), model:profile "
                 "such as qwen4:fast, or a name from `bonsai profile` (default: {key} in config.json, "
                 "normally `{default}`)")
-MODEL_HELP = "a cloud model through Kilo instead of a local profile (see `kilo models`)"
+MODEL_HELP = ("the model: " + " or ".join(cfg.FAMILIES) + " for this command (default: `bonsai model`), "
+              "or a cloud model through Kilo, e.g. anthropic/claude-sonnet-4-5 (see `kilo models`)")
 EFFORT_HELP = "reasoning effort, e.g. low, medium or high (default high)"
 HARNESS_HELP = "the agent (default: config.json's \"harness\", else Pi if installed)"
 UNSAFE_HELP = "run without the harness's sandbox and the check sandbox (only in a VM or a throwaway account)"
@@ -839,14 +852,16 @@ def build_parser() -> argparse.ArgumentParser:
                                "  bonsai eval run parson-array-find -p long     # one run\n"
                                "  bonsai eval run 16g-defaults                  # a suite: start or continue\n"
                                "  bonsai eval run 16g-defaults --new            # a suite: a new pass now\n"
-                               "  bonsai eval run 16g-new-models 16g-hard -y    # one suite, then the next",
+                               "  bonsai eval run 16g-defaults -m qwen4         # a suite on Qwen4: a pass of its own\n"
+                               "  bonsai eval run 16g-variety 16g-hard -y       # one suite, then the next",
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     e.add_argument("name", metavar="problem|suite", nargs="+",
                    help="what to run (see `bonsai eval list`); several run one after another")
     e.add_argument("--mode", choices=("multi", "single"), default=None,
                    help="problem: multi is the bonsai task loop (default), single one agent session")
     e.add_argument("-p", "--profile", help="problem: local profile (default: problem.json's, else the task default)")
-    e.add_argument("-m", "--model", help="problem: " + MODEL_HELP)
+    e.add_argument("-m", "--model", help=MODEL_HELP + "; a suite takes " + " or ".join(cfg.FAMILIES)
+                   + ", for its lines without a model's profile (each model has passes of its own)")
     e.add_argument("--effort", dest="variant", metavar="LEVEL", default=None, help="problem: " + EFFORT_HELP)
     e.add_argument("--max-minutes", type=float,
                    help="problem: time limit for the whole run "
@@ -1072,6 +1087,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     ARGV[:] = argv
     args = parser.parse_args(argv)
+    _local_model(args)
     if passthrough:
         args.extra_args = passthrough
     if not getattr(args, "func", None):

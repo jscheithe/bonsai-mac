@@ -232,6 +232,20 @@ class CliTests(IsolatedTest):
         self.assertEqual(rc, 0)
         self.assertEqual(run.call_args[0][0].goal, "list the files")
 
+    def test_dash_m_takes_a_local_model_or_a_cloud_one(self):
+        import os
+        with mock.patch("bonsai.task.run_task", return_value=0) as run:
+            rc, out = self.capture(cli.main, ["task", "add a test", "-m", "qwen4", "-d", str(self.tmp)])
+        self.assertEqual(rc, 0, out)
+        opts, settings = run.call_args[0]
+        self.assertEqual((opts.model, settings.model), ("", "qwen4"))
+        self.assertEqual(settings.profile("fast").name, "qwen4-fast")
+        self.assertEqual(os.environ.pop("BONSAI_MODEL"), "qwen4")   # what its sessions inherit
+        with mock.patch("bonsai.task.run_task", return_value=0) as run:
+            self.capture(cli.main, ["task", "add a test", "-m", "openai/gpt-x", "-d", str(self.tmp)])
+        opts, settings = run.call_args[0]
+        self.assertEqual((opts.model, settings.model), ("openai/gpt-x", "bonsai"))
+
     def test_refuses_to_run_in_the_trash(self):
         trashed = Path("/Users/me/.Trash/bonsai 23.59.01")
         with mock.patch.object(Path, "cwd", return_value=trashed):

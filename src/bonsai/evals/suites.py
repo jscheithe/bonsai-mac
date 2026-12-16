@@ -510,6 +510,9 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
                     e.error = "needs Kilo's model list (is Kilo installed? `bonsai setup`)"
                 elif e.model not in known:
                     e.error = f"Kilo has no model `{e.model}` (sign in or add the provider; see `kilo models`)"
+            if e.model in cfg.FAMILIES:
+                e.error = (f"-m {e.model}: a line names a model's profile, e.g. -p {e.model}:fast; "
+                           f"`bonsai eval run SUITE -m {e.model}` runs the lines without one on it")
         except (EvalError, ValueError) as exc:
             e.error = str(exc)
         suite.entries.append(e)
@@ -1108,9 +1111,10 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
 
 def run(root: Path, name: str, settings: Settings, list_only: bool = False, assume_yes: bool = False,
         unsafe: bool = False, harness: str = "", fresh: bool = False,
-        run_ref: str = "", verbose: bool = False) -> int:
+        run_ref: str = "", verbose: bool = False, model_flag: str = "") -> int:
     """`bonsai eval run <suite>`: work through the latest unfinished pass, else a new one
-    (`fresh`: a new one anyway; `run_ref`: that pass). `list_only`: show it, start nothing."""
+    (`fresh`: a new one anyway; `run_ref`: that pass). `list_only`: show it, start nothing.
+    `model_flag`: the -m it was given (already in settings.model), to say when it changes nothing."""
     wanted = harness
     harness = line_harness(harness, settings)
     if list_only:   # show the latest pass (or --pass), never start one
@@ -1126,11 +1130,14 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
                     "an unfinished pass can be finished, no new one starts")
         if suite.todo and not (suite.retired and (suite.run is None or suite.run.status == "complete")):
             again = f" --pass {suite.run.id}" if run_ref and suite.run else ""
+            again += f" -m {model_flag}" if model_flag and not run_ref and follows_model(suite) else ""
             ui.hint(f"start or continue:  bonsai eval run {name}{again}"
                     + f"   (lines without --harness run on {suite.line_harness})")
         return 0
     probe = parse(root, name, settings, check_models=False, harness=harness)
     model = settings.model if follows_model(probe) else ""
+    if model_flag and not model:
+        ui.warn(f"-m {model_flag}: every line of {name} names its profile or model, so it runs as written")
     target, is_new = resolve_pass(root, name, ref=run_ref, fresh=fresh, model=model)
     if is_new and is_retired(root, name):
         note = _about(suite_file(root, name).read_text().splitlines())[:1]
@@ -1203,8 +1210,9 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
         return 1
     on = suite.settings.model if model or target.model else ""
     if on:
+        other = " or ".join(k for k in cfg.FAMILIES if k != on)
         ui.info(f"-p lite … max run on {cfg.FAMILIES[on].name} in this pass "
-                + ui.muted("(the other model: BONSAI_MODEL=… bonsai eval run, a pass of its own)"))
+                + ui.muted(f"(another model has passes of its own: bonsai eval run {name} -m {other})"))
     question = f"Start suite {name}" + (" in a new pass" if is_new else "") + \
                ("? Its cloud runs cost money." if cloud else "?")
     if sys.stdin.isatty() and not ui.confirm(question, default=not cloud, assume_yes=assume_yes):

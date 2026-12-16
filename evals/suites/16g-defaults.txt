@@ -3,11 +3,11 @@
 # `bonsai setup` recommends; the lines name it because with Kilo's larger
 # prompt the task default is `long`, not `fast`.
 #
-# Start or continue:  bonsai eval run 16g-defaults
+# Start or continue:  bonsai eval run 16g-defaults   (Qwen4's pass: add -m qwen4)
 # Progress:           bonsai eval list 16g-defaults
 # Share the results:  bonsai eval share   (see evals/README.md)
 #
-# Reboot first and keep other apps closed: `fast` wires ~13.3 GB, and swap and
+# Reboot first and keep other apps closed: `fast` wires ~12 GB, and swap and
 # compressed memory carry over between runs. Macs with more memory: copy this
 # file (say to 32g-defaults.txt) and add lines for the profiles your memory allows.
 
@@ -18,17 +18,19 @@ bench -p lite --sizes 4000,32000
 bench -p fast --sizes 4000,32000
 
 # 2. `bonsai code`'s default on the easy problem: one session on `lite`
-#    (q4_0 KV, 48K), as when you ask the agent for one function (~30-60 min).
+#    (48K, ~2 GB lighter than `fast`), as when you ask the agent for one
+#    function (~30-60 min).
 #    It ends at a full context instead of compacting (status `stopped`), so the
 #    4-hour limit only stops a session that is stuck, on a slow Mac too.
 parson-array-find --mode single -p lite --harness pi --no-compact --max-minutes 240
 
-# 3. `bonsai task`'s default (f16 KV, 48K) on the same problem: what the plan
+# 3. `bonsai task`'s default (`fast`, 48K) on the same problem: what the plan
 #    and its fresh sessions cost on a job one session handles (~45 min).
 parson-array-find -p fast --harness pi --max-minutes 90
 
 # 4. `bonsai task`'s default on the medium problem, the reference job: JSON
-#    Pointer get/set, 44 hidden tests (3.9 h on an M1 Pro; on `long` 5.9-8.5 h).
+#    Pointer get/set, 44 hidden tests (1.7 h on an M1 Pro with Bonsai's PTQ1_0;
+#    3.9 h on Q2_0 before it, 5.9-8.5 h on `long`).
 parson-json-pointer -p fast --harness pi --max-minutes 420
 
 # The hard problem (parson-json-patch, 124 hidden tests) takes longer than a

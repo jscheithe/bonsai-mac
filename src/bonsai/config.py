@@ -337,18 +337,23 @@ DOT = "·"
 # Wired: the highest of a benchmark's and an overnight task run's peaks, where both ran.
 # Every profile has an 8K output limit and a 2K reasoning budget: with 4K/1K, 13-25% of
 # steps at 25-40K context were cut off (debug-16g), with 2K 2-8%.
-# Bonsai on PTQ1_0: f16 for lite and fast, which decode 1.5-2x faster than q4_0 at the
+# Bonsai on PTQ1_0: f16 for fast, which decodes 1.5-2x faster than q4_0 at the
 # depths task sessions reach; q4_0 for the large windows. A GPU batch of 256 (-ub) shrinks
 # the compute buffers by ~0.8 GB at no cost in prefill on PTQ1_0 (54.7 against 54.5 tok/s):
-# fast's 64K wired 11.9 GB with it, 48K without it 10.9-11.8. lite's 11.0 is that estimate,
-# to be benchmarked. long wires little, its q4_0 cache being small, but slows down deep.
+# 64K wired 11.9 GB with it, 48K 11.7 (without it 10.9-11.8). lite's 9.6 is an estimate
+# (64K q4_0 wired 9.3-10.0), to be benchmarked. The q4_0 caches wire little but slow down deep.
 PROFILES: dict[str, Profile] = {
     p.name: p
     for p in (
-        Profile("lite", 49152, "f16", 8192, 2048, 11.0, "14.3 → 11.2 tok/s",
-                "leaves ~4 GB for a browser; tasks while you use the Mac", ubatch=256),
-        Profile("fast", 65536, "f16", 8192, 2048, 12.0, "14.5 → 9.1 tok/s",
-                "the task default: 64K at f16; close browsers and big apps", ubatch=256),
+        # fast was 64K for a day: the same JSON-pointer task took 4h15m there against 1h42m at
+        # 48K, its sessions ran to 59.6K at 9.5 tok/s and memory stayed at "warn", and the
+        # deeper window did not finish the hard task sooner (16g-profile-design, day 2). lite
+        # keeps the window (Kilo's prompt needs 48K) and saves ~2 GB on a q4_0 cache instead,
+        # as qwen4-lite does with more experts on the CPU; decode from the 64K q4_0 bench.
+        Profile("lite", 49152, "q4_0", 8192, 2048, 9.6, "13.0 → 7.0 tok/s",
+                "leaves ~6 GB for a browser; slower when deep", ubatch=256),
+        Profile("fast", 49152, "f16", 8192, 2048, 11.7, "14.6 → 10.2 tok/s",
+                "the task default: 48K at f16; close browsers and big apps", ubatch=256),
         Profile("long", 131072, "q4_0", 8192, 2048, 10.7, "13.0 → 4.6 tok/s",
                 "tasks that outgrow 64K; Kilo's task default; slow when full"),
         Profile("max", 196608, "q4_0", 8192, 2048, 12.7, "13.0 → 1.9 tok/s",
@@ -357,17 +362,19 @@ PROFILES: dict[str, Profile] = {
         # mapped files that share what memory is left, so fewer layers on the CPU is not
         # faster: 8 decoded at 17 tok/s against 10's 22, at "warn" pressure. 128K at f16 (14
         # layers) read 115 GB back from the SSD and crashed at 126K, 256K at q8_0 didn't load;
-        # long and max are estimates until benchmarked. Sampling: the model card's thinking
+        # at q4_0, 96K (14 layers) and 192K (18) stay near 11 GB and above 11 tok/s when full
+        # (16g-profile-design, day 2). Sampling: the model card's thinking
         # set (Bonsai's), with min_p 0.01 as Unsloth advises for its 2-bit and smaller files.
         Profile("qwen4-lite", 49152, "f16", 8192, 2048, 10.6, "20.6 → 13.4 tok/s",
                 "leaves ~5 GB; experts of 18 layers on the CPU", model="qwen4", cpu_moe=18, min_p=0.01),
         Profile("qwen4-fast", 49152, "f16", 8192, 2048, 12.2, "22.8 → 20.8 tok/s",
                 "the task default; experts of 10 layers on the CPU", model="qwen4", cpu_moe=10, min_p=0.01),
-        Profile("qwen4-long", 98304, "q4_0", 8192, 2048, 11.4, "not measured",
-                "96K, for Kilo; 14 layers on the CPU", experimental=True, model="qwen4", cpu_moe=14,
+        Profile("qwen4-long", 98304, "q4_0", 8192, 2048, 10.9, "15.7 → 14.9 tok/s",
+                "96K, Kilo's task default; experts of 14 layers on the CPU", model="qwen4", cpu_moe=14,
                 min_p=0.01),
-        Profile("qwen4-max", 196608, "q4_0", 8192, 2048, 11.0, "not measured",
-                "192K; 18 layers on the CPU", experimental=True, model="qwen4", cpu_moe=18, min_p=0.01),
+        Profile("qwen4-max", 196608, "q4_0", 8192, 2048, 11.2, "12.3 → 11.0 tok/s",
+                "192K; experts of 18 layers on the CPU", experimental=True, model="qwen4", cpu_moe=18,
+                min_p=0.01),
     )
 }
 
@@ -425,9 +432,10 @@ def profile_override(profiles: dict, name: str, over, use: str = "custom profile
     raise ValueError with `strict` (suite files, where a typo would skew a measurement)."""
     if not isinstance(over, dict) or not PROFILE_NAME.fullmatch(name or ""):
         raise ValueError(f"profile `{name}`: needs a lower-case name and a JSON object")
-    # A new profile: lite's settings with llama-server's own GPU batch, so a suite's profile
-    # means what it says whatever lite's batch is.
-    base = profiles.get(name) or replace(PROFILES["lite"], name=name, use=use, decode="–", ubatch=0)
+    # A new profile: 48K on an f16 cache with llama-server's own GPU batch (lite's values
+    # until December 2026), pinned so a suite's profile means what it says whatever lite is.
+    base = profiles.get(name) or replace(PROFILES["lite"], name=name, use=use, decode="–", ubatch=0,
+                                         context=49152, kv="f16", wired_gb=11.0)
     allowed = {}
     for key, value in over.items():
         if key not in Profile.__dataclass_fields__ or key == "name":

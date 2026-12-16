@@ -60,6 +60,9 @@ def resolve_target(settings: Settings, k: Path | None, profile: str = "", model:
         close = [m for m in sorted(known) if model.split("/")[-1] in m][:5]
         if close:
             ui.hint("did you mean: " + ", ".join(close))
+        if "/" not in model:
+            ui.hint("local models: " + ", ".join(cfg.FAMILIES) + "; a cloud model's id names its provider, "
+                    "e.g. anthropic/claude-sonnet-4-5")
         ui.hint("list them with: kilo models")
         raise SystemExit(1)
     if announce:

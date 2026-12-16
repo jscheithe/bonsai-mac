@@ -85,7 +85,7 @@ parson-json-pointer eval, and every line is bonsai's own output.</sub>
   Kilo in 1 of 2, in overlapping times (most of the time is the model's own writing).
 - **Speed over window for tasks.** With Pi, `bonsai task` runs on `fast`: 48K with an f16 cache,
   20–50% faster than the 4-bit cache at the depths sessions reach. It did the reference job in
-  2.2–3.9 h. It wires 13.3 GB; while you work on the Mac, use `-p lite`.
+  2.2–3.9 h. It wires about 11.7 GB; while you work on the Mac, use `-p lite`.
 - **One model in memory at a time.** [llama-swap](https://github.com/mostlygeek/llama-swap) loads
   the profile a request asks for (about 6 seconds) and unloads it when idle: model memory is
   wired, macOS can't swap it out, and two profiles wouldn't fit.

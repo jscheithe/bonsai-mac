@@ -17,6 +17,7 @@ int main(void) {
     JSON_Value *root, *empty, *needle, *missing, *nested;
     JSON_Array *arr, *none;
     size_t idx;
+    setvbuf(stdout, NULL, _IONBF, 0);   /* FAIL lines before a crash (a double free) still show */
     json_set_allocation_functions(count_malloc, count_free);
     root = json_parse_string("[1, \"two\", {\"a\": [1, 2]}, 1, null, [true, {\"b\": 2}], \"two\"]");
     arr = json_array(root);

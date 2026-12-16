@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **`-m qwen4`** runs one command on a model other than the chosen one:
+  `bonsai code -m qwen4`, `bonsai task -m qwen4`, and `bonsai eval run
+  16g-defaults -m qwen4`, which starts or continues that suite's Qwen4 pass
+  (suites accept no other option). `-m` still takes a cloud model, whose id
+  names its provider (`anthropic/…`). In a suite's lines a model's profile
+  is `-p qwen4:fast`.
+- **`fast` is 48K again**, at f16 with a GPU batch of 256 (11.7 GB, 14.6 →
+  10.2 tok/s at 43K): at 64K the medium problem took 4h15m against 1h42m at
+  48K, with sessions to 59.6K, twice the output and memory at "warn". `lite`
+  keeps 48K and saves ~2 GB on a q4_0 cache (~9.6 GB, 13.0 → 7.0 tok/s at
+  30K; to be benchmarked), as `qwen4-lite` does with experts on the CPU. `qwen4-long` (96K, 10.9 GB, 15.7 →
+  14.9 tok/s) is measured and no longer experimental; `qwen4-max` (192K, 11.2
+  GB, 12.3 → 11.0 tok/s) is measured and stays experimental, like `max`.
+- The parson hidden tests print their failures before a crash, and say when
+  the tests crashed (a double free used to show only as exit 133).
 - **Models and profiles are separate.** bonsai runs one of two models, each
   with four profiles: `lite`, `fast`, `long` and `max`. `bonsai model` lists
   them and `bonsai model qwen4` switches, after which `-p fast` means Qwen4's

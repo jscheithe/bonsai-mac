@@ -1222,6 +1222,33 @@ class SuiteTests(_EvalBase):
             rc, out = self.capture(cli.main, [*ev, "run", "nightly", "--dry-run"])
         self.assertTrue(suite_run.call_args.kwargs["list_only"])
 
+    def test_dash_m_names_the_local_model_of_a_suite_or_problem(self):
+        from bonsai import cli
+        ev = ["eval", "--evals", str(self.root)]
+        with mock.patch.object(self.suites, "run", return_value=0) as suite_run:
+            rc, out = self.capture(cli.main, [*ev, "run", "nightly", "-m", "qwen4", "-y"])
+        self.assertEqual(rc, 0, out)                   # the one option a suite takes
+        self.assertEqual(suite_run.call_args.args[2].model, "qwen4")
+        self.assertEqual(suite_run.call_args.kwargs["model_flag"], "qwen4")
+        self.assertEqual(Settings.load().model, "qwen4")     # for this command (and its runs) …
+        os.environ.pop("BONSAI_MODEL")
+        self.assertNotIn('"qwen4"', Settings.path().read_text() if Settings.path().exists() else "")
+        with mock.patch.object(evals.run, "run", return_value=0) as problem_run:
+            rc, out = self.capture(cli.main, [*ev, "run", "hello", "-m", "qwen4", "-p", "fast"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(problem_run.call_args.kwargs["model"], "")      # not a cloud model
+        self.assertEqual(problem_run.call_args.args[2].profile("fast").name, "qwen4-fast")
+        os.environ.pop("BONSAI_MODEL")
+        with mock.patch.object(evals.run, "run", return_value=0) as problem_run:
+            rc, out = self.capture(cli.main, [*ev, "run", "hello", "-m", "anthropic/claude-x"])
+        self.assertEqual(problem_run.call_args.kwargs["model"], "anthropic/claude-x")
+        self.assertNotIn("BONSAI_MODEL", os.environ)
+
+        (self.root / "suites" / "fixed.txt").write_text("hello --mode single -p long --harness pi\n"
+                                                         "hello --mode single -m qwen4 --harness pi\n")
+        suite = self.suites.parse(self.root, "fixed", Settings.load(), check_models=False)
+        self.assertIn("-p qwen4:fast", suite.entries[1].error)
+
     def test_eval_run_takes_several_names_and_runs_them_in_order(self):
         from bonsai import cli
         ev = ["eval", "--evals", str(self.root)]
@@ -1428,10 +1455,10 @@ class CollectionInRepoTests(IsolatedTest):
     def test_local_suite_lines_name_their_harness_and_time_limit_and_appear_once(self):
         # A pass takes the harness bonsai picks for lines without --harness, and a line
         # without --max-minutes gets 24 hours; a line in two suites runs twice in a clean
-        # round. 16g-new-models is a first look that repeats lines of the new models' suites.
+        # round. A -debug suite reruns lines of another suite, to see whether a result repeats.
         from bonsai.evals import suites
         settings = Settings.load()
-        repeats = ("16g-new-models",)
+        repeats = tuple(n for n in suites.names(self.ROOT) if n.endswith("-debug"))
         seen = {}
         for name in sorted(suites.names(self.ROOT), key=lambda n: n in repeats):
             for e in suites.parse(self.ROOT, name, settings, check_models=False).entries:
@@ -1442,7 +1469,7 @@ class CollectionInRepoTests(IsolatedTest):
                 if name not in repeats:
                     self.assertNotIn(e.key, seen, f"{name} and {seen.get(e.key)}: {e.text}")
                     seen[e.key] = name
-                elif name == "16g-new-models":     # so its runs compare with the full suites'
+                else:     # so its runs compare with the other suite's
                     self.assertIn(e.key, seen, f"{name} only repeats lines of other suites: {e.text}")
 
     def test_list_on_every_problem_and_suite(self):

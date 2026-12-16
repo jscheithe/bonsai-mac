@@ -14,3 +14,8 @@ cc -std=c99 -I. "$PROBLEM_DIR/check/pointer_test.c" "$tmp.o" -o "$tmp" || {
   exit 1
 }
 "$tmp"
+rc=$?
+if [ "$rc" -gt 128 ]; then
+  echo "FAIL: the tests crashed (signal $((rc - 128)), e.g. a double free); the FAIL lines above came before it"
+fi
+exit "$rc"

@@ -192,6 +192,7 @@ static void test_invalid(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);   /* FAIL lines before a crash (a double free) still show */
     json_set_allocation_functions(count_malloc, count_free);
     test_pointer();
     test_add();

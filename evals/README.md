@@ -170,8 +170,10 @@ on either model now.
 **One pass per model.** A suite's `-p lite` … `-p max` lines (and lines without
 `-p`) mean the chosen model's profiles (`bonsai model`), so each model gets passes
 of its own: `bonsai eval run 16g-defaults` continues Bonsai's pass, and
-`BONSAI_MODEL=qwen4 bonsai eval run 16g-defaults` starts or continues Qwen4's,
-whose id ends in `-qwen4`. Passes from before there were models ran on Bonsai
+`bonsai eval run 16g-defaults -m qwen4` starts or continues Qwen4's,
+whose id ends in `-qwen4` (`BONSAI_MODEL=qwen4` does the same for a whole shell).
+In a suite's own lines a model's profile is `-p qwen4:fast`; `-m` there is for
+cloud models. Passes from before there were models ran on Bonsai
 (Q2_0 at the windows of their time; each run records its file and window).
 
 The cloud suites cost money, need no local model and can run in a second

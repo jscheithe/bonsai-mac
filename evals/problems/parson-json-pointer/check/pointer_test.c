@@ -120,6 +120,7 @@ static void test_set(void) {
 }
 
 int main(void) {
+    setvbuf(stdout, NULL, _IONBF, 0);   /* FAIL lines before a crash (a double free) still show */
     json_set_allocation_functions(count_malloc, count_free);
     test_get();
     CHECK("memory: get frees everything", live_allocs == 0);

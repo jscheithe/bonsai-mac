@@ -70,8 +70,10 @@ calls, peak context, speed and what comes next. At the end a table lists every s
 <h2 id="models">Models and profiles</h2>
 <p>bonsai runs one of two models, and each has four profiles: <code>lite</code>, <code>fast</code>, <code>long</code>
 and <code>max</code>. <code>bonsai model</code> lists the models and <code>bonsai model qwen4</code> switches; from then
-on <code>-p fast</code> means Qwen4's fast. <code>-p qwen4:fast</code> picks another model's profile once, and
-<code>BONSAI_MODEL=qwen4</code> does it for one shell.</p>
+on <code>-p fast</code> means Qwen4's fast. <code>-m qwen4</code> runs one command on the other model (<code>bonsai task -m qwen4</code>,
+<code>bonsai eval run 16g-defaults -m qwen4</code>), <code>-p qwen4:fast</code> picks one of its profiles, and
+<code>BONSAI_MODEL=qwen4</code> chooses it for one shell. A cloud model's id names its provider
+(<code>-m anthropic/claude-sonnet-4-5</code>), so <code>-m</code> takes both.</p>
 <table><thead><tr><th>model</th><th>file</th><th>runs on</th><th></th></tr></thead><tbody>
 <tr><td><code>bonsai</code></td><td>Ternary Bonsai 2.5 27B, PTQ1_0 (6.0 GB)</td><td>PrismML's llama.cpp</td><td>the default</td></tr>
 <tr><td><code>qwen4</code></td><td>Qwen4 35B-A3B, UD-IQ2_XXS (23.4 GB in two files)</td><td>llama.cpp b12969+</td><td>about twice as fast; experimental</td></tr>
@@ -79,9 +81,9 @@ on <code>-p fast</code> means Qwen4's fast. <code>-p qwen4:fast</code> picks ano
 
 <h3 id="profiles">Bonsai's profiles</h3>
 <table><thead><tr><th>profile</th><th>context</th><th>KV cache</th><th>wired memory</th><th>decode</th><th>use</th></tr></thead><tbody>
-<tr><td><code>lite</code></td><td>48K</td><td>f16</td><td>~11.0 GB (estimate)</td><td>14.3 → 11.2 tok/s</td><td>default for <code>bonsai code</code>; leaves room for a browser</td></tr>
-<tr><td><code>fast</code></td><td>64K</td><td>f16</td><td>~12.0 GB</td><td>14.5 → 9.1 tok/s</td><td>default for <code>bonsai task</code> with Pi; close browsers and other big apps</td></tr>
-<tr><td><code>long</code></td><td>128K</td><td>q4_0</td><td>~10.7 GB</td><td>13.0 → 4.6 tok/s</td><td>tasks that outgrow 64K; the task default with Kilo; slow when full</td></tr>
+<tr><td><code>lite</code></td><td>48K</td><td>q4_0</td><td>~9.6 GB (estimate)</td><td>13.0 → 7.0 tok/s</td><td>default for <code>bonsai code</code>; leaves room for a browser, slower when deep</td></tr>
+<tr><td><code>fast</code></td><td>48K</td><td>f16</td><td>~11.7 GB</td><td>14.6 → 10.2 tok/s</td><td>default for <code>bonsai task</code> with Pi; close browsers and other big apps</td></tr>
+<tr><td><code>long</code></td><td>128K</td><td>q4_0</td><td>~10.7 GB</td><td>13.0 → 4.6 tok/s</td><td>tasks that outgrow 48K; the task default with Kilo; slow when full</td></tr>
 <tr><td><code>max</code></td><td>192K</td><td>q4_0</td><td>~12.7 GB</td><td>13.0 → 1.9 tok/s</td><td>experimental: the largest window, very slow when full</td></tr>
 </tbody></table>
 
@@ -89,14 +91,14 @@ on <code>-p fast</code> means Qwen4's fast. <code>-p qwen4:fast</code> picks ano
 <table><thead><tr><th>profile</th><th>context</th><th>experts on the CPU</th><th>wired memory</th><th>decode</th><th>use</th></tr></thead><tbody>
 <tr><td><code>qwen4-lite</code></td><td>48K f16</td><td>18 layers</td><td>~10.6 GB</td><td>20.6 → 13.4 tok/s</td><td><code>lite</code>: leaves ~5 GB</td></tr>
 <tr><td><code>qwen4-fast</code></td><td>48K f16</td><td>10 layers</td><td>~12.2 GB</td><td>22.8 → 20.8 tok/s</td><td><code>fast</code>: the task default</td></tr>
-<tr><td><code>qwen4-long</code></td><td>96K q4_0</td><td>14 layers</td><td>~11.4 GB (estimate)</td><td>not measured</td><td><code>long</code>: experimental</td></tr>
-<tr><td><code>qwen4-max</code></td><td>192K q4_0</td><td>18 layers</td><td>~11.0 GB (estimate)</td><td>not measured</td><td><code>max</code>: experimental</td></tr>
+<tr><td><code>qwen4-long</code></td><td>96K q4_0</td><td>14 layers</td><td>~10.9 GB</td><td>15.7 → 14.9 tok/s</td><td><code>long</code>: the task default with Kilo</td></tr>
+<tr><td><code>qwen4-max</code></td><td>192K q4_0</td><td>18 layers</td><td>~11.2 GB</td><td>12.3 → 11.0 tok/s</td><td><code>max</code>: experimental</td></tr>
 </tbody></table>
 <p>Wired memory is the higher of a benchmark's and a task run's peak on a 16 GB M1 Pro; decode is from a 4K
 prompt to the deepest one measured. Every profile lets a step generate 8K tokens with at most 2K of reasoning.</p>
 <p><strong>Which one for a task.</strong> An f16 cache decodes 1.5–2 times as fast as q4_0 at the depths task
-sessions reach, so <code>lite</code> and <code>fast</code> use it, and only the large windows pay for theirs with
-q4_0. A task that outgrows its window is ended and resumed from its checkpoint in a fresh session, and a session
+sessions reach, so <code>fast</code> uses it; <code>lite</code> has the same window on q4_0, ~2 GB lighter, and the
+large windows pay for theirs with q4_0 too. A task that outgrows its window is ended and resumed from its checkpoint in a fresh session, and a session
 is told to wrap up at 80% of its window. With Kilo the default is <code>long</code>, because Kilo's own prompt takes
 too much of a smaller window. On Qwen4, fewer expert layers on the CPU is not faster: its n-gram table and the
 experts on the CPU are read from the SSD and share what memory is left, and 8 layers decoded at 17 tok/s where 10

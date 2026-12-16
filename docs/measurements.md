@@ -480,7 +480,8 @@ profile a larger window.
 | cell | context | cache | decode | wired |
 |---|---:|---|---|---:|
 | 48K f16 | 48K | f16 | 14.3 → 11.2 at 30K | 10.9-11.8 |
-| 64K f16, GPU batch 256 (`fast`) | 64K | f16 | 14.5 → 11.3 at 30K → 9.1 at 58K | 11.8-12.0 |
+| 48K f16, GPU batch 256 (`fast`) | 48K | f16 | 14.6 → 11.3 at 30K → 10.2 at 43K | 10.8-11.7 |
+| 64K f16, GPU batch 256 | 64K | f16 | 14.5 → 11.3 at 30K → 9.1 at 58K | 11.8-12.0 |
 | 64K q4_0 | 64K | q4_0 | 13.0 → 7.0 at 30K → 4.7 at 58K | 9.3-10.0 |
 | 128K q4_0 (`long`) | 128K | q4_0 | 13.0 → 4.6 at 60K | 10.6-10.7 |
 | 192K q4_0 (`max`) | 192K | q4_0 | 13.0 → 2.8 at 113K → 1.9 at 178K | 12.0-12.6 |
@@ -506,7 +507,30 @@ to 54K), as on upstream (see [Decode speed by KV type](#decode-speed-by-kv-type-
 Fewer layers on the CPU is not faster once memory runs short: the experts on
 the CPU and the n-gram table are mapped files, and they are what macOS evicts.
 10 layers at 48K is the sweet spot; long and max need a q4_0 cache and more
-layers on the CPU (`qwen4-long`, `qwen4-max`: estimates until benchmarked).
+layers on the CPU. On the second day those held up:
+
+| cell | decode | wired | read back from SSD |
+|---|---|---:|---|
+| 96K q4_0, 14 layers (`qwen4-long`) | 15.7 / 14.3 → 14.9 at 88K | 10.9 | ~1.5 GB |
+| 192K q4_0, 18 layers (`qwen4-max`) | 12.3 / 11.4 → 11.0 at 178K | 11.1-11.2 | |
+
+**Task runs, second day** (the medium problem, `parson-json-pointer`, Pi):
+
+| profile | result | time | sessions | peak context | output tokens | decode at depth | wired |
+|---|---|---|---:|---:|---:|---|---:|
+| PTQ1_0 64K f16 | 44/44, hidden tests pass | 4h15m | 6 (1 full) | 59.6K | 113K | 9.6 at 48-64K | 12.4, "warn" |
+| PTQ1_0 48K f16 (now `fast`) | 44/44, hidden tests pass | 1h42m | 5 | 34.7K | 54K | 11.0 at 32-40K | 11.5 |
+| `qwen4-lite` | make test 448/448; hidden tests crash | 1h13m | 6 | | | 17.2 | 11.1 |
+
+At 64K, T1 took 1h00m (36m at 48K) and the last task 2h28m over two sessions
+(7.5m at 48K): its new tests crashed, and the session debugged that up to a
+full window at 9.5 tok/s, then the next one again for an hour. One bad task is
+partly luck, but the deeper window made it dearer (later nudge, slower decode,
+13 of 176 steps at the reasoning budget against 7 of 87) and kept memory at
+"warn" with ~1 GB free, and nothing finished sooner for it: `fast` went back to
+48K. `lite` keeps 48K (Kilo's prompt needs it) on a q4_0 cache, ~2 GB lighter
+and slower when deep. Qwen4's crash was a real bug: setting a missing key
+added it instead of failing, so the tree owned a value the caller then freed.
 
 ## Ornith 35B-A3B (dropped)
 
