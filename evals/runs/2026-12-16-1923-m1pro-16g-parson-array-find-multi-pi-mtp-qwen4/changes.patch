@@ -1,0 +1,135 @@
+diff --git a/parson.c b/parson.c
+index d0bbee0..fa16221 100644
+--- a/parson.c
++++ b/parson.c
+@@ -1565,6 +1565,22 @@ JSON_Value * json_array_get_wrapping_value(const JSON_Array *array) {
+     return array->wrapping_value;
+ }
+ 
++int json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index) {
++    size_t i = 0;
++    if (array == NULL || value == NULL) {
++        return 0;
++    }
++    for (i = 0; i < json_array_get_count(array); i++) {
++        if (json_value_equals(json_array_get_value(array, i), value)) {
++            if (index != NULL) {
++                *index = i;
++            }
++            return 1;
++        }
++    }
++    return 0;
++}
++
+ /* JSON Value API */
+ JSON_Value_Type json_value_get_type(const JSON_Value *value) {
+     return value ? value->type : JSONError;
+diff --git a/parson.h b/parson.h
+index ee92be0..d3ed0a4 100644
+--- a/parson.h
++++ b/parson.h
+@@ -210,6 +210,12 @@ int           json_array_get_boolean(const JSON_Array *array, size_t index); /*
+ size_t        json_array_get_count  (const JSON_Array *array);
+ JSON_Value  * json_array_get_wrapping_value(const JSON_Array *array);
+ 
++/* Finds the first element in array equal to value (according to json_value_equals).
++ * Returns 1 and writes the index of the first match to *index (if index is not NULL),
++ * 0 otherwise and leaves *index unchanged. Returns 0 if array or value is NULL.
++ * Does not modify array or value. */
++int json_array_find(const JSON_Array *array, const JSON_Value *value, size_t *index);
++
+ /* Frees and removes value at given index, does nothing and returns JSONFailure if index doesn't exist.
+  * Order of values in array may change during execution.  */
+ JSON_Status json_array_remove(JSON_Array *array, size_t i);
+diff --git a/tests.c b/tests.c
+index 2dcfc4c..91bb195 100644
+--- a/tests.c
++++ b/tests.c
+@@ -70,6 +70,7 @@ void test_failing_allocations(void);
+ void test_custom_number_format(void);
+ void test_custom_number_serialization_function(void);
+ void test_object_clear(void);
++void test_json_array_find(void); /* Test json_array_find */
+ 
+ void print_commits_info(const char *username, const char *repo);
+ void persistence_example(void);
+@@ -142,6 +143,7 @@ int tests_main(int argc, char *argv[]) {
+     test_custom_number_format();
+     test_custom_number_serialization_function();
+     test_object_clear();
++    test_json_array_find();
+ 
+     printf("Tests failed: %d\n", g_tests_failed);
+     printf("Tests passed: %d\n", g_tests_passed);
+@@ -943,3 +945,70 @@ static void failing_free(void *ptr) {
+     }
+     free(ptr);
+ }
++
++void test_json_array_find(void) {
++    JSON_Value *val = json_parse_string("[1, 2, 3, 2]");
++    JSON_Array *arr = val != NULL ? json_array(val) : NULL;
++    JSON_Value *one = json_parse_string("1");
++    JSON_Value *two = json_parse_string("2");
++    JSON_Value *nine = json_parse_string("9");
++    JSON_Value *empty = json_parse_string("[]");
++    JSON_Array *empty_arr = empty != NULL ? json_array(empty) : NULL;
++    size_t idx = 12345;
++
++    TEST(val != NULL);
++    TEST(json_array_find(arr, one, &idx) == 1);
++    TEST(idx == 0); /* match at the first position */
++
++    idx = 12345;
++    TEST(json_array_find(arr, two, &idx) == 1);
++    TEST(idx == 1); /* first of several matches, middle of the array */
++
++    idx = 12345;
++    TEST(json_array_find(empty_arr, two, &idx) == 0);
++    TEST(idx == 12345); /* empty array: no match */
++
++    idx = 12345;
++    TEST(json_array_find(arr, nine, &idx) == 0);
++    TEST(idx == 12345); /* *index left unchanged when nothing matches */
++
++    TEST(json_array_find(arr, two, NULL) == 1); /* NULL index is allowed */
++    TEST(json_array_find(NULL, two, &idx) == 0);
++    TEST(json_array_find(arr, NULL, &idx) == 0);
++
++    {
++        JSON_Value *outer = json_parse_string("[{\"a\": [1, 2], \"b\": \"x\"}, 3]");
++        JSON_Array *outer_arr = outer != NULL ? json_array(outer) : NULL;
++        JSON_Value *target = json_parse_string("{\"a\": [1, 2], \"b\": \"x\"}");
++        JSON_Value *nested_diff = json_parse_string("{\"a\": [1, 3], \"b\": \"x\"}");
++        JSON_Value *array_diff = json_parse_string("[[1, 3]]");
++        JSON_Value *inner_target = json_parse_string("[1, 2]");
++
++        TEST(outer != NULL && target != NULL && nested_diff != NULL);
++        TEST(array_diff != NULL && inner_target != NULL);
++
++        idx = 12345;
++        TEST(json_array_find(outer_arr, target, &idx) == 1);
++        TEST(idx == 0); /* equal nested object and array match */
++
++        idx = 12345;
++        TEST(json_array_find(outer_arr, nested_diff, &idx) == 0);
++        TEST(idx == 12345); /* nested object with a differing element */
++
++        idx = 12345;
++        TEST(json_array_find(outer_arr, array_diff, &idx) == 0);
++        TEST(idx == 12345); /* nested array with a differing element */
++
++        json_value_free(outer);
++        json_value_free(target);
++        json_value_free(nested_diff);
++        json_value_free(array_diff);
++        json_value_free(inner_target);
++    }
++
++    json_value_free(val);
++    json_value_free(empty);
++    json_value_free(one);
++    json_value_free(two);
++    json_value_free(nine);
++}
