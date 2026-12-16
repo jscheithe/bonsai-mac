@@ -147,7 +147,7 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
     why = server.unavailable(settings, profile)    # the server leaves it out: say why, not "not found"
     if why:
         ui.fail(why)
-        return [Sample(profile.name, profile.context, kv_text(profile), 0, error=why)]
+        return [Sample(profile.name, profile.context, kv_text(profile), 0, error=why.splitlines()[0])]
     server.unload_all(settings)
     time.sleep(2)
     with ui.Spinner(f"{profile.name}: loading {profile.model_id}") as sp:

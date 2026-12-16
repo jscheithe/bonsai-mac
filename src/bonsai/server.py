@@ -393,8 +393,9 @@ def unavailable(settings: Settings, profile: Profile) -> str:
         if profile.server_runtime == "prismml":
             return f"profile `{profile.name}` needs PrismML's llama.cpp; run `{fix}`"
         if profile.server_runtime == "custom":
-            return (f"profile `{profile.name}` needs a llama-server of your own build (custom_server in "
-                    f"config.json, or BONSAI_CUSTOM_SERVER): {profile.weights.build_hint or 'none is set'}")
+            how = cfg.build_text(profile.weights)
+            return (f"profile `{profile.name}` needs a llama-server of your own build (custom_server)."
+                    + (f"\n    {how}" if how else ""))
         return "llama-server not found; run `bonsai setup` (or `brew install llama.cpp`)"
     if not cfg.find_model(settings, profile.model):
         return f"{profile.weights.file} not found; run `{fix}` to download it"

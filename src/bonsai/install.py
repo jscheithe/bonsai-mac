@@ -566,8 +566,8 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
             ui.warn("no llama-server of your own build (custom_server in config.json)"
                     + (f"; {need[0].label} needs one" if need else ""))
             for m in need:
-                if m.build_hint:
-                    ui.hint(m.build_hint)
+                for line in cfg.build_text(m, indent="").splitlines():
+                    ui.hint(line)
 
     swap_bin = cfg.find_llama_swap(settings)
     if not swap_bin and brew_install("llama-swap", assume_yes):

@@ -91,8 +91,12 @@ class CustomRuntimeTests(IsolatedTest):
         self.assertEqual(m.sha256, "100ba4d5f1bcc919d419416a03ae137d26d902785e11f52207d28cbfbf97c637")
         self.assertEqual(m.size, 23_550_832_512)
         self.assertEqual(m.server_args, cfg.MODELS["qwen4"].server_args)   # the n-gram table on the SSD
-        self.assertIn(cfg.PRISMML_QWEN4_COMMIT, m.build_hint)
-        self.assertIn("custom_server", m.build_hint)
+        self.assertIn(f"git checkout {cfg.PRISMML_QWEN4_COMMIT}", m.build_steps)
+        lines = cfg.build_text(m).splitlines()
+        self.assertTrue(lines[0].startswith("Build PrismML's llama.cpp"))
+        self.assertEqual(lines[1:1 + len(m.build_steps)], ["      " + s for s in m.build_steps])  # one a line
+        self.assertIn('"custom_server": "~/src/llama.cpp-prism-qwen4/build/bin/llama-server"', lines[-1])
+        self.assertEqual(cfg.build_text(cfg.MODELS["qwen4"]), "")
 
     def test_a_profile_runs_it_only_on_that_build(self):
         p = cfg.profile_override({}, "az", {"model": "aitherzeal"}, strict=True)
@@ -125,8 +129,8 @@ class CustomRuntimeTests(IsolatedTest):
         s = Settings.load()
         p = cfg.profile_override({}, "az", {"model": "aitherzeal"}, strict=True)
         why = server.unavailable(s, p)
-        self.assertIn("a llama-server of your own build", why)
-        self.assertIn(cfg.PRISMML_QWEN4_COMMIT, why)
+        self.assertIn("a llama-server of your own build", why.splitlines()[0])
+        self.assertIn(f"      git checkout {cfg.PRISMML_QWEN4_COMMIT}", why.splitlines())
         s.custom_server = str(self.exe())
         with mock.patch.object(cfg, "find_model", return_value=Path("/m/az.gguf")):
             self.assertEqual(server.unavailable(s, p), "")

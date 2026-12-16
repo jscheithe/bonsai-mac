@@ -38,7 +38,7 @@ PRISMML_SHA256 = "374fed1bdc94e078476e3c4eb9d83a2747cec2c132e591d41292141a8da80a
 PRISMML_SIZE = 13_241_355
 PRISMML_URL = f"https://github.com/PrismML-Eng/llama.cpp/releases/download/{PRISMML_RELEASE}/{PRISMML_ASSET}"
 # "custom": a llama-server you built yourself, named by the custom_server setting; for a file
-# that neither release loads yet (a model's build_hint says which source to build).
+# that neither release loads yet (a model's build_steps say how to build it; build_text).
 RUNTIMES = ("upstream", "prismml", "custom")   # llama.cpp as Homebrew ships it; PrismML's build of it
 
 # Speculative decoding (a profile's "spec"): llama-server's --spec-type values bonsai knows.
@@ -82,7 +82,8 @@ class Model:
     mtp_min_build: int = 0        # the oldest upstream build whose drafting with that head is right
     mtp_draft: int = MTP_DRAFT_MAX     # draft-mtp defaults for this model: most tokens a draft,
     mtp_p_min: float = MTP_DRAFT_P_MIN  # and the probability below which a drafted token is dropped
-    build_hint: str = ""          # runtime "custom": which llama.cpp to build for it, and how
+    build_hint: str = ""          # runtime "custom": which llama.cpp to build for it (build_text),
+    build_steps: tuple = ()       # and the shell commands that build it, one a line
 
     @property
     def url(self) -> str:
@@ -111,8 +112,9 @@ def _bonsai(key: str, packing: str, sha256: str, size: int, runtime: str, mtp: b
 # guide); its derivatives keep the same table.
 QWEN4_SERVER_ARGS = ("-ot", "per_layer_token_embd=CPU", "--load-mode", "mmap", "--lazy-mode", "on")
 # PrismML's port of upstream's Qwen4 support (branch codex/qwen4-upstream-20261204, not in a
-# release yet): what AitherZeal needs, built by hand (MODELS["aitherzeal"].build_hint).
+# release yet): what AitherZeal needs, built by hand (MODELS["aitherzeal"].build_steps).
 PRISMML_QWEN4_COMMIT = "938a15ff9e26e2d016cb4310bdfa8eddda72f7cc"
+CUSTOM_SRC = "~/src/llama.cpp-prism-qwen4"   # where build_steps put it
 
 # Same commit as MODEL_REVISION. PTQ1_0 is the tightest packing (1.68 GB less than Q2_0),
 # PQ2_0 the one PrismML's demo uses on Metal; both need PrismML's build. The -mtp files add
@@ -170,13 +172,25 @@ MODELS: dict[str, Model] = {m.key: m for m in (
           revision="86133022ac0c874706012520e2c2a85e201efa12",
           name="AitherZeal 35B-A3B", short="AitherZeal 35B-A3B", template="", kv_kib=20, moe_layers=40,
           expert_gib=0.20, family="qwen4", effort="high", server_args=QWEN4_SERVER_ARGS,
-          build_hint=("build PrismML's llama.cpp at the commit that ported Qwen4 (PTQ1_0 on Metal and "
-                      "Qwen4's tokenizer): git clone https://github.com/PrismML-Eng/llama.cpp "
-                      "~/src/llama.cpp-prism-qwen4 && cd ~/src/llama.cpp-prism-qwen4 && git checkout "
-                      f"{PRISMML_QWEN4_COMMIT} && cmake -B build -DLLAMA_CURL=OFF && cmake --build build "
-                      "-j --target llama-server; then set \"custom_server\" in ~/.config/bonsai/config.json "
-                      "to ~/src/llama.cpp-prism-qwen4/build/bin/llama-server")),
+          build_hint="PrismML's llama.cpp at its Qwen4 port",
+          build_steps=(f"git clone https://github.com/PrismML-Eng/llama.cpp {CUSTOM_SRC}",
+                       f"cd {CUSTOM_SRC}",
+                       f"git checkout {PRISMML_QWEN4_COMMIT}",
+                       "cmake -B build -DLLAMA_CURL=OFF",
+                       "cmake --build build -j --target llama-server")),
 )}
+def build_text(m: Model, indent: str = "    ") -> str:
+    """How to build the llama-server a runtime "custom" model needs: a sentence, then one
+    command a line, then the setting that names the result (for ui.fail / ui.hint)."""
+    if not m.build_steps:
+        return ""
+    server = f"{CUSTOM_SRC}/build/bin/llama-server"
+    return "\n".join([f"Build {m.build_hint or 'a llama-server that loads it'} (~10 min):"]
+                      + [indent + "  " + s for s in m.build_steps]
+                      + [indent + 'then add to ~/.config/bonsai/config.json (or set BONSAI_CUSTOM_SERVER):',
+                         indent + f'  "custom_server": "{server}"'])
+
+
 # The file a profile loads unless it names another: PTQ1_0, the smallest packing. It decodes
 # 7% slower than PQ2_0 but wires 1.2 GB less, which buys a larger window in every profile
 # (16g-profile-design, docs/measurements.md). Q2_0 ("bonsai") is the upstream-only file.
@@ -524,7 +538,7 @@ class Settings:
     task_profile: str = ""      # empty: DEFAULT_TASK_PROFILE, or KILO_TASK_PROFILE on Kilo
     harness: str = DEFAULT_HARNESS  # "auto", "pi" or "kilo"
     prismml_server: str = ""    # PrismML's llama-server; empty = the one `bonsai setup` downloads
-    custom_server: str = ""     # a llama-server you built, for runtime "custom" (a model's build_hint)
+    custom_server: str = ""     # a llama-server you built, for runtime "custom" (build_text says how)
     idle_unload_minutes: int = 60
     status_minutes: int = 10     # a status line during long sessions (speed, context, memory); 0 = off
     profiles: dict[str, Profile] = field(default_factory=lambda: dict(PROFILES))
