@@ -25,6 +25,7 @@ profile lite-pq2 {"context": 49152, "kv": "q4_0", "wired_gb": 10.2, "model": "bo
 profile fast-pq2 {"context": 49152, "kv": "f16", "wired_gb": 12.9, "model": "bonsai-pq2", "use": "fast on PQ2_0"}
 profile long-pq2 {"context": 98304, "kv": "q4_0", "wired_gb": 11.8, "model": "bonsai-pq2", "use": "long on PQ2_0"}
 profile max-pq2 {"context": 131072, "kv": "q4_0", "wired_gb": 13.0, "model": "bonsai-pq2", "experimental": true, "use": "max on PQ2_0"}
+profile q8-pq2 {"context": 65536, "kv": "q8_0", "wired_gb": 11.2, "model": "bonsai-pq2", "experimental": true, "use": "PQ2_0 with a q8_0 cache, a benchmark"}
 
 profile lite-ptq1 {"context": 65536, "kv": "q4_0", "wired_gb": 9.9, "model": "bonsai-ptq1", "use": "lite on PTQ1_0, 64K"}
 profile fast64-ptq1 {"context": 65536, "kv": "f16", "wired_gb": 11.9, "ubatch": 256, "model": "bonsai-ptq1", "use": "fast64 on PTQ1_0"}
@@ -39,11 +40,14 @@ profile max-qwen4 {"context": 262144, "kv": "q8_0", "wired_gb": 13.2, "model": "
 #    profile is meant to be used that deep; max is mostly about whether it fits.
 bench -p lite-pq2 --sizes 4000,16000,32000,46000
 bench -p long-pq2 --sizes 4000,64000
-bench -p max-pq2 --sizes 4000
+bench -p max-pq2 --sizes 4000,120000
+bench -p q8-pq2 --sizes 4000,15000,30000,43000,58000
+
 bench -p lite-ptq1 --sizes 4000,32000,62000
 bench -p fast64-ptq1 --sizes 4000,16000,32000,62000
 bench -p long-ptq1 --sizes 4000,64000
-bench -p max-ptq1 --sizes 4000
+bench -p max-ptq1 --sizes 4000,120000,190000
+
 bench -p fast-qwen4 --sizes 4000,16000,32000,46000
 bench -p long-qwen4 --sizes 4000,64000,126000
 bench -p max-qwen4 --sizes 4000,128000,250000
