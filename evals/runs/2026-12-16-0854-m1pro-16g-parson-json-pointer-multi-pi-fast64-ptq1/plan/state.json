@@ -1,0 +1,143 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nImplement RFC 6901 JSON Pointer support and add it to the public API:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);\n\nRequired semantics:\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\";\n  \"-\" is invalid for get and set.\n- get returns a borrowed pointer into root, or NULL if the path is missing,\n  malformed, or traversal reaches a scalar.\n- set replaces the existing value at the path and frees the old value. It must not\n  create missing containers. It returns 1 on success and 0 for root \"\", malformed\n  pointers, missing paths, or a non-container parent. On success new_value becomes\n  owned by the tree; on failure the caller still owns it.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan of at most 10 lines naming the functions/files you\n   will change.\n2. Implement, then add tests to tests.c covering: root, nested object, empty key,\n   ~0, ~1, invalid ~ escape, array index, leading zero, \"-\", out of range, scalar\n   traversal, set success, set missing parent, set root, and ownership on failure.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about. ",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-16T07:54:40Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "4 tasks",
+        "time": "2026-12-16T08:10:06Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "declare pointer API in parson.h; implement json_value_get_pointer + static token decode/index helpers; first smoke test in tests.c, registered in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "read ~250 lines; two declarations, one ~150-line function with two small static helpers; one smoke test",
+      "files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.h:160-274",
+        "parson.c:1568-1730",
+        "parson.c:412-427",
+        "tests.c:100-154",
+        "tests.c:388-522"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "398 passed, 0 failed; get_pointer implemented + smoke test registered",
+        "time": "2026-12-16T09:10:42Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "get_pointer tests: root, nested object, empty key, ~0, ~1, invalid ~ escape, array index, leading zero, \"-\", out of range, scalar traversal",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one test group in tests.c, ~15 assertions",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:100-154",
+        "tests.c:388-522"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "398 passed, 0 failed; all T2 cases covered by test_suite_13 (written in T1), verified running and green",
+        "time": "2026-12-16T09:22:11Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "implement json_value_set_pointer (no create, replace + free old, ownership rules); first smoke test in tests.c, registered in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "read ~150 lines; one ~80-line function reusing T1 helpers; one smoke test",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:1568-1730",
+        "parson.c:1900-2010",
+        "tests.c:100-154",
+        "tests.c:388-522"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "410 passed, 0 failed; set_pointer implemented (no create, replace + free old, ownership rules) + registered smoke test test_suite_14",
+        "time": "2026-12-16T09:39:17Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "set_pointer tests: success, missing parent, set root, non-container parent, ownership on failure; full check",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one test group in tests.c, ~15 assertions; full build",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:100-154",
+        "tests.c:388-522"
+      ],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "443 passed, 0 failed on test, testcpp and test_hash_collisions; all set_pointer cases covered (success, missing parent, set root, non-container parent, ownership on failure)",
+        "time": "2026-12-16T12:08:57Z"
+      }
+    }
+  ],
+  "last_result": "443 passed, 0 failed on test, testcpp and test_hash_collisions; all set_pointer cases covered (success, missing parent, set root, non-container parent, ownership on failure)"
+}

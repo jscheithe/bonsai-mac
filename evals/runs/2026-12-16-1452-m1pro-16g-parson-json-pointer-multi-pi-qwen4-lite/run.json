@@ -1,0 +1,122 @@
+{
+  "id": "2026-12-16-1452-m1pro-16g-parson-json-pointer-multi-pi-qwen4-lite",
+  "problem": "parson-json-pointer",
+  "mode": "multi",
+  "harness": "pi",
+  "profile": "qwen4-lite",
+  "model": "bonsai/bonsai-qwen4-lite",
+  "local": true,
+  "context": 49152,
+  "kv": "f16",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 420.0,
+  "repo": "https://github.com/kgabis/parson.git",
+  "commit": "ec53fb6",
+  "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
+  "started": "2026-12-16T14:52:14",
+  "status": "complete",
+  "bonsai": "0.6.0",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "12977 (1579b0254)",
+  "cpu_moe": 18,
+  "suite": "16g-profile-design",
+  "suite_entry": "parson-json-pointer --mode multi -p qwen4-lite --max-minutes 420 --harness pi",
+  "suite_run": "2026-12-15-2049-m1pro-16g",
+  "finished": "2026-12-16T16:05:48",
+  "seconds": 4415,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 6,
+    "failed_sessions": 0,
+    "seconds": 4402,
+    "tools": 102,
+    "tool_errors": 1,
+    "input_tokens": 87232,
+    "cache_read_tokens": 1400305,
+    "output_tokens": 49411,
+    "cost": 0,
+    "peak_context": 35006,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 161,
+    "tasks_done": "6/6",
+    "avg_tok_per_s": 16.17,
+    "peak_wired_gb": 11.07,
+    "min_available_gb": 1.48,
+    "swap_growth_gb": 0,
+    "memory_pressure": "normal",
+    "peak_swap_gb": 0.45,
+    "peak_server_footprint_gb": 1.93,
+    "steps": 96,
+    "budget_hits": 4,
+    "length_stops": 0,
+    "reasoning_share": 0.915,
+    "reasoning_chars": 113074,
+    "tool_seconds": 0,
+    "requests": 96,
+    "prefill_seconds": 1517,
+    "prefill_tokens": 87232,
+    "decode_seconds": 2867,
+    "decode_tokens": 49411,
+    "decode_by_context": [
+      [
+        0,
+        17874,
+        1094.0,
+        54
+      ],
+      [
+        16000,
+        22229,
+        1235.7,
+        28
+      ],
+      [
+        24000,
+        7186,
+        420.7,
+        12
+      ],
+      [
+        32000,
+        2122,
+        116.6,
+        2
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Tests passed: 448",
+      "seconds": 0.7,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden pointer tests",
+      "passed": false,
+      "exit": 133,
+      "summary": "~/s/bonsai/evals/problems/parson-json-pointer/check/run.sh: line 16: 40031 Trac…",
+      "seconds": 0.5,
+      "output": "checks/hidden-pointer-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
+}

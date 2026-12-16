@@ -1,0 +1,152 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+ok: parson.c compiles with -std=c89 -pedantic-errors
+FAIL: patch tests do not link (missing or misdeclared API?)
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:33:14: error: call to undeclared function 'json_value_patch'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   33 |     result = json_value_patch(doc, patch);
+      |              ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:33:14: note: did you mean 'json_value_free'?
+./parson.h:250:14: note: 'json_value_free' declared here
+  250 | void         json_value_free        (JSON_Value *value);
+      |              ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:33:12: error: incompatible integer to pointer conversion assigning to 'JSON_Value *' (aka 'struct json_value_t *') from 'int' [-Wint-conversion]
+   33 |     result = json_value_patch(doc, patch);
+      |            ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:51:27: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   51 |     const JSON_Value *v = json_value_get_pointer(root, ptr);
+      |                           ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:51:23: error: incompatible integer to pointer conversion initializing 'const JSON_Value *' (aka 'const struct json_value_t *') with an expression of type 'int' [-Wint-conversion]
+   51 |     const JSON_Value *v = json_value_get_pointer(root, ptr);
+      |                       ^   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:58:36: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   58 |     CHECK("pointer: \"\" is root", json_value_get_pointer(root, "") == root);
+      |                                    ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:58:69: warning: comparison between pointer and integer ('int' and 'JSON_Value *' (aka 'struct json_value_t *')) [-Wpointer-integer-compare]
+   58 |     CHECK("pointer: \"\" is root", json_value_get_pointer(root, "") == root);
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:59:37: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   59 |     CHECK("pointer: array element", json_value_get_pointer(root, "/foo/1") != NULL &&
+      |                                     ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:59:76: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   59 |     CHECK("pointer: array element", json_value_get_pointer(root, "/foo/1") != NULL &&
+      |                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:60:40: error: incompatible integer to pointer conversion passing 'int' to parameter of type 'const JSON_Value *' (aka 'const struct json_value_t *') [-Wint-conversion]
+   60 |           strcmp(json_value_get_string(json_value_get_pointer(root, "/foo/1")), "baz") == 0);
+      |                                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+./parson.h:255:58: note: passing argument to parameter 'value' here
+  255 | const char  *   json_value_get_string (const JSON_Value *value);
+      |                                                          ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:64:38: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   64 |     CHECK("pointer: invalid escape", json_value_get_pointer(root, "/m~2n") == NULL);
+      |                                      ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:64:76: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   64 |     CHECK("pointer: invalid escape", json_value_get_pointer(root, "/m~2n") == NULL);
+      |                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:65:36: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   65 |     CHECK("pointer: leading zero", json_value_get_pointer(root, "/arr/01") == NULL);
+      |                                    ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:65:76: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   65 |     CHECK("pointer: leading zero", json_value_get_pointer(root, "/arr/01") == NULL);
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:66:40: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   66 |     CHECK("pointer: \"-\" is invalid", json_value_get_pointer(root, "/arr/-") == NULL);
+      |                                        ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:66:79: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   66 |     CHECK("pointer: \"-\" is invalid", json_value_get_pointer(root, "/arr/-") == NULL);
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:67:36: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   67 |     CHECK("pointer: out of range", json_value_get_pointer(root, "/arr/2") == NULL);
+      |                                    ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:67:75: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   67 |     CHECK("pointer: out of range", json_value_get_pointer(root, "/arr/2") == NULL);
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:68:40: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   68 |     CHECK("pointer: scalar traversal", json_value_get_pointer(root, "/s/0") == NULL);
+      |                                        ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:68:77: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   68 |     CHECK("pointer: scalar traversal", json_value_get_pointer(root, "/s/0") == NULL);
+      |                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:69:41: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   69 |     CHECK("pointer: missing leading /", json_value_get_pointer(root, "foo") == NULL);
+      |                                         ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:69:77: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   69 |     CHECK("pointer: missing leading /", json_value_get_pointer(root, "foo") == NULL);
+      |                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:70:33: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   70 |     CHECK("pointer: NULL root", json_value_get_pointer(NULL, "") == NULL);
+      |                                 ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:70:66: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   70 |     CHECK("pointer: NULL root", json_value_get_pointer(NULL, "") == NULL);
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:71:36: error: call to undeclared function 'json_value_get_pointer'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   71 |     CHECK("pointer: NULL pointer", json_value_get_pointer(root, NULL) == NULL);
+      |                                    ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:71:71: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+   71 |     CHECK("pointer: NULL pointer", json_value_get_pointer(root, NULL) == NULL);
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:183:36: error: call to undeclared function 'json_value_patch'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  183 |     CHECK("patch is not an array", json_value_patch(doc, not_array) == NULL);
+      |                                    ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:183:69: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+  183 |     CHECK("patch is not an array", json_value_patch(doc, not_array) == NULL);
+      |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^  ~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:184:25: error: call to undeclared function 'json_value_patch'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  184 |     CHECK("NULL patch", json_value_patch(doc, NULL) == NULL);
+      |                         ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:184:53: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+  184 |     CHECK("NULL patch", json_value_patch(doc, NULL) == NULL);
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:185:28: error: call to undeclared function 'json_value_patch'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  185 |     CHECK("NULL document", json_value_patch(NULL, empty) == NULL);
+      |                            ^
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:185:58: warning: comparison between pointer and integer ('int' and 'void *') [-Wpointer-integer-compare]
+  185 |     CHECK("NULL document", json_value_patch(NULL, empty) == NULL);
+      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:16:9: note: expanded from macro 'CHECK'
+   16 |     if (cond) { passed++; } else { failed++; printf("FAIL: %s\n", name); } \
+      |         ^~~~
+~/s/bonsai/evals/problems/parson-json-patch/check/patch_test.c:186:12: error: call to undeclared function 'json_value_patch'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  186 |     copy = json_value_patch(doc, empty);
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+13 warnings and 20 errors generated.
