@@ -1,0 +1,29 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+ok: parson.c compiles with -std=c89 -pedantic-errors
+FAIL: add: object member
+FAIL: add: existing member is replaced
+FAIL: add: insert into array
+FAIL: add: insert at 0
+FAIL: add: index equal to length appends
+FAIL: add: "-" appends
+FAIL: add: array value is one element
+FAIL: add: nested object value
+FAIL: add: whole document
+FAIL: add: escaped key
+FAIL: remove: object member
+FAIL: remove: array element shifts left
+FAIL: replace: member
+FAIL: replace: array element keeps its position
+FAIL: replace: whole document
+FAIL: move: between objects
+FAIL: move: within an array
+FAIL: move: from equal to path is a no-op
+FAIL: move: prefix by characters only is allowed
+FAIL: copy: member
+FAIL: copy: is deep
+FAIL: copy: into an array
+FAIL: valid: unused members are ignored
+FAIL: sequence: ops apply in order
+patch tests: 100 passed, 24 failed

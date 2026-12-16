@@ -16,8 +16,7 @@
   "commit": "ec53fb6",
   "baseline": "ec53fb6528b45811df9db0db22cab96a94a96a11",
   "started": "2026-12-16T06:47:53",
-  "status": "running",
-  "pid": 82523,
+  "status": "interrupted",
   "bonsai": "0.6.0",
   "kilo": null,
   "pi": "1.8.0",
@@ -30,5 +29,90 @@
   "cpu_moe": 8,
   "suite": "16g-profile-design",
   "suite_entry": "parson-json-patch --mode multi -p fast-qwen4 --max-minutes 720 --harness pi",
-  "suite_run": "2026-12-15-2049-m1pro-16g"
+  "suite_run": "2026-12-15-2049-m1pro-16g",
+  "finished": "2026-12-16T07:38:37",
+  "seconds": 3044,
+  "changed_files": [
+    "parson.c",
+    "parson.h",
+    "tests.c"
+  ],
+  "metrics": {
+    "sessions": 5,
+    "failed_sessions": 0,
+    "seconds": 3036,
+    "tools": 102,
+    "tool_errors": 1,
+    "input_tokens": 61374,
+    "cache_read_tokens": 1433043,
+    "output_tokens": 42022,
+    "cost": 0,
+    "peak_context": 27762,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 92,
+    "tasks_done": "4/9",
+    "avg_tok_per_s": 17.96,
+    "peak_wired_gb": 12.76,
+    "min_available_gb": 0.64,
+    "swap_growth_gb": 0,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 0.43,
+    "peak_server_footprint_gb": 1.85,
+    "steps": 93,
+    "budget_hits": 1,
+    "length_stops": 0,
+    "reasoning_share": 0.924,
+    "reasoning_chars": 83033,
+    "tool_seconds": 0,
+    "requests": 93,
+    "prefill_seconds": 686,
+    "prefill_tokens": 61374,
+    "decode_seconds": 2294,
+    "decode_tokens": 42022,
+    "decode_by_context": [
+      [
+        0,
+        13966,
+        773.1,
+        42
+      ],
+      [
+        16000,
+        22032,
+        1181.8,
+        39
+      ],
+      [
+        24000,
+        6024,
+        339.4,
+        12
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": false,
+      "exit": 1,
+      "summary": "Tests failed: 1",
+      "seconds": 0.9,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden patch tests",
+      "passed": false,
+      "exit": 1,
+      "summary": "patch tests: 100 passed, 24 failed",
+      "seconds": 0.5,
+      "output": "checks/hidden-patch-tests.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
 }
