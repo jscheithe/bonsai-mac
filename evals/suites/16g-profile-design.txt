@@ -2,12 +2,12 @@
 # PQ2_0 and PTQ1_0 and for Qwen4, measured before they become built-in, then
 # the task runs that answer the open questions: is PQ2_0 as good as Q2_0 (the
 # default candidate), does Qwen4 hold up on a lighter or a faster profile, and
-# does PTQ1_0's extra window pay. Benches about 3.5 h, then 1-7 h a task run;
+# does PTQ1_0's extra window pay. Benches took 7.7 h (the deep prompts most), then 1-7 h a task run;
 # more than one night, so it is fine to stop it in the morning and continue.
 #
 # First:              bonsai setup --download bonsai-pq2 --download bonsai-ptq1
 #                     --download qwen4   (PrismML's build, llama.cpp b12969+)
-# Tonight:            bonsai eval run 16g-profile-design 16g-prismml 16g-qwen4 -y
+# Start or continue:  bonsai eval run 16g-profile-design -y
 # Progress:           bonsai eval list 16g-profile-design
 #
 # Reboot first and keep other apps closed. Wired figures are estimates from
@@ -36,7 +36,7 @@ profile fast-qwen4 {"context": 49152, "kv": "f16", "wired_gb": 12.7, "model": "q
 profile long-qwen4 {"context": 131072, "kv": "f16", "wired_gb": 12.8, "model": "qwen4", "cpu_moe": 14, "min_p": 0.01, "experimental": true, "use": "Qwen4 at 128K, 14 layers on the CPU"}
 profile max-qwen4 {"context": 262144, "kv": "q8_0", "wired_gb": 13.2, "model": "qwen4", "cpu_moe": 14, "min_p": 0.01, "experimental": true, "use": "Qwen4 at 256K, q8_0 cache"}
 
-# 1. Speed and memory of every new cell (~3.5 h). The deep sizes only where a
+# 1. Speed and memory of every new cell (7.7 h on an M1 Pro). The deep sizes only where a
 #    profile is meant to be used that deep; max is mostly about whether it fits.
 bench -p lite-pq2 --sizes 4000,16000,32000,46000
 bench -p long-pq2 --sizes 4000,64000
@@ -57,13 +57,38 @@ bench -p max-qwen4 --sizes 4000,128000,250000
 #    and the time drop by its faster decode.
 parson-json-pointer -p fast-pq2 --harness pi --max-minutes 420
 
-# 3. Qwen4 on the other cells: the hard problem on fast-qwen4 (on `qwen4`,
-#    10 layers on the CPU: 124/124 in 1.8 h), a second sample with two layers
-#    more on the GPU; the medium one on qwen4-lite, the profile you could run
-#    beside a browser.
-parson-json-patch -p fast-qwen4 --harness pi --max-minutes 720
+# Second day (after the first night's benches; docs/measurements.md). Dropped:
+# fast-qwen4's hard run, since 8 layers on the CPU decoded slower than `qwen4`'s
+# 10 (17 against 22 tok/s, at "warn" pressure). The lines below go in the order
+# of what they decide; the queue is longer than a night, so stop it any time.
+#
+# 3. Benchmarks of the cells still estimated (~1 h): lite as 48K at f16 with a
+#    GPU batch of 256 (fast64-ptq1 wired 11.9 GB with it, 48K without it
+#    10.9-11.8), and Qwen4's long and max on a q4_0 cache with more layers on
+#    the CPU, after 128K at f16 read 115 GB from the SSD and 256K at q8_0 didn't
+#    load.
+profile lite48-ptq1 {"context": 49152, "kv": "f16", "wired_gb": 11.0, "ubatch": 256, "model": "bonsai-ptq1", "use": "lite candidate: 48K f16, GPU batch 256"}
+profile long96-qwen4 {"context": 98304, "kv": "q4_0", "wired_gb": 11.6, "model": "qwen4", "cpu_moe": 14, "min_p": 0.01, "experimental": true, "use": "Qwen4 long candidate: 96K q4_0"}
+profile max192-qwen4 {"context": 196608, "kv": "q4_0", "wired_gb": 12.0, "model": "qwen4", "cpu_moe": 18, "min_p": 0.01, "experimental": true, "use": "Qwen4 max candidate: 192K q4_0"}
+bench -p lite48-ptq1 --sizes 4000,16000,32000,46000
+bench -p long96-qwen4 --sizes 4000,64000,94000
+bench -p max192-qwen4 --sizes 4000,128000,190000
+
+# 4. 48K or 64K for `fast`? The context nudge comes at 80% of the window, so
+#    at 64K a session goes ~13K deeper before it is told to wrap up, and decodes
+#    slower there. The medium problem on each, PTQ1_0 at f16 (PQ2_0 at 48K:
+#    44/44 in 1h54m). About 2 h each.
+parson-json-pointer -p fast64-ptq1 --harness pi --max-minutes 420
+parson-json-pointer -p lite48-ptq1 --harness pi --max-minutes 420
+
+# 5. Is Qwen4's lite good enough to be its everyday profile? The medium problem
+#    on qwen4-lite (on `qwen4`: 43/44 in 58 min). About 1.2 h.
 parson-json-pointer -p qwen4-lite --harness pi --max-minutes 420
 
-# 4. PTQ1_0's larger window in a real session: the medium problem on lite-ptq1
-#    (64K, q4_0 cache). Slower per token than f16, so the longest line: last.
+# 6. Where a larger window should pay: the hard problem (124 hidden tests;
+#    Q2_0 on `fast` at 48K took 5.4-7.2 h) on fast64-ptq1. 3-5 h.
+parson-json-patch -p fast64-ptq1 --harness pi --max-minutes 720
+
+# 7. What the slow q4_0 cache costs in a real session: the medium problem on
+#    lite-ptq1 (64K, q4_0). The slowest line, so last; about 4 h.
 parson-json-pointer -p lite-ptq1 --harness pi --max-minutes 420

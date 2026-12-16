@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `16g-profile-design`, second day: benchmarks of the cells still estimated
+  (lite at 48K f16 with a GPU batch of 256, Qwen4's long and max on q4_0),
+  then the medium problem at 48K and at 64K on PTQ1_0 (does the later
+  context nudge cost?), on `qwen4-lite`, and the hard one at 64K. Qwen4's
+  hard run on 8 CPU layers is dropped: it decoded slower than on 10.
 - New suite `16g-profile-design`: the lite, fast, long and max cells for
   Bonsai on PQ2_0 and PTQ1_0 and for Qwen4, benchmarked before they become
   built-in profiles, then the medium problem on PQ2_0 (the default
