@@ -45,7 +45,7 @@ def require_kilo() -> Path:
 def provider_block(settings: Settings) -> dict:
     models = {}
     for p in settings.profiles.values():
-        if p.weights.optional and not cfg.find_model(settings, p.model):
+        if p.weights.family != settings.model and not cfg.find_model(settings, p.model):
             continue     # another model, not downloaded: Kilo would offer what the server can't run
         models[p.model_id] = {
             "name": f"{p.weights.short} · {p.name} ({p.context // 1024}K, {p.kv} KV)",

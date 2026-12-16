@@ -10,21 +10,22 @@ uv tool install git+https://github.com/jscheithe/bonsai-mac
 bonsai setup</code></pre>
 <p><code>bonsai setup</code> asks before each change and only fixes what is missing, so it is safe to rerun. In order:</p>
 <ul>
-  <li><strong>Runtime.</strong> llama.cpp's <code>llama-server</code> and <code>llama-swap</code> from Homebrew (or the
-    ones on your <code>PATH</code>, or named in <code>config.json</code>).</li>
+  <li><strong>Runtime.</strong> <code>llama-swap</code> from Homebrew, and the <code>llama-server</code> the model
+    needs: Bonsai runs on <a href="#prismml">PrismML's build</a>, which setup downloads as a pinned release; Qwen4 on
+    Homebrew's llama.cpp (or the one on your <code>PATH</code>, or named in <code>config.json</code>).</li>
   <li><strong>Agent.</strong> It explains what Pi and Kilo each do well, shows which are installed, and asks which
     one bonsai should use, recommending Pi. The one you pick is installed if missing (Pi:
     <code>npm install -g --ignore-scripts @earendil-works/pi-coding-agent</code>, with Node.js 22.19 or newer from
     Homebrew first if needed) and saved in <code>config.json</code>. <code>bonsai setup --harness kilo</code> changes
     it later. If Kilo is installed, setup adds bonsai's provider and agent to Kilo's config and turns on Kilo's
     sandbox. See <a href="#harnesses">harnesses</a>.</li>
-  <li><strong>Model.</strong> Downloads the 7.1 GB model from a pinned commit and checks its SHA-256. Every model
+  <li><strong>Model.</strong> Downloads the model's file (Bonsai: 6.0 GB) from a pinned commit and checks its
+    SHA-256; <code>--model qwen4</code> sets up the other <a href="#models">model</a> instead. Every model
     lives in one folder, <code>~/.local/share/bonsai/models</code>; <code>--model-dir &lt;folder&gt;</code> picks
     another and is remembered (<code>model_dir</code> in <code>config.json</code>). A file already in that folder is
     hashed instead of downloaded; before a download, setup names LM Studio's and Hugging Face's model folders if
-    you have them, so you can point <code>--model-dir</code> at a copy you already have. <code>--weights</code> picks another packing of the same
-    weights for every profile, and <code>--download</code> fetches one without making it the default; both also
-    download PrismML's llama.cpp when the file needs it (see <a href="#prismml">below</a>).</li>
+    you have them, so you can point <code>--model-dir</code> at a copy you already have. <code>--download</code>
+    fetches another file, such as Q2_0 or PQ2_0, for a profile or suite that names it.</li>
   <li><strong>Tab completion</strong> for zsh or bash, with the one line to enable it.</li>
 </ul>
 
@@ -66,27 +67,41 @@ calls, peak context, speed and what comes next. At the end a table lists every s
     sessions when it ends, but the newest.</li>
 </ul>
 
-<h2 id="profiles">Profiles</h2>
-<table><thead><tr><th>profile</th><th>context</th><th>KV cache</th><th>wired memory</th><th>use</th></tr></thead><tbody>
-<tr><td><code>lite</code></td><td>48K</td><td>q4_0</td><td>~10.6 GB</td><td>default for <code>bonsai code</code>; leaves room for a browser; tasks with Pi while you use the Mac</td></tr>
-<tr><td><code>fast</code></td><td>48K</td><td>f16</td><td>~13.3 GB</td><td>default for <code>bonsai task</code> with Pi; close browsers and other big apps</td></tr>
-<tr><td><code>long</code></td><td>96K</td><td>q4_0</td><td>~12.2 GB</td><td>tasks that outgrow 48K; the task default with Kilo</td></tr>
-<tr><td><code>fast64</code></td><td>64K</td><td>f16</td><td>~13.5 GB</td><td>experimental: f16 with a larger window; crashed a 16 GB Mac</td></tr>
-<tr><td><code>max</code></td><td>128K</td><td>q4_0</td><td>~12.7 GB (13.4 in one long session)</td><td>experimental: the largest window</td></tr>
+<h2 id="models">Models and profiles</h2>
+<p>bonsai runs one of two models, and each has four profiles: <code>lite</code>, <code>fast</code>, <code>long</code>
+and <code>max</code>. <code>bonsai model</code> lists the models and <code>bonsai model qwen4</code> switches; from then
+on <code>-p fast</code> means Qwen4's fast. <code>-p qwen4:fast</code> picks another model's profile once, and
+<code>BONSAI_MODEL=qwen4</code> does it for one shell.</p>
+<table><thead><tr><th>model</th><th>file</th><th>runs on</th><th></th></tr></thead><tbody>
+<tr><td><code>bonsai</code></td><td>Ternary Bonsai 2.5 27B, PTQ1_0 (6.0 GB)</td><td>PrismML's llama.cpp</td><td>the default</td></tr>
+<tr><td><code>qwen4</code></td><td>Qwen4 35B-A3B, UD-IQ2_XXS (23.4 GB in two files)</td><td>llama.cpp b12969+</td><td>about twice as fast; experimental</td></tr>
 </tbody></table>
-<p>Wired memory is the peak of an overnight task run on a 16 GB M1 Pro. Every profile lets a step generate 8K tokens
-with at most 2K of reasoning.</p>
-<p><strong>Which one for a task.</strong> <code>fast</code> keeps the KV cache in f16, which decodes 20–50% faster than
-q4_0 at the depths task sessions reach: Pi finished the reference job in 2.2 and 3.9 h on <code>fast</code> and in 5.9
-and 8.5 h on <code>long</code>, and the hard problem in 5.4 h against 11.3 h. A task that outgrows its 48K window is
-ended and resumed from its checkpoint in a fresh session. The price is memory: 13.3 GB wired leaves about 0.5 GB, so
-close the browser and other big apps, or run the task on <code>-p lite</code> (10.6 GB, q4_0 at the same 48K) while
-you work; it took 3.3 h on the reference job. <code>-p long</code> (12.2 GB) gives a task twice the window at q4_0
-speed. With Kilo the default is <code>long</code>, because Kilo's own prompt takes too much of a 48K window.</p>
-<p><code>fast64</code> and <code>max</code> are experimental. <code>fast64</code> wired 13.5 GB in a task run, was
-slower than <code>fast</code> at the same depth, and crashed a 16 GB Mac on the hard problem. <code>max</code> gave the same results as
-<code>long</code> in task runs, an hour slower, and one long session reached 13.4 GB, where macOS starts to stall. <code>bonsai profile</code> shows how much of each window a task session really has with your
-harness; <code>bonsai bench</code> measures them on your Mac. The numbers behind the choices are in
+
+<h3 id="profiles">Bonsai's profiles</h3>
+<table><thead><tr><th>profile</th><th>context</th><th>KV cache</th><th>wired memory</th><th>decode</th><th>use</th></tr></thead><tbody>
+<tr><td><code>lite</code></td><td>48K</td><td>f16</td><td>~11.0 GB (estimate)</td><td>14.3 → 11.2 tok/s</td><td>default for <code>bonsai code</code>; leaves room for a browser</td></tr>
+<tr><td><code>fast</code></td><td>64K</td><td>f16</td><td>~12.0 GB</td><td>14.5 → 9.1 tok/s</td><td>default for <code>bonsai task</code> with Pi; close browsers and other big apps</td></tr>
+<tr><td><code>long</code></td><td>128K</td><td>q4_0</td><td>~10.7 GB</td><td>13.0 → 4.6 tok/s</td><td>tasks that outgrow 64K; the task default with Kilo; slow when full</td></tr>
+<tr><td><code>max</code></td><td>192K</td><td>q4_0</td><td>~12.7 GB</td><td>13.0 → 1.9 tok/s</td><td>experimental: the largest window, very slow when full</td></tr>
+</tbody></table>
+
+<h3>Qwen4's profiles</h3>
+<table><thead><tr><th>profile</th><th>context</th><th>experts on the CPU</th><th>wired memory</th><th>decode</th><th>use</th></tr></thead><tbody>
+<tr><td><code>qwen4-lite</code></td><td>48K f16</td><td>18 layers</td><td>~10.6 GB</td><td>20.6 → 13.4 tok/s</td><td><code>lite</code>: leaves ~5 GB</td></tr>
+<tr><td><code>qwen4-fast</code></td><td>48K f16</td><td>10 layers</td><td>~12.2 GB</td><td>22.8 → 20.8 tok/s</td><td><code>fast</code>: the task default</td></tr>
+<tr><td><code>qwen4-long</code></td><td>96K q4_0</td><td>14 layers</td><td>~11.4 GB (estimate)</td><td>not measured</td><td><code>long</code>: experimental</td></tr>
+<tr><td><code>qwen4-max</code></td><td>192K q4_0</td><td>18 layers</td><td>~11.0 GB (estimate)</td><td>not measured</td><td><code>max</code>: experimental</td></tr>
+</tbody></table>
+<p>Wired memory is the higher of a benchmark's and a task run's peak on a 16 GB M1 Pro; decode is from a 4K
+prompt to the deepest one measured. Every profile lets a step generate 8K tokens with at most 2K of reasoning.</p>
+<p><strong>Which one for a task.</strong> An f16 cache decodes 1.5–2 times as fast as q4_0 at the depths task
+sessions reach, so <code>lite</code> and <code>fast</code> use it, and only the large windows pay for theirs with
+q4_0. A task that outgrows its window is ended and resumed from its checkpoint in a fresh session, and a session
+is told to wrap up at 80% of its window. With Kilo the default is <code>long</code>, because Kilo's own prompt takes
+too much of a smaller window. On Qwen4, fewer expert layers on the CPU is not faster: its n-gram table and the
+experts on the CPU are read from the SSD and share what memory is left, and 8 layers decoded at 17 tok/s where 10
+did 22. <code>bonsai profile</code> shows how much of each window a task session really has with your harness;
+<code>bonsai bench</code> measures them on your Mac. The numbers behind the choices are in
 <a href="https://github.com/jscheithe/bonsai-mac/blob/main/docs/measurements.md">docs/measurements.md</a>.</p>
 <p>One profile is loaded at a time; switching takes about 6 seconds. Defaults, sampling and your own profiles go in
 <code>~/.config/bonsai/config.json</code> (<code>"task_profile"</code> fixes the task profile for both
@@ -106,24 +121,23 @@ only the values you change are stored, and <code>bonsai profile reset &lt;name&g
 <code>bonsai bench &lt;name&gt;</code> and put the measured wired memory back in with <code>edit</code>
 ([[profileedit.ask_values]]).</p>
 
-<h3 id="prismml">PrismML's llama.cpp and speculative decoding</h3>
-<p>PrismML publishes the same ternary weights in three packings: Q2_0 (7.7 GB, what bonsai uses by default and the
-only one Homebrew's llama.cpp loads), PQ2_0 (7.3 GB) and PTQ1_0 (6.0 GB), each also as an <code>-mtp</code> file with
-a draft head for speculative decoding (+0.24 GB). The answers are the same; speed and memory are not. PQ2_0 and
-PTQ1_0 need <a href="https://github.com/PrismML-Eng/llama.cpp">PrismML's build of llama.cpp</a>, which
-<code>bonsai setup</code> downloads as a pinned release into <code>~/.local/share/bonsai/runtimes/</code>.</p>
-<pre><code>bonsai setup --weights bonsai-ptq1        # every profile on PTQ1_0 (setup --weights bonsai goes back)
-bonsai setup --download bonsai-ptq1-mtp   # only fetch it, for a profile or suite that names it</code></pre>
-<p>A profile can also choose for itself, and turn on speculative decoding, in <code>config.json</code> or a suite
-line ([[config.Profile.spec_args]]):</p>
+<h3 id="prismml">PrismML's llama.cpp and other packings</h3>
+<p>PrismML publishes Bonsai's ternary weights in three packings: PTQ1_0 (6.0 GB, what bonsai uses), PQ2_0 (7.3 GB)
+and Q2_0 (7.7 GB, the only one Homebrew's llama.cpp loads), each also as an <code>-mtp</code> file with a draft head
+for speculative decoding (+0.24 GB). The answers are the same; speed and memory are not. PTQ1_0 decodes about 7%
+slower than PQ2_0 but wires 1.2 GB less, which buys a larger window in every profile. It needs
+<a href="https://github.com/PrismML-Eng/llama.cpp">PrismML's build of llama.cpp</a>, which <code>bonsai setup</code>
+downloads as a pinned release into <code>~/.local/share/bonsai/runtimes/</code>.
+<code>bonsai setup --download bonsai-pq2</code> fetches another packing for a profile that names it, in
+<code>config.json</code> or a suite line, where a profile can also turn on speculative decoding
+([[config.Profile.spec_args]]):</p>
 <pre><code>"profiles": {
-  "fast-ngram": { "context": 49152, "kv": "f16", "model": "bonsai-ptq1", "spec": "ngram-mod", "wired_gb": 11.7 },
-  "fast-mtp":   { "context": 49152, "kv": "f16", "model": "bonsai-ptq1-mtp", "spec": "draft-mtp", "wired_gb": 12.3 }
+  "fast-pq2": { "context": 49152, "kv": "f16", "model": "bonsai-pq2", "wired_gb": 12.1 },
+  "fast-mtp": { "context": 49152, "kv": "f16", "model": "bonsai-ptq1-mtp", "spec": "draft-mtp", "wired_gb": 11.8 }
 }</code></pre>
-<p><code>ngram-mod</code> drafts from text already in the context (an edit that repeats the code it changes) and needs
-no memory; <code>draft-mtp</code> drafts one token at a time with the model's own head, the setting PrismML measured
-best on Metal. Neither is a default yet: on a 16 GB M1 Pro only the memory saving is known. The
-<code>16g-prismml</code> suite measures them; <code>bonsai bench</code> shows how many drafted tokens were kept.</p>
+<p><code>ngram-mod</code> drafts from text already in the context and needs no memory; <code>draft-mtp</code> drafts
+one token at a time with the model's own head. Neither is a default: on a 16 GB M1 Pro both decoded slower than no
+drafts (<code>16g-prismml</code>).</p>
 
 <h2 id="harnesses">Harnesses: Pi and Kilo</h2>
 <p>bonsai runs the model; an agent harness gives it tools (read, edit, shell) and a loop. bonsai works with either

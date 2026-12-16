@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Models and profiles are separate.** bonsai runs one of two models, each
+  with four profiles: `lite`, `fast`, `long` and `max`. `bonsai model` lists
+  them and `bonsai model qwen4` switches, after which `-p fast` means Qwen4's
+  fast; `-p qwen4:fast` picks another model's profile once, `BONSAI_MODEL`
+  for one shell, and `bonsai setup --model qwen4` downloads and switches.
+- **Bonsai runs on PrismML's PTQ1_0** (6.0 GB) and PrismML's llama.cpp, which
+  setup downloads; Homebrew's llama.cpp is needed only for Qwen4. PTQ1_0
+  decodes 7% slower than PQ2_0 but wires 1.2 GB less, and 50-60% faster than
+  Q2_0 on Homebrew's build. New profiles: `lite` 48K f16 (GPU batch 256,
+  ~11.0 GB), `fast` 64K f16 (12.0 GB), `long` 128K q4_0 (10.7 GB), `max`
+  192K q4_0 (experimental). `fast64` is gone. Qwen4's: `qwen4-lite`,
+  `qwen4-fast` (was `qwen4`), `qwen4-long` (now 96K q4_0) and `qwen4-max`.
+- `bonsai setup --weights` and the `weights` setting are gone; `--download`
+  still fetches another file for profiles and suites that name it.
+- Suites: `-p lite` … `-p max` lines follow the chosen model, and each model
+  gets passes of its own (ids end in `-qwen4`), so the main suites run on
+  either. `16g-prismml`, `16g-new-models` and `16g-qwen4` are retired, and
+  `16g-profile-benchmarks` measures the four new windows.
 - `16g-profile-design`, second day: benchmarks of the cells still estimated
   (lite at 48K f16 with a GPU batch of 256, Qwen4's long and max on q4_0),
   then the medium problem at 48K and at 64K on PTQ1_0 (does the later

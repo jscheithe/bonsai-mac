@@ -213,6 +213,7 @@ class Pass:
     status: str = "running"        # running, stopped (more to do), complete
     harness: str = ""
     entries: int = 0
+    model: str = ""                # the model (FAMILIES) its `-p fast` lines ran on; "" if none do
     path: Path | None = None       # its .json, once written
     new: bool = False              # made by new_pass, not started yet
 
@@ -267,7 +268,7 @@ def read_passes(root: Path, name: str) -> list[Pass]:
             id=raw.get("id") or p.stem, suite=raw.get("suite") or name,
             started=raw.get("started") or "", finished=raw.get("finished") or "",
             status=raw.get("status") or "running", harness=raw.get("harness") or "",
-            entries=entries, path=p)
+            entries=entries, model=raw.get("model") or "", path=p)
         found.append(run)
         known.add(run.id)
     for rid, started in _pass_ids(root, name).items():
@@ -287,6 +288,7 @@ def write_pass(root: Path, run: Pass) -> None:
     path.write_text(json.dumps({
         "id": run.id, "suite": run.suite, "started": run.started, "finished": run.finished,
         "status": run.status, "harness": run.harness, "entries": run.entries,
+        **({"model": run.model} if run.model else {}),
     }, indent=2) + "\n")
 
 
@@ -295,11 +297,16 @@ def _legacy_runs(root: Path, name: str) -> bool:
     return LEGACY in _pass_ids(root, name)
 
 
-def resolve_pass(root: Path, name: str, ref: str = "", fresh: bool = False) -> tuple[Pass, bool]:
+def resolve_pass(root: Path, name: str, ref: str = "", fresh: bool = False,
+                 model: str = "") -> tuple[Pass, bool]:
     """The pass to work on, and whether it is new. No ref and no unfinished pass: a new one.
     A suite with runs from before passes had ids keeps them as the `legacy` pass first, so an
-    upgrade does not rerun everything."""
+    upgrade does not rerun everything. `model`: a suite whose lines follow the chosen model
+    keeps a pass for each, so `-p fast` never mixes two models in one pass (passes from
+    before there were models ran on Bonsai)."""
     runs = read_passes(root, name)
+    if model and not ref:
+        runs = [r for r in runs if (r.model or cfg.DEFAULT_FAMILY) == model]
     if ref:
         if ref == LEGACY:
             return Pass(LEGACY, name), False
@@ -310,21 +317,23 @@ def resolve_pass(root: Path, name: str, ref: str = "", fresh: bool = False) -> t
             raise EvalError(f"`{ref}` names {len(matches)} passes: {', '.join(r.id for r in matches[:5])}")
         return matches[0], False
     if fresh:
-        return new_pass(root, name), True
+        return new_pass(root, name, model), True
     if runs:
         latest = runs[0]
-        return (latest, False) if latest.status != "complete" else (new_pass(root, name), True)
-    if _legacy_runs(root, name):
+        return (latest, False) if latest.status != "complete" else (new_pass(root, name, model), True)
+    if _legacy_runs(root, name) and model in ("", cfg.DEFAULT_FAMILY):
         return Pass(LEGACY, name), False
-    return new_pass(root, name), True
+    return new_pass(root, name, model), True
 
 
-def new_pass(root: Path, name: str) -> Pass:
+def new_pass(root: Path, name: str, model: str = "") -> Pass:
+    """A pass id: when it started, on which machine, and the model unless it is Bonsai."""
     stem = f"{datetime.now():%Y-%m-%d-%H%M}-{cfg.machine_tag()}"
+    stem += f"-{model}" if model and model != cfg.DEFAULT_FAMILY else ""
     run_id, n = stem, 2
     while pass_path(root, name, run_id).exists():
         run_id, n = f"{stem}-{n}", n + 1
-    return Pass(run_id, name, started=datetime.now().isoformat(timespec="seconds"), new=True)
+    return Pass(run_id, name, started=datetime.now().isoformat(timespec="seconds"), model=model, new=True)
 
 
 def live_pass(root: Path, name: str) -> str:
@@ -438,8 +447,11 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
     runs = read_passes(root, name)
     if suite_run:
         suite.run = next((r for r in runs if r.id == suite_run), None) or Pass(suite_run, name)
-    else:
-        suite.run = runs[0] if runs else Pass(LEGACY, name)
+    else:   # the latest pass, the chosen model's if it has one
+        mine = [r for r in runs if (r.model or cfg.DEFAULT_FAMILY) == settings.model]
+        suite.run = (mine or runs)[0] if runs else Pass(LEGACY, name)
+    if suite.run.model in cfg.FAMILIES:
+        suite.settings.model = suite.run.model     # `-p fast` means what it meant when the pass started
     suite.settings.profiles = dict(settings.profiles)
     suite.line_harness = pass_harness(suite.run, harness, settings)
     parser, bench_parser = _parser(), _bench_parser()
@@ -488,7 +500,7 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
             if e.harness == "pi" and e.model and not settings.profile_for_model(e.model):
                 e.error = harnesses.LOCAL_ONLY
             load_problem(root, e.problem)
-            if e.profile and e.profile not in suite.settings.profiles:
+            if e.profile and not _known(suite, e.profile):
                 e.error = (f"unknown profile `{e.profile}`: define it in the suite with "
                              f"`profile {e.profile} {{...}}`, or under \"profiles\" in "
                              f"{ui.home_path(Settings.path())}")
@@ -516,12 +528,25 @@ def _parse_bench(e: Entry, parser: argparse.ArgumentParser, text: str, suite: Su
     except (EvalError, ValueError) as exc:
         e.error = f"bench line: {exc}"
         return
-    if e.profile not in suite.settings.profiles:
+    if not _known(suite, e.profile):
         e.error = f"unknown profile `{e.profile}`: define it in the suite with `profile {e.profile} {{...}}`"
     elif not sizes or sizes[0] < 100 or e.max_tokens < 1:
         e.error = "bench line: --sizes needs token counts of 100 or more, --max-tokens at least 1"
-    elif not any(s <= bench.usable(suite.settings.profiles[e.profile], e.max_tokens) for s in sizes):
+    elif not any(s <= bench.usable(suite.settings.profile(e.profile), e.max_tokens) for s in sizes):
         e.error = f"bench line: no size fits in {e.profile}'s window"
+
+
+def _known(suite: Suite, name: str) -> bool:
+    try:
+        suite.settings.profile(name)
+        return True
+    except cfg.ConfigError:
+        return False
+
+
+def follows_model(suite: Suite) -> bool:
+    """Do some of its local lines mean the chosen model's profiles (`-p fast`, or none)?"""
+    return any(not e.model and (not e.profile or e.profile in cfg.CATEGORIES) for e in suite.entries)
 
 
 def benches_dir(root: Path, suite: str) -> Path:
@@ -1027,9 +1052,9 @@ PREFILL_TPS = 50   # for time estimates: cold prefill on an M1 Pro, slower past 
 
 
 def bench_minutes(suite: Suite, e: Entry) -> float:
-    profile = suite.settings.profiles.get(e.profile)
-    if profile is None:
+    if not _known(suite, e.profile):
         return 0.0
+    profile = suite.settings.profile(e.profile)
     tokens = sum(s for s in e.size_list if s <= bench.usable(profile, e.max_tokens))
     return 1 + tokens / PREFILL_TPS / 60
 
@@ -1104,7 +1129,9 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
             ui.hint(f"start or continue:  bonsai eval run {name}{again}"
                     + f"   (lines without --harness run on {suite.line_harness})")
         return 0
-    target, is_new = resolve_pass(root, name, ref=run_ref, fresh=fresh)
+    probe = parse(root, name, settings, check_models=False, harness=harness)
+    model = settings.model if follows_model(probe) else ""
+    target, is_new = resolve_pass(root, name, ref=run_ref, fresh=fresh, model=model)
     if is_new and is_retired(root, name):
         note = _about(suite_file(root, name).read_text().splitlines())[:1]
         raise EvalError(f"suite {name} is retired, so no new pass starts"
@@ -1174,6 +1201,10 @@ def run(root: Path, name: str, settings: Settings, list_only: bool = False, assu
     if cloud and not assume_yes and not sys.stdin.isatty():
         ui.fail(f"suite {name} has cloud runs that cost money; start it with -y to confirm")
         return 1
+    on = suite.settings.model if model or target.model else ""
+    if on:
+        ui.info(f"-p lite … max run on {cfg.FAMILIES[on].name} in this pass "
+                + ui.muted("(the other model: BONSAI_MODEL=… bonsai eval run, a pass of its own)"))
     question = f"Start suite {name}" + (" in a new pass" if is_new else "") + \
                ("? Its cloud runs cost money." if cloud else "?")
     if sys.stdin.isatty() and not ui.confirm(question, default=not cloud, assume_yes=assume_yes):

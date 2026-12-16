@@ -326,26 +326,32 @@ def _runs(path: Path) -> bool:
         return False
 
 
-def settings_weights_label(settings: Settings) -> str:
-    """'PTQ1_0, PQ2_0 + MTP': the files that need PrismML's build."""
-    labels = [p.weights.label for p in settings.profiles.values() if p.server_runtime == "prismml"]
-    return ", ".join(dict.fromkeys(labels))
+def _chosen(settings: Settings) -> list[cfg.Profile]:
+    """The chosen model's four profiles, and the default and task profiles if they are others."""
+    found = settings.model_profiles()
+    for name in (settings.default_profile, settings.task_profile):
+        try:
+            if name and settings.profile(name) not in found:
+                found.append(settings.profile(name))
+        except cfg.ConfigError:
+            continue
+    return found
 
 
 def needed_models(settings: Settings) -> list[str]:
-    """The files the profiles load, the default first. A model downloaded only when asked
-    (Model.optional, the MoE) counts only if the default or the task profile uses it."""
-    chosen = [settings.profiles.get(n) for n in (settings.default_profile, settings.task_profile)]
-    chosen = [p for p in chosen if p]
-    keys = [p.model for p in chosen]
-    keys += [p.model for p in settings.profiles.values() if not p.weights.optional]
-    return list(dict.fromkeys(keys))
+    """The files the chosen model's profiles load (and the default and task profiles')."""
+    return list(dict.fromkeys(p.model for p in _chosen(settings)))
 
 
-def optional_models(settings: Settings, wanted) -> list[str]:
-    """Models some profile uses that setup leaves out unless asked, and that aren't here."""
-    keys = dict.fromkeys(p.model for p in settings.profiles.values() if p.model not in wanted)
-    return [k for k in keys if not cfg.find_model(settings, k)]
+def needed_runtimes(settings: Settings, wanted) -> set[str]:
+    """The llama-servers those profiles and the files in `wanted` need."""
+    return {p.server_runtime for p in _chosen(settings)} | {cfg.MODELS[k].runtime for k in wanted}
+
+
+def other_models(settings: Settings) -> list[cfg.Family]:
+    """The models not chosen whose files aren't here."""
+    return [f for key, f in cfg.FAMILIES.items() if key != settings.model
+            and not all(cfg.find_model(settings, p.model) for p in settings.model_profiles(key))]
 
 
 # --------------------------------------------------------------------------
@@ -482,13 +488,12 @@ def check_pi_sandbox(settings: Settings) -> bool:
 
 
 def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = False, harness: str = "",
-          weights: str = "", download: tuple = ()) -> int:
+          model: str = "", download: tuple = ()) -> int:
     settings = Settings.load()
     problems = 0
-    if weights:
-        # another packing for every profile on the default file: saved first, so the
-        # profiles below (and every later command) use it
-        settings.weights = "" if weights == cfg.DEFAULT_MODEL else weights
+    if model:
+        # the model `-p lite` … `-p max` mean: saved first, so everything below sets it up
+        settings.model = model
         settings.save()
         settings = Settings.load()
     if model_dir:
@@ -499,7 +504,7 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
     ui.logo([
         ui.style("bonsai setup", "leaf", "bold"),
         "",
-        "Ternary Bonsai 2.5 27B on this Mac,",
+        f"{settings.family.name} on this Mac,",
         "driven by the Pi or Kilo coding agent.",
         "",
         ui.muted("Safe to rerun; only missing pieces are installed."),
@@ -518,8 +523,10 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
 
     # -- runtime -----------------------------------------------------------
     ui.heading("Runtime")
+    wanted = needed_models(settings) + [k for k in download if k not in needed_models(settings)]
+    runtimes = needed_runtimes(settings, wanted)
     server_bin = cfg.find_llama_server(settings)
-    if not server_bin and brew_install("llama-server", assume_yes):
+    if not server_bin and "upstream" in runtimes and brew_install("llama-server", assume_yes):
         server_bin = cfg.find_llama_server(settings)
     if server_bin:
         build, commit = llama_build(server_bin)
@@ -530,16 +537,20 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
             fix = ("run `brew upgrade llama.cpp`" if source == "Homebrew"
                    else "update it, or `brew install llama.cpp` (bonsai prefers Homebrew's)")
             ui.warn(f"this llama.cpp is older than build {MIN_LLAMA_BUILD} and may not load the model; {fix}")
-    else:
+        newest = max((cfg.MODELS[k].min_build for k in wanted if cfg.MODELS[k].runtime == "upstream"), default=0)
+        if build and build < newest:
+            ui.warn(f"{settings.family.name} needs llama.cpp build {newest} or later; run `brew upgrade llama.cpp`")
+    elif "upstream" in runtimes:
         problems += 1
+    else:
+        ui.info("llama.cpp from Homebrew: not needed for " + settings.family.name
+                + ui.muted(" (other models: brew install llama.cpp)"))
 
-    wanted = needed_models(settings) + [k for k in download if k not in needed_models(settings)]
-    if any(p.server_runtime == "prismml" for p in settings.profiles.values()) or \
-            any(cfg.MODELS[k].runtime == "prismml" for k in wanted):
+    if "prismml" in runtimes:
         prism = cfg.find_prismml_server(settings) or install_prismml(assume_yes)
         if prism:
             where = cfg.PRISMML_RELEASE if prism.parent == cfg.prismml_dir() else ui.home_path(prism)
-            labels = settings_weights_label(settings)
+            labels = ", ".join(dict.fromkeys(cfg.MODELS[k].label for k in wanted if cfg.MODELS[k].runtime == "prismml"))
             ui.ok(f"PrismML's llama-server {where}" + (f" {ui.muted('(for ' + labels + ')')}" if labels else ""))
         else:
             problems += 1
@@ -563,9 +574,7 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
 
     # -- model -------------------------------------------------------------
     ui.heading("Model")
-    if settings.weights:
-        ui.info(f"profiles load {cfg.MODELS[settings.weights].label} "
-                + ui.muted("(bonsai setup --weights bonsai goes back to Q2_0)"))
+    ui.info(f"{settings.family.name} " + ui.muted(f"(bonsai model: {', '.join(cfg.FAMILIES)})"))
     hinted = False
     for key in wanted:
         m = cfg.MODELS[key]
@@ -596,11 +605,10 @@ def setup(assume_yes: bool = False, model_dir: str = "", skip_model: bool = Fals
             if not model:
                 problems += 1
                 ui.hint(f"or put {m.file} in a folder yourself and run: bonsai setup --model-dir <folder>")
-    for key in optional_models(settings, wanted):
-        m = cfg.MODELS[key]
-        names = ", ".join(p.name for p in settings.profiles.values() if p.model == key)
-        ui.info(f"{m.name} ({ui.size(m.total_size)}) for the profiles {names}: not downloaded "
-                + ui.muted(f"(to try it: bonsai setup --download {key})"))
+    for fam in other_models(settings):
+        size = sum(cfg.MODELS[k].total_size for k in dict.fromkeys(p.model for p in settings.model_profiles(fam.key)))
+        ui.info(f"{fam.name} ({ui.size(size)}): not downloaded "
+                + ui.muted(f"(to try it: bonsai setup --model {fam.key})"))
 
     # -- configuration -------------------------------------------------------
     ui.heading("Configuration")

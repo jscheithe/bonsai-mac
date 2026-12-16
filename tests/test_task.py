@@ -11,6 +11,7 @@ from unittest import mock
 from helpers import FAKE_KILO, IsolatedTest, flat, terminal, too_wide
 
 from bonsai import clean, events, kilo, preflight, proc, runners, session, summary, task
+from bonsai import config as cfg
 from bonsai.config import Settings
 from bonsai.plan import Plan
 
@@ -51,9 +52,18 @@ def step(*shell, exit=0, events=None):
     return {"shell": list(shell), "events": evs, "exit": exit}
 
 
+def pin_windows() -> None:
+    """The windows these tests were written for: long at 96K (Kilo's task default) and fast at
+    48K (Pi's), whatever the built-in profiles are now."""
+    path = Settings.path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"profiles": {"long": {"context": 98304}, "fast": {"context": 49152}}}))
+
+
 class TaskLoopTests(IsolatedTest):
     def setUp(self):
         super().setUp()
+        pin_windows()
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
         (self.bin / "kilo").symlink_to(FAKE_KILO)
@@ -338,13 +348,14 @@ class TaskLoopTests(IsolatedTest):
         self.assertEqual(MemoryGuard(strikes=1)(Memory(wired=15 * gb)), "")     # total unknown
 
     def test_memory_notes_name_the_wallpaper_and_the_profile_to_use_meanwhile(self):
+        big = cfg.profile_override(cfg.PROFILES, "big", {"wired_gb": 13.3})     # at the cliff
         with mock.patch.object(task.server, "video_memory", return_value=3.9):
-            _, out = self.capture(preflight.memory_notes, self.settings.profile("fast"), "pi")
+            _, out = self.capture(preflight.memory_notes, big, "pi")
         self.assertIn("moving wallpaper or screen saver holds 3.9 GB", out)
         self.assertIn("still wallpaper", out)
         self.assertIn("use `-p lite` while you work", out)
         with mock.patch.object(task.server, "video_memory", return_value=0.1):
-            _, out = self.capture(preflight.memory_notes, self.settings.profile("fast"), "kilo")
+            _, out = self.capture(preflight.memory_notes, big, "kilo")
         self.assertNotIn("wallpaper", out)
         self.assertIn("use `-p long` while you work", out)
         with mock.patch.object(task.server, "video_memory", return_value=0.0):
@@ -980,6 +991,7 @@ class PiTaskLoopTests(IsolatedTest):
         self.fake.mkdir()
         self.project = self.tmp / "proj"
         self.project.mkdir()
+        pin_windows()
         self.settings = Settings.load()
         for p in (mock.patch.object(preflight, "ensure_server"),
                   mock.patch.object(task.server, "is_up", return_value=True),

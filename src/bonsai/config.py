@@ -29,7 +29,7 @@ MODEL_URL = f"https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REVISION}/{MODE
 
 # PrismML's build of llama.cpp: upstream plus the kernels for its own packings of the same
 # ternary weights (PQ2_0, PTQ1_0) and the MTP draft head. bonsai downloads this release into
-# its data folder (`bonsai setup --weights …`); the SHA-256 is of the archive.
+# its data folder when a profile needs it (`bonsai setup`); the SHA-256 is of the archive.
 # To move to a newer release: the tag from https://github.com/PrismML-Eng/llama.cpp/releases
 # (Bonsai-demo's scripts/download_binaries.sh pins a tested one), the archive's SHA-256, re-measure.
 PRISMML_RELEASE = "prism-b12368-cefef7c"
@@ -59,7 +59,7 @@ class Model:
     kv_kib: int = 64             # KV cache a token at f16, KiB (only full-attention layers keep one)
     moe_layers: int = 0          # layers with experts, which a profile's cpu_moe may move; 0: dense
     expert_gib: float = 0.0      # the experts of one layer, GiB: what each layer of cpu_moe unwires
-    optional: bool = False       # downloaded only when asked (`bonsai setup --download <key>`)
+    family: str = "bonsai"       # the model (FAMILIES) whose profiles may load it
     folder: str = ""             # the file's folder in the repository
     parts: tuple = ()            # the further files of a split GGUF, (file, sha256, size) each: kept
                                  # beside the first, which is the one llama-server is given
@@ -120,10 +120,34 @@ MODELS: dict[str, Model] = {m.key: m for m in (
           parts=(("Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf",
                   "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4", 11_520_258_240),),
           name="Qwen4 35B-A3B", short="Qwen4 35B-A3B", template="", kv_kib=20, moe_layers=40,
-          expert_gib=0.23, optional=True, effort="high", min_build=12969,
+          expert_gib=0.23, family="qwen4", effort="high", min_build=12969,
           server_args=("-ot", "per_layer_token_embd=CPU", "--load-mode", "mmap", "--lazy-mode", "on")),
 )}
-DEFAULT_MODEL = "bonsai"
+# The file a profile loads unless it names another: PTQ1_0, the smallest packing. It decodes
+# 7% slower than PQ2_0 but wires 1.2 GB less, which buys a larger window in every profile
+# (16g-profile-design, docs/measurements.md). Q2_0 ("bonsai") is the upstream-only file.
+DEFAULT_MODEL = "bonsai-ptq1"    # FAMILIES["bonsai"].file
+
+
+@dataclass(frozen=True)
+class Family:
+    """A model as `bonsai model` picks it: four profiles, one for each of CATEGORIES, named
+    prefix + category. `-p fast` means the chosen model's fast, `-p qwen4:fast` Qwen4's."""
+    key: str
+    name: str
+    prefix: str
+    file: str       # the MODELS key its profiles load
+    about: str
+
+
+CATEGORIES = ("lite", "fast", "long", "max")
+FAMILIES: dict[str, Family] = {f.key: f for f in (
+    Family("bonsai", "Ternary Bonsai 2.5 27B", "", "bonsai-ptq1",
+           "PTQ1_0 on PrismML's llama.cpp: the default"),
+    Family("qwen4", "Qwen4 35B-A3B", "qwen4-", "qwen4",
+           "a 2-bit MoE, llama.cpp b12969+: about twice as fast; experimental"),
+)}
+DEFAULT_FAMILY = "bonsai"
 
 # Speculative decoding (a profile's "spec"): llama-server's --spec-type values bonsai knows.
 # ngram-mod drafts from text already in the context (no memory, no extra file); draft-mtp
@@ -277,7 +301,7 @@ class Profile:
     def runs_on(self) -> str:
         """What differs from the default build, file and decoding: '' or e.g. 'PTQ1_0 + MTP, n-gram drafts'."""
         parts = []
-        if self.model != DEFAULT_MODEL or self.server_runtime != self.weights.runtime:
+        if self.model != FAMILIES[self.weights.family].file or self.server_runtime != self.weights.runtime:
             label = self.weights.label.replace(" + MTP", "") if "draft-mtp" in self.spec_types else self.weights.label
             parts.append(label + (" on PrismML's llama.cpp" if self.server_runtime == "prismml"
                                   and self.weights.runtime != "prismml" else ""))
@@ -309,49 +333,52 @@ class Profile:
 
 DOT = "·"
 
-# Numbers from the measurements in docs/measurements.md (16 GB M1 Pro). Wired: peaks seen in
-# overnight task runs, which run higher than a short benchmark.
+# Numbers from the measurements in docs/measurements.md (16 GB M1 Pro, 16g-profile-design).
+# Wired: the highest of a benchmark's and an overnight task run's peaks, where both ran.
 # Every profile has an 8K output limit and a 2K reasoning budget: with 4K/1K, 13-25% of
 # steps at 25-40K context were cut off (debug-16g), with 2K 2-8%.
+# Bonsai on PTQ1_0: f16 for lite and fast, which decode 1.5-2x faster than q4_0 at the
+# depths task sessions reach; q4_0 for the large windows. A GPU batch of 256 (-ub) shrinks
+# the compute buffers by ~0.8 GB at no cost in prefill on PTQ1_0 (54.7 against 54.5 tok/s):
+# fast's 64K wired 11.9 GB with it, 48K without it 10.9-11.8. lite's 11.0 is that estimate,
+# to be benchmarked. long wires little, its q4_0 cache being small, but slows down deep.
 PROFILES: dict[str, Profile] = {
     p.name: p
     for p in (
-        Profile("lite", 49152, "q4_0", 8192, 2048, 10.6, "8.4 → 4.5 tok/s",
-                "leaves ~4 GB for a browser; tasks while you use the Mac"),
-        Profile("fast", 49152, "f16", 8192, 2048, 13.3, "8.5 → 7.4 tok/s",
-                "fastest; close browsers and big apps"),
-        Profile("long", 98304, "q4_0", 8192, 2048, 12.2, "7.0 → 3.3 tok/s",
-                "tasks that outgrow 48K; Kilo's task default"),
-        Profile("fast64", 65536, "f16", 8192, 2048, 13.5, "8.5 → 6.2 tok/s",
-                "f16 at 64K; at the memory cliff, crashed a 16 GB Mac",
-                experimental=True, ubatch=256),
-        Profile("max", 131072, "q4_0", 8192, 2048, 13.4, "8.3 → 2.5 tok/s",
-                "largest window; slower than long, can stall a 16 GB Mac", experimental=True),
-        # Qwen4-35B-A3B (MODELS["qwen4"]), estimated the same way with 11.06 GiB on the GPU
-        # and ~0.23 GiB a layer of experts. Its n-gram table is a mapped file too, so the
-        # experts on the CPU and the table share what memory is left: watch "read back from
-        # disk" in `bonsai bench`. Sampling: the model card's thinking set (Bonsai's), with
-        # min_p 0.01 as Unsloth advises for its 2-bit and smaller files, which can loop.
-        Profile("qwen4", 49152, "f16", 8192, 2048, 12.7, "not measured",
-                "for tasks; experts of 10 layers on the CPU",
-                experimental=True, model="qwen4", cpu_moe=10, min_p=0.01),
-        Profile("qwen4-lite", 49152, "f16", 8192, 2048, 10.9, "not measured",
-                "less wired; 18 layers on the CPU",
-                experimental=True, model="qwen4", cpu_moe=18, min_p=0.01),
-        Profile("qwen4-long", 98304, "f16", 8192, 2048, 12.7, "not measured",
-                "96K, for Kilo; 14 layers on the CPU",
-                experimental=True, model="qwen4", cpu_moe=14, min_p=0.01),
+        Profile("lite", 49152, "f16", 8192, 2048, 11.0, "14.3 → 11.2 tok/s",
+                "leaves ~4 GB for a browser; tasks while you use the Mac", ubatch=256),
+        Profile("fast", 65536, "f16", 8192, 2048, 12.0, "14.5 → 9.1 tok/s",
+                "the task default: 64K at f16; close browsers and big apps", ubatch=256),
+        Profile("long", 131072, "q4_0", 8192, 2048, 10.7, "13.0 → 4.6 tok/s",
+                "tasks that outgrow 64K; Kilo's task default; slow when full"),
+        Profile("max", 196608, "q4_0", 8192, 2048, 12.7, "13.0 → 1.9 tok/s",
+                "largest window; very slow when full, can stall a 16 GB Mac", experimental=True),
+        # Qwen4-35B-A3B (MODELS["qwen4"]). Its n-gram table and the experts on the CPU are
+        # mapped files that share what memory is left, so fewer layers on the CPU is not
+        # faster: 8 decoded at 17 tok/s against 10's 22, at "warn" pressure. 128K at f16 (14
+        # layers) read 115 GB back from the SSD and crashed at 126K, 256K at q8_0 didn't load;
+        # long and max are estimates until benchmarked. Sampling: the model card's thinking
+        # set (Bonsai's), with min_p 0.01 as Unsloth advises for its 2-bit and smaller files.
+        Profile("qwen4-lite", 49152, "f16", 8192, 2048, 10.6, "20.6 → 13.4 tok/s",
+                "leaves ~5 GB; experts of 18 layers on the CPU", model="qwen4", cpu_moe=18, min_p=0.01),
+        Profile("qwen4-fast", 49152, "f16", 8192, 2048, 12.2, "22.8 → 20.8 tok/s",
+                "the task default; experts of 10 layers on the CPU", model="qwen4", cpu_moe=10, min_p=0.01),
+        Profile("qwen4-long", 98304, "q4_0", 8192, 2048, 11.4, "not measured",
+                "96K, for Kilo; 14 layers on the CPU", experimental=True, model="qwen4", cpu_moe=14,
+                min_p=0.01),
+        Profile("qwen4-max", 196608, "q4_0", 8192, 2048, 11.0, "not measured",
+                "192K; 18 layers on the CPU", experimental=True, model="qwen4", cpu_moe=18, min_p=0.01),
     )
 }
 
 SAMPLING_KEYS = ("temp", "top_p", "top_k", "min_p", "presence_penalty", "repeat_penalty")
 
 DEFAULT_PROFILE = "lite"
-# `bonsai task`: f16 at 48K decodes 20-50% faster than q4_0 at the depths task sessions reach
-# and passed in 2.2 and 3.9 h where `long` took 5.9-8.5 h (harness-16g, local-16g, Pi); on the
-# hard problem it had all 124 hidden tests in 5.4 h, `long` 123 in 11.3 h (hard-16g). Kilo's ~15K prompt leaves
-# too little of a 48K window (debug-16g: `fast` and `lite` restarted tasks at full context),
-# so with Kilo the default is `long`. config.json's "task_profile" overrides both.
+# `bonsai task`, the category: each model's fast. On Bonsai, f16 decodes 20-50% faster than
+# q4_0 at the depths task sessions reach and passed in 2.2 and 3.9 h where `long` took 5.9-8.5
+# h (harness-16g, local-16g, Pi; Q2_0 at 48K then). Kilo's ~15K prompt leaves too little of
+# a 48K window (debug-16g: `fast` and `lite` restarted tasks at full context), so with Kilo
+# the default is `long`. config.json's "task_profile" overrides both.
 DEFAULT_TASK_PROFILE = "fast"
 KILO_TASK_PROFILE = "long"
 HARNESSES = ("auto", "pi", "kilo")   # auto: Pi if installed, else Kilo (see harness.choose)
@@ -398,7 +425,9 @@ def profile_override(profiles: dict, name: str, over, use: str = "custom profile
     raise ValueError with `strict` (suite files, where a typo would skew a measurement)."""
     if not isinstance(over, dict) or not PROFILE_NAME.fullmatch(name or ""):
         raise ValueError(f"profile `{name}`: needs a lower-case name and a JSON object")
-    base = profiles.get(name) or replace(PROFILES["lite"], name=name, use=use, decode="–")
+    # A new profile: lite's settings with llama-server's own GPU batch, so a suite's profile
+    # means what it says whatever lite's batch is.
+    base = profiles.get(name) or replace(PROFILES["lite"], name=name, use=use, decode="–", ubatch=0)
     allowed = {}
     for key, value in over.items():
         if key not in Profile.__dataclass_fields__ or key == "name":
@@ -421,23 +450,16 @@ def profile_override(profiles: dict, name: str, over, use: str = "custom profile
     return prof
 
 
-def with_weights(profile: "Profile", key: str) -> "Profile":
-    """`profile` on another packing of Bonsai's weights (the "weights" setting). Its wired
-    estimate moves by the difference in file size; its decode speed was measured on Q2_0."""
-    old, new = MODELS[profile.model], MODELS[key]
-    return replace(profile, model=key, wired_gb=round(profile.wired_gb + (new.size - old.size) / 2**30, 1))
-
-
 @dataclass
 class Settings:
     port: int = DEFAULT_PORT
     llama_server: str = ""      # empty = detect
     llama_swap: str = ""        # empty = detect
     model_dir: str = ""         # the one folder models are looked for in and downloaded to; empty = models_dir()
+    model: str = DEFAULT_FAMILY  # a key of FAMILIES: whose profiles `-p lite` … `-p max` mean (`bonsai model`)
     default_profile: str = DEFAULT_PROFILE
     task_profile: str = ""      # empty: DEFAULT_TASK_PROFILE, or KILO_TASK_PROFILE on Kilo
     harness: str = DEFAULT_HARNESS  # "auto", "pi" or "kilo"
-    weights: str = ""           # a Bonsai key of MODELS for every profile on the default file; empty = it
     prismml_server: str = ""    # PrismML's llama-server; empty = the one `bonsai setup` downloads
     idle_unload_minutes: int = 60
     status_minutes: int = 10     # a status line during long sessions (speed, context, memory); 0 = off
@@ -461,8 +483,8 @@ class Settings:
         for key in ("llama_server", "llama_swap", "model_dir", "default_profile", "task_profile", "prismml_server"):
             if isinstance(raw.get(key), str):
                 setattr(s, key, raw[key])
-        if raw.get("weights") in MODELS and MODELS[raw["weights"]].repo == MODEL_REPO:
-            s.weights = raw["weights"]
+        if raw.get("model") in FAMILIES:
+            s.model = raw["model"]
         if raw.get("harness") in HARNESSES:
             s.harness = raw["harness"]
         for key in ("port", "idle_unload_minutes", "status_minutes"):
@@ -473,21 +495,14 @@ class Settings:
         if sampling:
             s.profiles = {n: replace(p, **sampling) for n, p in s.profiles.items()}
         # Profiles can be tweaked or added: {"profiles": {"lite": {"context": 65536}}}
-        own_model = set()
         for name, over in (raw.get("profiles") or {}).items():
             try:
                 s.profiles[name] = profile_override(s.profiles, name, over)
             except ValueError:
                 continue
-            if "model" in over:
-                own_model.add(name)
-        # Another packing of the same weights for every profile: {"weights": "bonsai-ptq1"}
-        if s.weights and s.weights != DEFAULT_MODEL:
-            s.profiles = {n: with_weights(p, s.weights) if p.model == DEFAULT_MODEL and n not in own_model else p
-                          for n, p in s.profiles.items()}
         # Environment wins over the file, but is never written back by save().
         s._file_values = {k: getattr(s, k) for k in ("port", "llama_server", "llama_swap", "model_dir", "harness",
-                                                     "prismml_server")}
+                                                     "prismml_server", "model")}
         env = os.environ
         if env.get("BONSAI_PORT", "").isdigit():
             s.port = int(env["BONSAI_PORT"])
@@ -495,6 +510,8 @@ class Settings:
         s.llama_swap = env.get("BONSAI_LLAMA_SWAP", s.llama_swap)
         s.model_dir = env.get("BONSAI_MODEL_DIR", s.model_dir)
         s.prismml_server = env.get("BONSAI_PRISMML_SERVER", s.prismml_server)
+        if env.get("BONSAI_MODEL") in FAMILIES:
+            s.model = env["BONSAI_MODEL"]
         if env.get("BONSAI_HARNESS") in HARNESSES:
             s.harness = env["BONSAI_HARNESS"]
         return s
@@ -512,15 +529,15 @@ class Settings:
         file_values = getattr(self, "_file_values", {})
         env_keys = {"port": "BONSAI_PORT", "llama_server": "BONSAI_LLAMA_SERVER",
                     "llama_swap": "BONSAI_LLAMA_SWAP", "model_dir": "BONSAI_MODEL_DIR",
-                    "harness": "BONSAI_HARNESS", "prismml_server": "BONSAI_PRISMML_SERVER"}
-        raw.pop("model", None)      # the old path setting; model_dir took its place
-        for key in ("port", "llama_server", "llama_swap", "model_dir", "default_profile", "task_profile",
-                    "harness", "idle_unload_minutes", "weights", "prismml_server"):
+                    "harness": "BONSAI_HARNESS", "prismml_server": "BONSAI_PRISMML_SERVER", "model": "BONSAI_MODEL"}
+        raw.pop("weights", None)    # another packing for every profile: the models took its place
+        for key in ("port", "llama_server", "llama_swap", "model_dir", "model", "default_profile", "task_profile",
+                    "harness", "idle_unload_minutes", "prismml_server"):
             value = getattr(self, key)
             env_value = os.environ.get(env_keys.get(key, ""), None)
             if key in env_keys and env_value is not None and str(value) == env_value:
                 value = file_values.get(key, value)  # came from the environment: keep the file's value
-            if key in ("weights", "prismml_server", "model_dir") and not value and key not in raw:
+            if key in ("prismml_server", "model_dir") and not value and key not in raw:
                 continue    # new keys: written only once set
             raw[key] = value
         p.write_text(json.dumps(raw, indent=2) + "\n")
@@ -531,12 +548,37 @@ class Settings:
     def base_url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
-    def profile(self, name: str | None = None) -> Profile:
+    @property
+    def family(self) -> Family:
+        return FAMILIES[self.model]
+
+    def resolve(self, name: str | None = None) -> str:
+        """A profile's name from what a user or a suite line gives: a category (`fast`: the
+        chosen model's), model:category (`qwen4:fast`), a name, or a server model id
+        (`bonsai-fast`). Raises ConfigError for an unknown model or category."""
         name = name or self.default_profile
-        name = name[len(APP) + 1:] if name.startswith(APP + "-") else name
+        if name.startswith(APP + "-") and name[len(APP) + 1:] in self.profiles:
+            return name[len(APP) + 1:]
+        fam, sep, cat = name.partition(":")
+        if sep:
+            if fam not in FAMILIES:
+                raise ConfigError(f"unknown model '{fam}' (choose from: {', '.join(FAMILIES)})")
+            if cat not in CATEGORIES:
+                raise ConfigError(f"unknown profile '{cat}' (choose from: {', '.join(CATEGORIES)})")
+            return FAMILIES[fam].prefix + cat
+        return self.family.prefix + name if name in CATEGORIES else name
+
+    def profile(self, name: str | None = None) -> Profile:
+        name = self.resolve(name)
         if name not in self.profiles:
-            raise ConfigError(f"unknown profile '{name}' (choose from: {', '.join(self.profiles)})")
+            raise ConfigError(f"unknown profile '{name}' (choose from: {', '.join(CATEGORIES)}, "
+                              f"model:profile such as qwen4:fast, or one of {', '.join(self.profiles)})")
         return self.profiles[name]
+
+    def model_profiles(self, family: str = "") -> list[Profile]:
+        """A model's four profiles (the chosen model's without one), lite to max."""
+        prefix = FAMILIES[family or self.model].prefix
+        return [self.profiles[prefix + c] for c in CATEGORIES if prefix + c in self.profiles]
 
     def task_profile_for(self, harness: str = "") -> str:
         """The profile `bonsai task` uses on `harness` ("pi", "kilo") unless -p names one."""

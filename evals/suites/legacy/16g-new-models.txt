@@ -1,3 +1,5 @@
+# Retired when Bonsai and Qwen4 became the two models: answered (Qwen4 and PTQ1_0 both earned their full suites, and
+# then became the two models); see 16g-profile-design.
 # A first look at the new options in one night: is either worth its full
 # suite? Qwen4 (a 2-bit 35B-A3B MoE) and Bonsai on PrismML's PTQ1_0, each
 # with a quick benchmark and the medium problem in the task loop. The lines
@@ -17,6 +19,8 @@
 
 # PrismML's PTQ1_0 without drafts, as in 16g-prismml: `fast` on the 1-bit
 # packing of the same weights, 1.6 GB smaller than Q2_0.
+# The built-in `qwen4` profile as it was when these lines ran (now qwen4-fast):
+profile qwen4 {"model": "qwen4", "context": 49152, "kv": "f16", "cpu_moe": 10, "min_p": 0.01, "wired_gb": 12.7, "experimental": true, "use": "for tasks; experts of 10 layers on the CPU"}
 profile fast-ptq1 {"context": 49152, "kv": "f16", "wired_gb": 11.7, "model": "bonsai-ptq1", "use": "fast on PTQ1_0"}
 
 # 1. Speed and memory (~30 min): one cold prompt per size, the sizes of

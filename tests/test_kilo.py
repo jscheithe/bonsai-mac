@@ -4,6 +4,7 @@ import unittest
 from helpers import IsolatedTest
 
 from bonsai import kilo
+from bonsai import config as cfg
 from bonsai.config import Settings, kilo_config_dir
 
 
@@ -14,8 +15,8 @@ class KiloConfigTests(IsolatedTest):
         self.assertTrue(changed)
         data = json.loads(path.read_text())
         models = data["provider"]["bonsai"]["models"]
-        self.assertEqual(set(models), {p.model_id for p in s.profiles.values() if not p.weights.optional})
-        self.assertEqual(models["bonsai-long"]["limit"], {"context": 98304, "output": 8192})
+        self.assertEqual(set(models), {p.model_id for p in s.model_profiles()})   # Qwen4's isn't downloaded
+        self.assertEqual(models["bonsai-long"]["limit"], {"context": cfg.PROFILES["long"].context, "output": 8192})
         self.assertEqual(data["provider"]["bonsai"]["options"]["baseURL"], "http://127.0.0.1:1235/v1")
         from bonsai import server
         self.assertEqual(data["provider"]["bonsai"]["options"]["apiKey"], server.api_key())

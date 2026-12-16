@@ -1,3 +1,6 @@
+# Retired when Bonsai and Qwen4 became the two models: Qwen4 is one of them now
+# (`bonsai model qwen4`); the main suites run on it with `BONSAI_MODEL=qwen4 bonsai eval run <suite>`. Its profiles were renamed
+# (qwen4 is qwen4-fast).
 # Is Qwen4-35B-A3B at 2 bits (UD-IQ2_XXS) as reliable as Bonsai on a 16 GB
 # Mac, and how much faster? It reads 3B of its 35B parameters a token, so it
 # should decode about twice and prefill about three times as fast as Bonsai,
@@ -19,6 +22,8 @@
 # A suite's own profile, for one benchmark only: experts of 6 layers on the CPU
 # instead of 10, with a 16K window, ~13.0 GB by the estimate. Against `qwen4` it
 # shows what the four layers on the CPU cost.
+# The built-in `qwen4` profile as it was when these lines ran (now qwen4-fast):
+profile qwen4 {"model": "qwen4", "context": 49152, "kv": "f16", "cpu_moe": 10, "min_p": 0.01, "wired_gb": 12.7, "experimental": true, "use": "for tasks; experts of 10 layers on the CPU"}
 profile qwen4-cpu6 {"model": "qwen4", "context": 16384, "kv": "f16", "cpu_moe": 6, "min_p": 0.01, "wired_gb": 13.0, "experimental": true, "use": "fewer layers on the CPU, for a benchmark"}
 
 # 1. Speed and memory (about 1.5 h): experts of 10, 18 and 6 layers on the CPU.

@@ -195,7 +195,8 @@ class CliTests(IsolatedTest):
     def test_profile_alone_lists_the_profiles(self):
         rc, out = self.capture(cli.main, ["profile"])
         self.assertEqual(rc, 0)
-        self.assertIn("96K", out)
+        self.assertIn("128K", out)                 # long
+        self.assertNotIn("qwen4-fast", out)        # another model's
         from bonsai import ui
         for cols in (100, 70):                     # the "use" text wraps once, or gets its own line
             with mock.patch.object(ui, "width", return_value=cols):

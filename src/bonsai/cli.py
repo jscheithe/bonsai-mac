@@ -27,7 +27,8 @@ COMMANDS = [
         ("eval report|analyze|share", "write a pass's report, have a model analyse it, share it"),
     ]),
     ("Model", [
-        ("profile [add|edit|…]", "context sizes and memory use; your own profiles"),
+        ("model [name]", "the models (Bonsai, Qwen4), or choose the one to use"),
+        ("profile [add|edit|…]", "its profiles: lite, fast, long, max; your own"),
         ("bench [profile…]", "speed and memory of each profile on this Mac"),
         ("start [profile]", "start the server (code and task start it themselves)"),
         ("stop", "stop the server and free the memory"),
@@ -75,7 +76,7 @@ def print_help() -> None:
 def cmd_setup(a, s: Settings) -> int:
     from .install import setup
     return setup(assume_yes=a.yes, model_dir=a.model_dir or "", skip_model=a.skip_model,
-                 harness=a.harness or "", weights=a.weights or "", download=tuple(a.download or ()))
+                 harness=a.harness or "", model=a.model or "", download=tuple(a.download or ()))
 
 
 def cmd_uninstall(a, s: Settings) -> int:
@@ -250,13 +251,21 @@ def cmd_profiles(a, s: Settings) -> int:
         h = harnesses.choose(None, s)
     except harnesses.HarnessError:
         h = harnesses.get("pi")
-    ui.title("Profiles")
+    ui.title(f"Profiles of {s.family.name}")
+    others = {p.name for key in cfg.FAMILIES if key != s.model for p in s.model_profiles(key)}
+    listed = [p for p in s.profiles.values() if p.name not in others]
     cells, uses = [], []
-    for p in s.profiles.values():
+
+    def resolved(name: str) -> str:
+        try:
+            return s.resolve(name)
+        except cfg.ConfigError:
+            return name
+    for p in listed:
         tags = []
-        if p.name == s.default_profile:
+        if p.name == resolved(s.default_profile):
             tags.append("code")
-        if p.name == s.task_profile_for(h.name):
+        if p.name == resolved(s.task_profile_for(h.name)):
             tags.append("task")
         cells.append([p.name, ui.ctx(p.context), p.kv, f"~{p.wired_gb:.1f} GB", p.decode, ui.tokens(h.room(p))])
         uses.append(("experimental; " if p.experimental else "") + (p.runs_on + "; " if p.runs_on else "") + p.use
@@ -285,11 +294,36 @@ def cmd_profiles(a, s: Settings) -> int:
     ui.table(heads + ([] if narrow else ["use"]), rows, align="lrlrlrl", indent=4)
     ui.say("")
     ui.hint("wired: with the model loaded, on a 16 GB M1 Pro; keep it under ~13 GB")
-    if any(p.runs_on for p in s.profiles.values()):
-        ui.hint("decode: measured with Q2_0 on Homebrew's llama.cpp; bonsai bench measures the others")
     ui.hint(f"room:  what a task session has for its work with {h.title}, whose prompt takes "
             f"~{h.prompt_tokens // 1000}K")
     ui.hint("measure on your Mac: bonsai bench · your own: bonsai profile add")
+    for key in cfg.FAMILIES:
+        if key != s.model:
+            ui.hint(f"{cfg.FAMILIES[key].name}: bonsai model {key}, or once: -p {key}:fast")
+    ui.say("")
+    return 0
+
+
+def cmd_model(a, s: Settings) -> int:
+    from .install import needed_models
+    if a.name and a.name != s.model:
+        s.model = a.name
+        s.save()
+        ui.ok(f"model {ui.accent(s.family.name)}: -p lite, fast, long and max mean its profiles now "
+              + ui.muted(f"({ui.home_path(Settings.path())})"))
+    ui.title("Models")
+    rows = []
+    for key, fam in cfg.FAMILIES.items():
+        files = list(dict.fromkeys(p.model for p in s.model_profiles(key)))
+        here = all(cfg.find_model(s, k) for k in files)
+        size = ui.size(sum(cfg.MODELS[k].total_size for k in files))
+        rows.append([ui.accent(key) + (" " + ui.leaf("←") if key == s.model else ""), fam.name,
+                     "downloaded" if here else f"not downloaded ({size})", fam.about])
+    ui.table(["model", "name", "files", ""], rows, align="llll", indent=4)
+    ui.say("")
+    if not all(cfg.find_model(s, k) for k in needed_models(s)):
+        ui.hint("download it: bonsai setup")
+    ui.hint("choose one: bonsai model NAME · its profiles: bonsai profile · once: -p qwen4:fast")
     ui.say("")
     return 0
 
@@ -627,7 +661,9 @@ class _Parser(argparse.ArgumentParser):
 
 
 # Options several commands share, described the same way everywhere
-PROFILE_HELP = "local profile (default: {key} in config.json, normally `{default}`)"
+PROFILE_HELP = ("local profile: lite, fast, long or max of the chosen model (bonsai model), model:profile "
+                "such as qwen4:fast, or a name from `bonsai profile` (default: {key} in config.json, "
+                "normally `{default}`)")
 MODEL_HELP = "a cloud model through Kilo instead of a local profile (see `kilo models`)"
 EFFORT_HELP = "reasoning effort, e.g. low, medium or high (default high)"
 HARNESS_HELP = "the agent (default: config.json's \"harness\", else Pi if installed)"
@@ -652,15 +688,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--skip-model", action="store_true", help="do not download the model")
     sp.add_argument("--harness", choices=("pi", "kilo"),
                     help="the agent bonsai uses (default: asks, recommending Pi; installs it if missing)")
-    sp.add_argument("--weights", choices=[k for k, m in cfg.MODELS.items() if m.repo == cfg.MODEL_REPO],
-                    metavar="FILE",
-                    help="the packing every profile loads: bonsai (Q2_0, the default), bonsai-ptq1 (PTQ1_0, "
-                         "1.7 GB smaller) or bonsai-pq2 (PQ2_0), each also with -mtp; all but bonsai "
-                         "run on PrismML's llama.cpp, which setup downloads")
+    sp.add_argument("--model", choices=list(cfg.FAMILIES),
+                    help="the model to set up and use from now on (as `bonsai model NAME`): "
+                         + ", ".join(f"{k} ({f.about})" for k, f in cfg.FAMILIES.items()))
     sp.add_argument("--download", choices=list(cfg.MODELS), metavar="FILE", action="append",
-                    help="also download this file (and what it runs on) without making it the default, "
-                         "for profiles and suites that name it; repeatable. qwen4 is the "
-                         "other model, for the profiles of the same name")
+                    help="also download this file (and what it runs on) for profiles and suites that name "
+                         "it, such as bonsai (Q2_0) or bonsai-pq2; repeatable")
+
+    sp = add("model", cmd_model, "Show the models, or choose the one `-p lite`, `fast`, `long` and `max` "
+             "mean from now on.")
+    sp.add_argument("name", nargs="?", choices=list(cfg.FAMILIES), help="the model to use")
 
     sp = add("uninstall", cmd_uninstall, "Remove bonsai's server, config, Kilo integration and (if you agree) the model.")
     sp.add_argument("-y", "--yes", action="store_true", help="answer yes to every question")

@@ -377,13 +377,16 @@ def unavailable(settings: Settings, profile: Profile) -> str:
     """Why the model server can't run `profile` here, with the fix ('' if it can)."""
     if profile.problem():
         return profile.problem()
+    from .install import needed_models
+    family = profile.weights.family
+    fix = ("bonsai setup" if profile.model in needed_models(settings)
+           else f"bonsai setup --model {family}" if any(p.model == profile.model for p in settings.model_profiles(family))
+           else f"bonsai setup --download {profile.model}")
     if not cfg.find_llama_server(settings, profile.server_runtime):
         if profile.server_runtime == "prismml":
-            return (f"profile `{profile.name}` needs PrismML's llama.cpp; "
-                    f"run `bonsai setup --download {profile.model}`")
+            return f"profile `{profile.name}` needs PrismML's llama.cpp; run `{fix}`"
         return "llama-server not found; run `bonsai setup` (or `brew install llama.cpp`)"
     if not cfg.find_model(settings, profile.model):
-        fix = "bonsai setup" + ("" if profile.model == cfg.DEFAULT_MODEL else f" --download {profile.model}")
         return f"{profile.weights.file} not found; run `{fix}` to download it"
     need = profile.weights.min_build
     if need and profile.server_runtime == "upstream":

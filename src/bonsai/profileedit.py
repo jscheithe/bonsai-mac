@@ -308,7 +308,7 @@ def add(s: Settings, name: str, base_name: str = "", ask: Callable[[str], str] |
 
 
 def edit(s: Settings, name: str, ask: Callable[[str], str] | None = None) -> int:
-    name = _name(name)
+    name = _name(s.resolve(name))
     p = s.profile(name)
     builtin = name in cfg.PROFILES
     ui.title(f"Profile {name}  {ui.muted('built in: config.json keeps only what you change' if builtin else 'yours')}")
@@ -332,7 +332,7 @@ def _in_use(s: Settings, raw: dict, name: str) -> str:
 
 
 def remove(s: Settings, name: str) -> int:
-    name = _name(name)
+    name = _name(s.resolve(name))
     if name in cfg.PROFILES:
         raise ConfigError(f"`{name}` is built in and can't be removed"
                           + (f"; to undo your changes to it: bonsai profile reset {name}"
@@ -355,7 +355,7 @@ def remove(s: Settings, name: str) -> int:
 
 
 def reset(s: Settings, name: str) -> int:
-    name = _name(name)
+    name = _name(s.resolve(name))
     if name not in cfg.PROFILES:
         raise ConfigError(f"`{name}` is not a built-in profile; yours are removed with: bonsai profile remove {name}")
     raw = _read()

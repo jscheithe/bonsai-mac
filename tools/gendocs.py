@@ -593,6 +593,7 @@ def config_page(mods, targets) -> Page:
         "BONSAI_STATE_DIR": "use this folder instead of ~/.local/state/bonsai (also moves the logs on macOS)",
         "BONSAI_PORT": "llama-swap's port (default 1235)",
         "BONSAI_MODEL_DIR": "folder to look for models in and download them to (setting model_dir)",
+        "BONSAI_MODEL": "the model for this shell: bonsai or qwen4 (setting model, `bonsai model`)",
         "BONSAI_LLAMA_SERVER": "llama-server binary to use",
         "BONSAI_LLAMA_SWAP": "llama-swap binary to use",
         "BONSAI_HEARTBEAT_SECS": "seconds between status lines in a session; overrides status_minutes (0 = off)",

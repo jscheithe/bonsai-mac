@@ -219,8 +219,8 @@ class PinnedModelTests(IsolatedTest):
         self.sha = hashlib.sha256(self.payload).hexdigest()
         self.src = self.tmp / "remote.gguf"
         self.src.write_bytes(self.payload)
-        self.model = cfg.Model("bonsai", "m.gguf", self.sha, len(self.payload), "Q2_0")
-        p = mock.patch.dict(cfg.MODELS, {"bonsai": self.model})
+        self.model = cfg.Model(cfg.DEFAULT_MODEL, "m.gguf", self.sha, len(self.payload), "Q2_0")
+        p = mock.patch.dict(cfg.MODELS, {cfg.DEFAULT_MODEL: self.model})
         p.start()
         self.addCleanup(p.stop)
 

@@ -8,6 +8,10 @@ it includes ~2 GB that macOS wires anyway. Numbers vary from run to run. Run
 
 ## The defaults and why
 
+Most of this page was measured on Q2_0 at the windows of the time (lite and fast
+at 48K, long at 96K, max at 128K). The current models and profiles, and why, are
+in [Models and profiles](#models-and-profiles-16g-profile-design-december-2026).
+
 Each setting, what it is, why, and what the other values cost. "December" means
 the eval passes of 2-9 December 2026 (`evals/passes/dev/`); one run each unless
 noted, and two identical runs have differed by 35K output tokens and 1.7 h, so
@@ -445,6 +449,65 @@ rotates the K cache and supports a mean-centring bias. Stock llama.cpp has
 neither, so q4 keys may be slightly worse here. In practice q4_0 works for agent
 runs; its main cost is decode speed at long context.
 
+## Models and profiles (16g-profile-design, December 2026)
+
+`16g-prismml` and `16g-profile-design` benchmarked each packing and each window
+on a 16 GB M1 Pro (`evals/benches/16g-prismml/`, `evals/benches/16g-profile-design/`;
+one cold prompt per size, 128 tokens decoded, PrismML's build b12368 for the
+PrismML packings, Homebrew's 12977 for Q2_0 and Qwen4).
+
+**Packings at 48K, f16 cache** (decode tok/s at 4K / 15K / 30K tokens):
+
+| file | decode | prefill | wired |
+|---|---|---:|---:|
+| Q2_0, Homebrew's llama.cpp | 9.3 / 8.5 / 7.8 | 65 → 56 | 12.4-12.5 |
+| Q2_0, PrismML's | 12.2 / 10.9 / 9.7 | 66 → 57 | 12.3-12.8 |
+| PQ2_0 | 15.5 / 13.5 / 11.8 | 66 → 57 | 12.0-12.1 |
+| PTQ1_0 | 14.3 / 12.8 / 11.2 | 55 → 48 | 10.9-11.8 |
+| PTQ1_0 + MTP drafts | 13.2 / 12.0 / 10.5 | 53 → 47 | 11.7-11.8 |
+| PTQ1_0 + n-gram drafts | 10.8 / 7.9 / 12.3 | 54 → 48 | 11.0-11.7 |
+
+PrismML's kernels alone make Q2_0 30% faster; PQ2_0 is the fastest packing,
+PTQ1_0 7% slower but 1.2 GB lighter. Neither kind of draft pays, even on the
+bench prompt that flatters n-gram drafts. The same weights give the same
+answers: PQ2_0 did the medium problem in 1h54m (44/44, 5/5 tasks), PTQ1_0 had
+44/44 at 4 of 5 tasks after 1.5 h when it was stopped; Q2_0 had taken 3.9 h on
+an older bonsai. bonsai uses PTQ1_0: one 6 GB file, and the 1.2 GB buys every
+profile a larger window.
+
+**PTQ1_0 by window** (decode tok/s from 4K to the deepest size):
+
+| cell | context | cache | decode | wired |
+|---|---:|---|---|---:|
+| 48K f16 | 48K | f16 | 14.3 → 11.2 at 30K | 10.9-11.8 |
+| 64K f16, GPU batch 256 (`fast`) | 64K | f16 | 14.5 → 11.3 at 30K → 9.1 at 58K | 11.8-12.0 |
+| 64K q4_0 | 64K | q4_0 | 13.0 → 7.0 at 30K → 4.7 at 58K | 9.3-10.0 |
+| 128K q4_0 (`long`) | 128K | q4_0 | 13.0 → 4.6 at 60K | 10.6-10.7 |
+| 192K q4_0 (`max`) | 192K | q4_0 | 13.0 → 2.8 at 113K → 1.9 at 178K | 12.0-12.6 |
+
+PQ2_0 at the same cache wires ~1.2 GB more (48K q4_0 10.1-10.8, 96K q4_0
+11.1-11.8, 128K q4_0 12.0-12.2, 2.9 tok/s at 113K). A GPU batch of 256 costs
+PTQ1_0 no prefill (54.7 against 54.5 tok/s) and shrinks the compute buffers, so
+64K f16 with it wires no more than 48K without it. q8_0 is still the slowest
+cache on PrismML's build (PQ2_0, 64K: 10.9 / 6.2 / 3.9 / 3.0 / 2.3 tok/s at 4K
+to 54K), as on upstream (see [Decode speed by KV type](#decode-speed-by-kv-type-debug-16g-suite)).
+
+**Qwen4** (Homebrew's llama.cpp; decode tok/s, wired GB):
+
+| cell | decode | wired | read back from SSD |
+|---|---|---:|---|
+| 48K f16, 10 layers on the CPU (`qwen4-fast`) | 22.8 → 20.8 at 43K | 12.1-12.2 | ~1 GB a prompt |
+| 48K f16, 18 layers (`qwen4-lite`) | 20.6 → 13.4 at 43K | 10.5-10.6 | ~2 GB |
+| 48K f16, 8 layers | 16.8 → 15.3 at 43K | 12.4, "warn" | 2-4 GB |
+| 16K f16, 6 layers | 26.1-26.7 | 12.1 | <1 GB |
+| 128K f16, 14 layers | 7.8-8.3 | 13.4, "warn" | 14-115 GB; the server died at 126K |
+| 256K q8_0, 14 layers | – | – | did not load ("Compute error") |
+
+Fewer layers on the CPU is not faster once memory runs short: the experts on
+the CPU and the n-gram table are mapped files, and they are what macOS evicts.
+10 layers at 48K is the sweet spot; long and max need a q4_0 cache and more
+layers on the CPU (`qwen4-long`, `qwen4-max`: estimates until benchmarked).
+
 ## Ornith 35B-A3B (dropped)
 
 Tried in 0.6.x and dropped after one run: Ornith-1.5 35B-A3B, a mixture of
@@ -479,7 +542,7 @@ about where Bonsai is. Qwen4, below, tests the same idea with a 2-bit file
 that loses little on Unsloth's accuracy mix, and keeps part of itself on the
 SSD already.
 
-## Qwen4 35B-A3B (not measured yet)
+## Qwen4 35B-A3B
 
 Qwen4-35B-A3B (3 December 2026, Apache 2.0) is a mixture of experts that reads
 3B of its 35B parameters a token: 40 layers, of which 10 keep a KV cache (2
@@ -546,8 +609,9 @@ kernels without leaving it.
 
 ## PrismML's llama.cpp, other packings, speculative decoding
 
-Supported since 0.6.0, measured on a 16 GB Mac by no one yet: none of this is a
-default. What is known from others, and what to measure:
+Written before we measured it; our numbers, and the choice of PTQ1_0, are in
+[Models and profiles](#models-and-profiles-16g-profile-design-december-2026).
+What was known from others:
 
 | file | size | loads on | known speed on Apple Silicon |
 |---|---:|---|---|

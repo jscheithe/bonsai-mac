@@ -14,6 +14,8 @@
 
 # 1. `bonsai task`'s default. parson-json-pointer's tasks fit `fast`'s 48K
 #    (one restart at full context in harness-16g); do a larger job's tasks?
+# The built-in `fast64` profile as it was when these lines ran:
+profile fast64 {"model": "bonsai", "context": 65536, "kv": "f16", "ubatch": 256, "wired_gb": 13.5, "experimental": true, "use": "f16 at 64K on Q2_0, as it was built in"}
 parson-json-patch -p fast --harness pi
 
 # 2. The same with long profile: is the longer context beneficial? Do we

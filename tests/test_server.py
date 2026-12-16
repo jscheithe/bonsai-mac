@@ -163,6 +163,7 @@ class ReinstallTests(IsolatedTest):
         model = self.tmp / "m.gguf"
         model.write_text("")
         settings.llama_server, settings.llama_swap = str(binaries / "llama-server"), str(binaries / "llama-swap")
+        settings.prismml_server = settings.llama_server       # Bonsai's PTQ1_0 runs on PrismML's build
         with mock.patch.object(cfg, "find_model", return_value=model):
             server.prepare(settings)
         text = server.swap_config_file().read_text()

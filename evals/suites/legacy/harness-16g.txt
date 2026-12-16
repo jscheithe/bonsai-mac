@@ -29,6 +29,8 @@
 #   confirm the flat wired memory at more sizes.
 # fast48b: fast's 48K f16 window with long's output reserve and reasoning budget,
 #   for Pi, whose small prompt leaves ~38K for the conversation (Kilo: ~26K).
+# The built-in `fast64` profile as it was when these lines ran:
+profile fast64 {"model": "bonsai", "context": 65536, "kv": "f16", "ubatch": 256, "wired_gb": 13.5, "experimental": true, "use": "f16 at 64K on Q2_0, as it was built in"}
 profile fast-ub256 {"context": 49152, "kv": "f16", "output": 4096, "reasoning_budget": 1024, "wired_gb": 12.5, "ubatch": 256}
 profile kf16-vq4 {"context": 65536, "kv": "f16", "kv_v": "q4_0", "output": 8192, "reasoning_budget": 2048, "wired_gb": 12.5, "ubatch": 256}
 profile kq4-vf16 {"context": 65536, "kv": "q4_0", "kv_v": "f16", "output": 8192, "reasoning_budget": 2048, "wired_gb": 12.5, "ubatch": 256}

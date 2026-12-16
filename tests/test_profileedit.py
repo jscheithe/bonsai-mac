@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+from dataclasses import replace
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -17,6 +18,10 @@ def answers(*lines):
     return lambda prompt: next(it, "")
 
 
+# The 48K f16 profile these checks were written for, whatever the built-in fast is now.
+FAST48 = replace(cfg.PROFILES["fast"], context=49152, ubatch=0)
+
+
 class ParseTests(unittest.TestCase):
     def test_tokens(self):
         self.assertEqual(pe.parse_tokens("48K"), 49152)
@@ -30,7 +35,7 @@ class ParseTests(unittest.TestCase):
                 pe.parse_tokens(bad)
 
     def test_each_value_is_checked(self):
-        p = cfg.PROFILES["fast"]
+        p = FAST48
         with self.assertRaises(pe.Invalid):
             pe._context("40000", p)          # not a multiple of 1K
         with self.assertRaises(pe.Invalid):
@@ -58,21 +63,21 @@ class ParseTests(unittest.TestCase):
         prompts = []
         ask = answers("huge", "36K")
         with redirect_stdout(io.StringIO()) as out:
-            p = pe.ask_values(cfg.PROFILES["fast"], lambda q: (prompts.append(q), ask(q))[1])
+            p = pe.ask_values(FAST48, lambda q: (prompts.append(q), ask(q))[1])
         self.assertEqual(p.context, 36864)
         self.assertIn("[48K]", prompts[0])            # the default in brackets
         self.assertIn("like 48K", out.getvalue())
-        self.assertEqual(len(prompts), len([f for f in pe.FIELDS if f.asked(cfg.PROFILES["fast"])]) + 1)
+        self.assertEqual(len(prompts), len([f for f in pe.FIELDS if f.asked(FAST48)]) + 1)
 
     def test_a_kept_value_must_fit_the_new_window(self):
         # fast's 8K output limit is more than half of a 12K window: Enter is not enough
         with redirect_stdout(io.StringIO()) as out:
-            p = pe.ask_values(cfg.PROFILES["fast"], answers("12K", "", "", "4K", "1K"))
+            p = pe.ask_values(FAST48, answers("12K", "", "", "4K", "1K"))
         self.assertEqual((p.context, p.output, p.reasoning_budget), (12288, 4096, 1024))
         self.assertIn("needs a new value", out.getvalue())
 
     def test_warnings(self):
-        p = cfg.PROFILES["fast"]
+        p = FAST48
         self.assertEqual(pe.check(p), [])
         self.assertTrue(pe.check(cfg.profile_override(cfg.PROFILES, "x", {"context": 16384})))
         self.assertTrue(pe.check(cfg.profile_override(cfg.PROFILES, "x", {"wired_gb": 14.0})))
@@ -108,7 +113,7 @@ class CommandTests(IsolatedTest):
         self.assertEqual(raw["profiles"]["lite"], {"temp": 0.7})
         self.assertEqual(raw["profiles"]["fast36"], {
             "context": 36864, "kv": "f16", "output": 8192, "reasoning_budget": 2048, "wired_gb": 12.5,
-            "ubatch": 0, "experimental": False, "use": "fast at 36K"})
+            "ubatch": cfg.PROFILES["fast"].ubatch, "experimental": False, "use": "fast at 36K"})
         p = cfg.Settings.load().profile("fast36")
         self.assertEqual((p.context, p.kv, p.wired_gb), (36864, "f16", 12.5))
 

@@ -19,8 +19,9 @@ Nothing leaves your machine. The command is `bonsai`.
 
 ## What it does
 
-- **A 27B model in 16 GB.** The model file is 7.1 GB; its profiles (48K to 128K context) were
-  measured in overnight runs on a 16 GB M1 Pro to fit next to macOS.
+- **A 27B model in 16 GB.** The model file is 6.0 GB (PrismML's PTQ1_0 packing); its four
+  profiles (48K to 192K context) were measured on a 16 GB M1 Pro to fit next to macOS. A second
+  model, Qwen4 35B-A3B, runs about twice as fast: `bonsai model qwen4`.
 - **Long tasks that don't overflow.** `bonsai task` plans a goal as small tasks and gives each a
   fresh session; the plan lives in files, so you can stop any time and resume later.
 - **Steer and watch from any terminal.** `bonsai steer "the tests are in tests/"` reaches the agent
@@ -44,9 +45,9 @@ uv tool install git+https://github.com/jscheithe/bonsai-mac
 bonsai setup
 ```
 
-`bonsai setup` asks before it changes anything and is safe to rerun. It installs llama.cpp and
-llama-swap, downloads the model from a pinned commit and checks its SHA-256, and asks which agent to
-use, installing it if needed. Models live in one folder, `~/.local/share/bonsai/models` unless
+`bonsai setup` asks before it changes anything and is safe to rerun. It installs llama-swap and the
+llama.cpp build the model needs (PrismML's for Bonsai), downloads the model from a pinned commit and
+checks its SHA-256, and asks which agent to use, installing it if needed. Models live in one folder, `~/.local/share/bonsai/models` unless
 `bonsai setup --model-dir <folder>` picks another (a file already there is checked, not downloaded
 again). Then, in a project:
 
@@ -117,15 +118,15 @@ What we learned running a 27B model on a 16 GB Mac for days on end; the numbers 
 - **Reboot before a long run and close other apps.** Model memory can't be swapped: past ~13.8 GB
   wired macOS stalls or panics instead of slowing down. Swap and compressed memory carry over
   between runs, so judge a profile only from a fresh boot.
-- **Browser open? Use `lite`.** `fast` leaves about 0.5 GB; `lite` (10.6 GB) leaves about 4 and did
-  the reference job in 3.3 h instead of 2.2–3.9.
+- **Browser open? Use `lite`.** `fast` (12.0 GB) leaves little; `lite` (about 11 GB) leaves about 4
+  and decodes as fast at the same depth.
 - **Keep the desktop still.** The moving wallpaper and Aerial screen saver decode video and held
   4.5–4.9 GB before two runs that went past 14 GB wired, the likeliest cause of the one crash.
   Choose a still wallpaper, or keep the terminal in fullscreen: it hides the desktop, and under
   memory pressure it ran much faster. bonsai warns when the wallpaper holds 0.5 GB or more.
-- **Stay with `lite`, `fast` and `long` on 16 GB.** `fast64` (f16 at 64K) wired 13.5 GB in a task
-  run and crashed the Mac on the hard problem; `max` (128K) reached 13.4 GB and was no better than
-  `long`, an hour slower.
+- **Stay with `lite`, `fast` and `long` on 16 GB.** `max` (192K) fits, but decodes at 2 tok/s when
+  full; on Q2_0, `max` was no better than `long` in task runs, an hour slower. `long` slows down as
+  it fills too (4.6 tok/s at 60K): its q4_0 cache is what makes the large window fit.
 - **A sluggish Mac between runs: `bonsai stop`.** It frees the model and the server's memory (once
   8.3 GB of compressed memory and swap). `bonsai task`'s memory guard does the same when memory
   gets critical: it pauses the server for a minute and resumes from the checkpoint.
@@ -134,13 +135,11 @@ What we learned running a 27B model on a 16 GB Mac for days on end; the numbers 
   next to bonsai: two copies don't fit.
 - **One run is one sample.** Two identical runs differed by 1.7 hours and 35K output tokens:
   compare tests passed and tokens more than wall time, and repeat before trusting a difference.
-- **Another model to try: a 2-bit MoE.** Qwen4-35B-A3B reads 3B of its 35B parameters a
-  token, so it runs two to three times as fast as Bonsai; whether it is as reliable is
-  untested. `bonsai setup --download qwen4` (23.4 GB; it keeps an 11.5 GB table on the SSD)
-  fetches it, profiles of the same name run it (`bonsai task -p qwen4`), and
-  `bonsai eval run 16g-qwen4` compares it with Bonsai's runs; `16g-new-models` takes a first
-  look at it and at PrismML's PTQ1_0 in one night
-  ([measurements](docs/measurements.md#qwen4-35b-a3b-not-measured-yet)).
+- **Another model: a 2-bit MoE.** Qwen4-35B-A3B reads 3B of its 35B parameters a token, so it
+  decodes at about 21 tok/s where Bonsai does 11–14, and did the medium problem in an hour (43/44)
+  and the hard one in 1.8 h (124/124). `bonsai setup --model qwen4` downloads it (23.4 GB; it
+  keeps an 11.5 GB table on the SSD) and makes it the model; `bonsai model bonsai` goes back.
+  `-p qwen4:fast` uses it once ([measurements](docs/measurements.md)).
 
 ## Commands
 
@@ -154,6 +153,7 @@ What we learned running a 27B model on a 16 GB Mac for days on end; the numbers 
 | `bonsai steer "…"` | tell the working agent something, without stopping it |
 | `bonsai watch` · `status` | follow the running task · server, memory and the task here |
 | `bonsai eval list` · `run` · `report` | problems and suites · run them unattended · their report ([evals/](evals/README.md)); `bonsai eval run 16g-defaults` measures the defaults overnight, to share |
+| `bonsai model [name]` | the models (Bonsai, Qwen4), or choose the one `-p lite` … `max` mean |
 | `bonsai profile` · `bench` | profiles with memory and speed (`profile add` makes your own) · measure them on your Mac |
 | `bonsai start` · `stop` | start the model server (code and task do it themselves) · free its memory |
 

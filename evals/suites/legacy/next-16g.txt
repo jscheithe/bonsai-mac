@@ -12,6 +12,8 @@
 # Reboot first and keep other apps closed, as for local-16g.
 
 # Profiles for this suite only: `fast` with half the reasoning budget.
+# The built-in `fast64` profile as it was when these lines ran:
+profile fast64 {"model": "bonsai", "context": 65536, "kv": "f16", "ubatch": 256, "wired_gb": 13.5, "experimental": true, "use": "f16 at 64K on Q2_0, as it was built in"}
 profile fast-b1k {"context": 49152, "kv": "f16", "output": 8192, "reasoning_budget": 1024, "wired_gb": 13.3}
 
 # 1. `lite` as a task profile: q4_0 at 48K, 10.6 GB, room for a browser. Could

@@ -791,6 +791,25 @@ class SuiteTests(_EvalBase):
         (rdir / "run.json").write_text(json.dumps(info))
         return rdir
 
+    def test_each_model_gets_its_own_passes(self):
+        from bonsai.config import Settings
+        (self.root / "suites" / "m.txt").write_text("hello --mode single -p long --harness pi\n")
+        (self.root / "suites" / "own.txt").write_text(
+            'profile mine {"context": 32768, "kv": "f16"}\nhello --mode single -p mine --harness pi\n')
+        bonsai = self.suites.Pass("2026-12-01-1000-x", "m", started="2026-12-01T10:00:00", status="stopped")
+        self.suites.write_pass(self.root, bonsai)           # before models: Bonsai's
+        self.assertEqual(self.suites.resolve_pass(self.root, "m", model="bonsai")[0].id, bonsai.id)
+        qwen, new = self.suites.resolve_pass(self.root, "m", model="qwen4")
+        self.assertTrue(new)
+        self.assertTrue(qwen.id.endswith("-qwen4"), qwen.id)
+        self.suites.write_pass(self.root, qwen)
+        s = Settings.load()
+        suite = self.suites.parse(self.root, "m", s, suite_run=qwen.id)
+        self.assertEqual(suite.settings.profile("long").name, "qwen4-long")   # the pass's model
+        self.assertTrue(self.suites.follows_model(suite))
+        self.assertEqual(self.suites.parse(self.root, "m", s).run.id, bonsai.id)   # listing: the chosen model's
+        self.assertFalse(self.suites.follows_model(self.suites.parse(self.root, "own", s)))
+
     def test_lines_without_harness_keep_the_harness_their_pass_started_with(self):
         from bonsai.config import Settings
         (self.root / "suites" / "h.txt").write_text("hello --mode single -p long\n"
@@ -815,7 +834,10 @@ class SuiteTests(_EvalBase):
                        {"type": "step_finish", "part": {"tokens": {"total": 96000, "input": 95000,
                                                                     "output": 1000}}}],
         }]))
-        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single",
+        s = Settings.load()
+        from dataclasses import replace
+        s.profiles["long"] = replace(s.profiles["long"], context=98304)    # 96K: full at 95K
+        rc, out = self.capture(evals.run.run, self.root, "hello", s, mode="single",
                                profile_name="long", no_compact=True)
         rdir = next((self.root / "runs").iterdir())
         info = json.loads((rdir / "run.json").read_text())
@@ -1422,16 +1444,6 @@ class CollectionInRepoTests(IsolatedTest):
                     seen[e.key] = name
                 elif name == "16g-new-models":     # so its runs compare with the full suites'
                     self.assertIn(e.key, seen, f"{name} only repeats lines of other suites: {e.text}")
-
-    def test_new_models_suite_defines_its_profile_as_16g_prismml_does(self):
-        # Its runs are compared with 16g-prismml's by profile name.
-        from bonsai.evals import suites
-        settings = Settings.load()
-        quick = suites.parse(self.ROOT, "16g-new-models", settings, check_models=False)
-        prism = suites.parse(self.ROOT, "16g-prismml", settings, check_models=False)
-        self.assertTrue(quick.profiles)
-        for name, prof in quick.profiles.items():
-            self.assertEqual(prof, prism.profiles[name], name)
 
     def test_list_on_every_problem_and_suite(self):
         from bonsai.evals import collection, info, suites

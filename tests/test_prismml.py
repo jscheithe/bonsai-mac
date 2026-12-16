@@ -23,11 +23,12 @@ def argv_of(text: str, model_id: str) -> list[str]:
 
 
 class ModelTableTests(unittest.TestCase):
-    def test_the_default_file_is_the_pinned_one(self):
-        m = cfg.MODELS[cfg.DEFAULT_MODEL]
+    def test_q2_0_is_the_pinned_upstream_file_and_ptq1_0_the_default(self):
+        m = cfg.MODELS["bonsai"]
         self.assertEqual((m.file, m.sha256, m.size, m.runtime), (cfg.MODEL_FILE, cfg.MODEL_SHA256,
                                                                  cfg.MODEL_SIZE, "upstream"))
         self.assertEqual(m.url, cfg.MODEL_URL)
+        self.assertEqual((cfg.DEFAULT_MODEL, cfg.MODELS[cfg.DEFAULT_MODEL].runtime), ("bonsai-ptq1", "prismml"))
 
     def test_every_file_is_pinned_and_named_after_its_packing(self):
         for key, m in cfg.MODELS.items():
@@ -50,10 +51,11 @@ class ModelTableTests(unittest.TestCase):
 class ProfileTests(unittest.TestCase):
     def test_runtime_follows_the_file_and_mtp(self):
         lite = cfg.PROFILES["lite"]
-        self.assertEqual(lite.server_runtime, "upstream")
+        self.assertEqual(lite.server_runtime, "prismml")                    # PTQ1_0, the default file
         self.assertEqual(lite.runs_on, "")
-        self.assertEqual(replace(lite, model="bonsai-ptq1").server_runtime, "prismml")
-        self.assertEqual(replace(lite, runtime="prismml").runs_on, "Q2_0 on PrismML's llama.cpp")
+        self.assertEqual(replace(lite, model="bonsai").server_runtime, "upstream")
+        self.assertEqual(replace(lite, model="bonsai").runs_on, "Q2_0")
+        self.assertEqual(replace(lite, model="bonsai", runtime="prismml").runs_on, "Q2_0 on PrismML's llama.cpp")
         p = replace(lite, model="bonsai-ptq1-mtp", spec="draft-mtp,ngram-mod")
         self.assertEqual(p.runs_on, "PTQ1_0, n-gram drafts, MTP drafts")
         self.assertEqual(replace(p, spec="").runs_on, "PTQ1_0 + MTP")      # the head, unused
@@ -74,7 +76,7 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("unknown model", replace(lite, model="nope").problem())
         self.assertIn("unknown spec", replace(lite, spec="ngram-mod,eagle").problem())
         self.assertIn("MTP head", replace(lite, spec="draft-mtp").problem())
-        self.assertIn("needs runtime prismml", replace(lite, model="bonsai-ptq1", runtime="upstream").problem())
+        self.assertIn("needs runtime prismml", replace(lite, runtime="upstream").problem())
         self.assertIn("runtime must be", replace(lite, runtime="mlx").problem())
 
     def test_suite_profiles_are_checked_strictly(self):
@@ -85,7 +87,7 @@ class ProfileTests(unittest.TestCase):
                 cfg.profile_override({}, "x", bad, strict=True)
         # config.json: a bad value is dropped, the rest of the profile stays
         p = cfg.profile_override(dict(cfg.PROFILES), "lite", {"context": 65536, "model": "bonsai-q4"})
-        self.assertEqual((p.context, p.model), (65536, "bonsai"))
+        self.assertEqual((p.context, p.model), (65536, cfg.DEFAULT_MODEL))
 
 
 class SettingsTests(IsolatedTest):
@@ -93,23 +95,14 @@ class SettingsTests(IsolatedTest):
         Settings.path().parent.mkdir(parents=True, exist_ok=True)
         Settings.path().write_text(json.dumps(raw))
 
-    def test_weights_switch_every_profile_on_the_default_file(self):
-        self.write({"weights": "bonsai-ptq1", "profiles": {"long": {"model": "bonsai-pq2"},
-                                                            "mine": {"context": 32768}}})
+    def test_the_old_weights_setting_is_dropped_and_new_keys_not_written(self):
+        self.write({"weights": "bonsai-pq2"})
         s = Settings.load()
-        self.assertEqual(s.profiles["lite"].model, "bonsai-ptq1")
-        self.assertEqual(s.profiles["mine"].model, "bonsai-ptq1")      # based on lite
-        self.assertEqual(s.profiles["long"].model, "bonsai-pq2")       # its own choice wins
-        self.assertAlmostEqual(s.profiles["fast"].wired_gb, cfg.PROFILES["fast"].wired_gb - 1.6, 1)
+        self.assertEqual({p.model for p in s.model_profiles()}, {cfg.DEFAULT_MODEL})
         s.save()
-        self.assertEqual(json.loads(Settings.path().read_text())["weights"], "bonsai-ptq1")
-
-    def test_unknown_weights_are_ignored_and_new_keys_not_written(self):
-        self.write({"weights": "bonsai-q4"})
-        s = Settings.load()
-        self.assertEqual({p.model for p in s.profiles.values() if p.weights.repo == cfg.MODEL_REPO}, {"bonsai"})
-        s.save()
-        self.assertNotIn("prismml_server", json.loads(Settings.path().read_text()))
+        raw = json.loads(Settings.path().read_text())
+        self.assertNotIn("weights", raw)
+        self.assertNotIn("prismml_server", raw)
 
     def test_models_are_found_in_the_model_dir(self):
         d = self.tmp / "models"
@@ -121,7 +114,8 @@ class SettingsTests(IsolatedTest):
         self.assertIsNone(cfg.find_model(s))                    # not in the default folder
         s.model_dir = str(d)
         self.assertEqual(cfg.find_model(s, "bonsai-ptq1"), d / cfg.MODELS["bonsai-ptq1"].file)
-        self.assertEqual(cfg.find_model(s), d / cfg.MODEL_FILE)
+        self.assertEqual(cfg.find_model(s, "bonsai"), d / cfg.MODEL_FILE)
+        self.assertEqual(cfg.find_model(s), d / cfg.MODELS["bonsai-ptq1"].file)
         self.assertIsNone(cfg.find_model(s, "bonsai-pq2"))
 
     def test_prismml_server_from_the_data_folder_or_the_setting(self):
@@ -141,11 +135,12 @@ class SettingsTests(IsolatedTest):
 class SwapConfigTests(IsolatedTest):
     def test_each_profile_gets_its_runtime_and_file(self):
         s = Settings.load()
+        s.profiles["fast-q2"] = replace(s.profiles["fast"], name="fast-q2", model="bonsai")
         s.profiles["fast-ptq1"] = replace(s.profiles["fast"], name="fast-ptq1", model="bonsai-ptq1-mtp",
                                           spec="draft-mtp")
         text = server.swap_config(s, {"upstream": Path("/brew/llama-server"), "prismml": Path("/p/llama-server")},
                                   {"bonsai": Path("/m/q2.gguf"), "bonsai-ptq1-mtp": Path("/m/ptq1.gguf")})
-        fast, ptq1 = argv_of(text, "bonsai-fast"), argv_of(text, "bonsai-fast-ptq1")
+        fast, ptq1 = argv_of(text, "bonsai-fast-q2"), argv_of(text, "bonsai-fast-ptq1")
         self.assertEqual((fast[0], fast[fast.index("-m") + 1]), ("/brew/llama-server", "/m/q2.gguf"))
         self.assertEqual((ptq1[0], ptq1[ptq1.index("-m") + 1]), ("/p/llama-server", "/m/ptq1.gguf"))
         self.assertNotIn("--spec-type", fast)
@@ -154,10 +149,10 @@ class SwapConfigTests(IsolatedTest):
 
     def test_profiles_without_their_runtime_or_file_are_left_out(self):
         s = Settings.load()
-        s.profiles["fast-ptq1"] = replace(s.profiles["fast"], name="fast-ptq1", model="bonsai-ptq1")
+        s.profiles["fast-q2"] = replace(s.profiles["fast"], name="fast-q2", model="bonsai")
         text = server.swap_config(s, {"upstream": Path("/b/llama-server")}, {"bonsai": Path("/m/q2.gguf")})
-        self.assertIn("bonsai-fast:", text)
-        self.assertNotIn("bonsai-fast-ptq1:", text)
+        self.assertIn("bonsai-fast-q2:", text)
+        self.assertNotIn("bonsai-fast:", text)              # PTQ1_0: no PrismML build here
 
     def test_unavailable_names_the_fix(self):
         s = Settings.load()
@@ -165,21 +160,24 @@ class SwapConfigTests(IsolatedTest):
         exe.write_text("#!/bin/sh\n")
         exe.chmod(0o755)
         s.llama_server = str(exe)
-        ptq1 = replace(s.profiles["fast"], model="bonsai-ptq1")
-        self.assertIn("bonsai setup --download bonsai-ptq1", server.unavailable(s, ptq1))
-        self.assertIn("PrismML", server.unavailable(s, ptq1))
-        self.assertIn(f"{cfg.MODEL_FILE} not found; run `bonsai setup`", server.unavailable(s, s.profiles["fast"]))
+        fast = s.profiles["fast"]
+        self.assertIn("run `bonsai setup`", server.unavailable(s, fast))                # the chosen model's
+        self.assertIn("PrismML", server.unavailable(s, fast))
+        pq2 = replace(fast, name="fast-pq2", model="bonsai-pq2")
+        self.assertIn("bonsai setup --download bonsai-pq2", server.unavailable(s, pq2))    # a file a suite names
+        q2 = replace(fast, name="fast-q2", model="bonsai")
+        self.assertIn(f"{cfg.MODEL_FILE} not found; run `bonsai setup --download bonsai`", server.unavailable(s, q2))
         with mock.patch.object(cfg, "find_model", return_value=Path("/m.gguf")):
-            self.assertEqual(server.unavailable(s, s.profiles["fast"]), "")
+            self.assertEqual(server.unavailable(s, q2), "")
             s.llama_swap = str(exe)
-            s.profiles["fast-ptq1"] = replace(ptq1, name="fast-ptq1")
+            s.profiles["fast-q2"] = q2
             with self.assertRaises(server.ServerError) as err:
-                server.prepare(s, "fast-ptq1")        # pinned to a profile that can't run here
+                server.prepare(s, "fast")             # pinned to a profile that can't run here
             self.assertIn("PrismML", str(err.exception))
             server.prepare(s)                         # all: the others are served
         text = server.swap_config_file().read_text()
-        self.assertIn("bonsai-fast:", text)
-        self.assertNotIn("bonsai-fast-ptq1:", text)
+        self.assertIn("bonsai-fast-q2:", text)
+        self.assertNotIn("bonsai-fast:", text)
 
 
 class VersionTests(unittest.TestCase):
