@@ -23,7 +23,7 @@ from . import events, harness as harnesses, server, steer, ui
 from .config import Settings
 from .plan import PlanError, ensure_dir, open_for_write
 
-MEMORY_SAMPLE_SECS = 15   # how often run_session reads memory (macOS: vm_stat, sysctl and ps, a few ms)
+MEMORY_SAMPLE_SECS = 15   # how often run_session reads memory and power (macOS: vm_stat, sysctl, ioreg, a few ms)
 MEMORY_LOG_EVERY = 4      # every 4th reading (a minute) also goes to the session's memory log
 TIME_LIMIT = "the time limit was reached"
 
@@ -99,7 +99,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
     then opened without following links planted below it (see plan.open_for_write).
     `status_every`: seconds between status lines (speed, context, memory) that stay in
     the output, in a terminal too; default status_interval(), 0 = none.
-    Memory is sampled every MEMORY_SAMPLE_SECS for the session's peaks (macOS).
+    Memory and power are sampled every MEMORY_SAMPLE_SECS for the session's peaks (macOS).
     `memory_log`: also write a reading a minute there (JSON lines), to see memory grow
     over a session, not just its peak.
     `harness`: "kilo" (raw events already in Kilo's shape) or "pi" (translated on the way in).
@@ -210,12 +210,18 @@ def run_session(launch, log_path: Path, *, root: str = "",
             nonlocal readings
             footprint = server.model_footprint()
             stats.add_memory(m.wired, m.free, m.swap_used, m.pressure, baseline_swap, m.stored, footprint)
+            pw = server.power()
+            if pw is not None:
+                stats.add_power(time.monotonic() - start, pw.watts, pw.accumulated, pw.count)
             if memlog is not None and readings % MEMORY_LOG_EVERY == 0:
                 gb = lambda b: round(b / 2**30, 2)
-                memlog.write(json.dumps({
-                    "s": round(time.monotonic() - start), "step": stats.steps, "context": stats.context,
-                    "wired_gb": gb(m.wired), "available_gb": gb(m.free), "swap_gb": gb(m.swap_used),
-                    "compressed_gb": gb(m.stored), "server_gb": gb(footprint), "pressure": m.pressure}) + "\n")
+                row = {"s": round(time.monotonic() - start), "step": stats.steps, "context": stats.context,
+                       "wired_gb": gb(m.wired), "available_gb": gb(m.free), "swap_gb": gb(m.swap_used),
+                       "compressed_gb": gb(m.stored), "server_gb": gb(footprint), "pressure": m.pressure}
+                if pw is not None:
+                    # the latest minute's average where the running sums gave one, else the latest reading
+                    row.update(power_w=round(stats.minute_power or pw.watts, 1), power_from=pw.source)
+                memlog.write(json.dumps(row) + "\n")
                 memlog.flush()
             readings += 1
 

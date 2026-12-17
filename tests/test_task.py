@@ -801,7 +801,9 @@ class TaskLoopTests(IsolatedTest):
                                              "metrics": {"generation": 6.0}}}])
         script["sleep"] = 2.5
         self.script(script)
-        with self.fake_memory(), mock.patch.object(session, "MEMORY_SAMPLE_SECS", 0.5):
+        from bonsai import server
+        with self.fake_memory(), mock.patch.object(session, "MEMORY_SAMPLE_SECS", 0.5), \
+                mock.patch.object(server, "power", return_value=server.Power(31.5, "adapter")):
             rc, out = self.run_task("Build it")
         self.assertEqual(rc, 0, out)
         self.assertIn("⏱", out)                                       # periodic line, also without a TTY
@@ -814,11 +816,15 @@ class TaskLoopTests(IsolatedTest):
         memlog = [json.loads(l) for l in (self.project / ".bonsai/logs/memory-01.jsonl").read_text().splitlines()]
         self.assertGreaterEqual(len(memlog), 1)                         # a reading a minute, the first at once
         self.assertEqual((memlog[0]["s"], memlog[0]["wired_gb"]), (0, 11.0))
+        self.assertEqual((memlog[0]["power_w"], memlog[0]["power_from"]), (31.5, "adapter"))
         rec = json.loads((self.project / ".bonsai" / "logs" / "iterations.jsonl").read_text().splitlines()[-1])
         self.assertEqual((rec["peak_wired_gb"], rec["min_available_gb"], rec["swap_growth_gb"],
                           rec["memory_pressure"], rec["avg_tok_per_s"]), (12.6, 0.8, 0.5, "warn", 6.5))
         self.assertIn("memory", out)                                   # run totals at the end
         self.assertIn("wired peak 12.6 GB", out.split("tasks done")[-1])
+        self.assertEqual((rec["peak_power_w"], rec["avg_power_w"]), (31.5, 31.5))
+        self.assertGreater(rec["energy_wh"], 0)
+        self.assertIn("peak 32 W · average 32 W", out.split("tasks done")[-1])      # run totals too
 
     def test_status_lines_can_be_turned_off(self):
         from bonsai.config import Settings

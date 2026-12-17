@@ -91,6 +91,14 @@ class Stats:
     peak_stored: int = 0       # bytes held compressed (in RAM or swap), system-wide
     peak_server: int = 0       # bytes: the model server's footprint (server.model_footprint)
     memory_users: dict = field(default_factory=dict)   # GB by program at the start (server.memory_hogs)
+    # Power, read with memory (macOS laptops): the Mac's whole draw, not the model's alone
+    peak_power: float = 0.0     # W: the highest one-minute average
+    minute_power: float = 0.0   # W: the latest one-minute average
+    power_seconds: float = 0.0  # from the first reading to the last
+    _peak_reading: float = 0.0  # W: the highest single reading, for a session shorter than a minute
+    _held: float = 0.0          # J: each reading held until the next (when there are no running sums)
+    _first_power: tuple = ()    # (accumulated, count) where the session's first whole minute began
+    _last_power: tuple = ()     # (seconds, watts, accumulated, count) at the reading before
 
     @property
     def avg_tok_per_s(self) -> float:
@@ -107,6 +115,42 @@ class Stats:
         order = {"": 0, "normal": 1, "warn": 2, "critical": 3}
         if order.get(pressure, 0) > order.get(self.pressure, 0):
             self.pressure = pressure
+
+    def add_power(self, seconds: float, watts: float, accumulated: int = 0, count: int = 0) -> None:
+        """One power reading at `seconds` (any monotonic clock). `watts` is the power
+        manager's latest reading, a single moment; `accumulated` and `count` are its running
+        sum of readings (mW, about one a second) and how many it holds. Those advance once a
+        minute, and their differences give the true average in between (server.Power)."""
+        self._peak_reading = max(self._peak_reading, watts)
+        if self._last_power:
+            then, before, acc, n = self._last_power
+            if seconds > then:
+                self._held += before * (seconds - then)
+                self.power_seconds += seconds - then
+            if count > n and accumulated > acc:
+                if not self._first_power:
+                    # The minute that just ended began before the session: count from here
+                    self._first_power = (accumulated, count)
+                else:
+                    self.minute_power = (accumulated - acc) / (count - n) / 1000
+                    self.peak_power = max(self.peak_power, self.minute_power)
+            elif count <= n:            # no new minute yet: keep where the last one ended
+                accumulated, count = acc, n
+        self._last_power = (seconds, watts, accumulated, count)
+
+    @property
+    def avg_power(self) -> float:
+        """W over the session: the running sums' average where they advanced, else the readings held."""
+        if self._last_power and self._first_power:
+            acc, n = self._last_power[2] - self._first_power[0], self._last_power[3] - self._first_power[1]
+            if n > 0 and acc > 0:
+                return acc / n / 1000
+        return self._held / self.power_seconds if self.power_seconds else 0.0
+
+    @property
+    def energy(self) -> float:
+        """J: the average over the time the readings cover."""
+        return self.avg_power * self.power_seconds
 
     def add(self, ev: dict, after_end: bool = False) -> None:
         """Count one event. `after_end`: the runner already ended this session, so an
@@ -184,6 +228,9 @@ class Stats:
             "peak_compressed_gb": round(self.peak_stored / 2**30, 2) if self.peak_stored else None,
             "peak_server_footprint_gb": round(self.peak_server / 2**30, 2) if self.peak_server else None,
             "memory_users_gb": self.memory_users or None,
+            "peak_power_w": round(self.peak_power or self._peak_reading, 1) if self._peak_reading else None,
+            "avg_power_w": round(self.avg_power, 1) if self.power_seconds else None,
+            "energy_wh": round(self.energy / 3600, 3) if self.power_seconds else None,
         }
 
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Sessions on a MacBook show a `power` line: the whole Mac's peak and average
+  draw and the energy used, in Wh, from the battery controller's one-minute
+  averages, read every 15 seconds without sudo. Run totals, eval reports and `run.json` (`peak_power_w`,
+  `avg_power_w`, `energy_wh`) have them too, and `logs/memory-NN.jsonl` keeps
+  `power_w` with each reading.
 - A new suite pass gives lines without `--harness` today's harness (Pi
   first), as intended. It gave them Kilo: `eval run` looked the pass up by
   its id before its record was written, and a pass with no record counts as

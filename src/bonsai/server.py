@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import re
 import shlex
 import signal
@@ -666,6 +667,52 @@ def parse_memory(vm_stat: str, swapusage: str, total: int = 0, level: str = "") 
         total=total,
         pressure={"1": "normal", "2": "warn", "4": "critical"}.get(level, ""),
     )
+
+
+@dataclass
+class Power:
+    """What the whole Mac draws, as its power manager reports it (no sudo needed). The
+    manager reads the draw about once a second, and publishes once a minute: its latest
+    reading (`watts`, one moment, often well off the minute's average) and a running sum
+    of all readings (`accumulated`, mW) with their number (`count`). The sums' differences
+    between two minutes give that minute's average: within 2 % of macmon's on an M1 Pro."""
+    watts: float = 0.0
+    source: str = ""       # "adapter" or "battery"
+    accumulated: int = 0
+    count: int = 0
+
+
+def power() -> Power | None:
+    """The Mac's power draw now, from the AppleSmartBattery entry in the I/O Registry
+    (`ioreg`, about 20 ms). None where there is none: not macOS, or a Mac without a battery."""
+    if not cfg.is_mac():
+        return None
+    try:
+        out = subprocess.run(["ioreg", "-a", "-r", "-c", "AppleSmartBattery"], capture_output=True,
+                             timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_power(out)
+
+
+def parse_power(plist: bytes) -> Power | None:
+    """`ioreg -a` output -> Power. Its PowerTelemetryData holds SystemLoad, the whole system's
+    draw in mW whether it runs on the adapter (then equal to SystemPowerIn) or the battery."""
+    try:
+        entries = plistlib.loads(plist) if plist.strip() else []
+    except Exception:   # plistlib raises several kinds (InvalidFileException, ExpatError, ValueError)
+        return None
+    for entry in entries if isinstance(entries, list) else [entries]:
+        tele = entry.get("PowerTelemetryData") if isinstance(entry, dict) else None
+        if not isinstance(tele, dict):
+            continue
+        key = "SystemLoad" if tele.get("SystemLoad") else "SystemPowerIn"
+        mw = tele.get(key)
+        if isinstance(mw, int) and mw > 0:
+            acc, n = tele.get("Accumulated" + key), tele.get(key + "AccumulatorCount")
+            return Power(watts=mw / 1000, source="adapter" if entry.get("ExternalConnected") else "battery",
+                         accumulated=acc if isinstance(acc, int) else 0, count=n if isinstance(n, int) else 0)
+    return None
 
 
 # --------------------------------------------------------------------------

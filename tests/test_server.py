@@ -215,6 +215,22 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(m.swap_used, int(1.25 * 2**30))
 
 
+    def test_parse_power(self):
+        import plistlib
+        entry = {"ExternalConnected": True, "PowerTelemetryData": {
+            "SystemLoad": 32259, "SystemPowerIn": 32259, "SystemVoltageIn": 19922, "SystemCurrentIn": 1619,
+            "AccumulatedSystemLoad": 5626599737, "SystemLoadAccumulatorCount": 160692,
+            "AccumulatedSystemPowerIn": 5601593495, "SystemPowerInAccumulatorCount": 158430}}
+        p = server.parse_power(plistlib.dumps([entry]))
+        self.assertEqual((p.watts, p.source, p.accumulated, p.count), (32.259, "adapter", 5626599737, 160692))
+        battery = {"ExternalConnected": False, "PowerTelemetryData": {"SystemLoad": 9500, "SystemPowerIn": 0}}
+        self.assertEqual(server.parse_power(plistlib.dumps([battery])), server.Power(9.5, "battery"))   # no sums
+        self.assertIsNone(server.parse_power(plistlib.dumps([{"ExternalConnected": True}])))   # older macOS
+        self.assertIsNone(server.parse_power(b""))                                           # no battery
+        self.assertIsNone(server.parse_power(b"not a plist"))
+        with mock.patch.object(cfg, "is_mac", return_value=False):
+            self.assertIsNone(server.power())
+
     def test_footprint_is_zero_where_unknown(self):
         self.assertEqual(server.process_footprint(0), 0)
         with mock.patch.object(cfg, "is_mac", return_value=False):

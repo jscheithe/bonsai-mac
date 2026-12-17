@@ -21,6 +21,29 @@ def memory_bits(stats: events.Stats) -> list[str]:
     return bits
 
 
+def power_text(peak_w: float | None, avg_w: float | None, wh: float | None) -> str:
+    """'peak 38 W · average 31 W · 0.52 Wh', or '' with nothing measured."""
+    if not peak_w:
+        return ""
+    bits = [f"peak {peak_w:.0f} W"]
+    if avg_w:
+        bits.append(f"average {avg_w:.0f} W")
+    if wh:
+        bits.append(f"{wh:.2f} Wh" if wh < 10 else f"{wh:.0f} Wh")
+    return " · ".join(bits)
+
+
+def power_totals(records: list[dict]) -> tuple[float | None, float | None, float | None]:
+    """Peak W, average W and Wh over sessions' records (None in older runs and off macOS)."""
+    measured = [r for r in records if r.get("energy_wh") and r.get("avg_power_w")]
+    peak = max((r.get("peak_power_w") or 0 for r in records), default=0)
+    if not peak:
+        return None, None, None
+    wh = sum(r["energy_wh"] for r in measured)
+    hours = sum(r["energy_wh"] / r["avg_power_w"] for r in measured)
+    return peak, (round(wh / hours, 1) if hours else None), (round(wh, 3) if measured else None)
+
+
 def session_details(stats: events.Stats, window: int) -> list[tuple[str, str]]:
     """The lines under a finished session's outcome: work, tokens, speed, memory."""
     work = [f"{stats.steps} step" + ("" if stats.steps == 1 else "s"),
@@ -47,6 +70,10 @@ def session_details(stats: events.Stats, window: int) -> list[tuple[str, str]]:
     mem = memory_bits(stats)
     if mem:
         rows.append(("memory", " · ".join(mem)))
+    d = stats.as_dict()
+    power = power_text(d["peak_power_w"], d["avg_power_w"], d["energy_wh"])
+    if power:
+        rows.append(("power", power))
     return [(k, ui.muted(v) if "\x1b" not in v else v) for k, v in rows]
 
 
@@ -138,6 +165,9 @@ def run_summary(records: list[dict], window: int, seconds: float | None = None) 
                 mem.append(ui.warn_text(f"pressure {level}"))
                 break
         rows.append(("memory", " · ".join(mem)))
+    power = power_text(*power_totals(records))
+    if power:
+        rows.append(("power", power))
     return [(k, ui.muted(v) if "\x1b" not in v else v) for k, v in rows]
 
 

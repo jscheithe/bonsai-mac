@@ -334,6 +334,26 @@ Task runs record the model server's footprint per session as
 session would point at a leak; in a healthy run it levels off at the KV cache
 plus ~0.6 GiB, plus up to 0.9 GiB of checkpoints.
 
+## Power
+
+On a MacBook, bonsai reads the whole Mac's power draw with memory, every 15 seconds,
+from the battery controller's telemetry (`ioreg -r -c AppleSmartBattery`, its
+`PowerTelemetryData`; no sudo). It is the draw of the whole machine, screen and other
+apps included, on the adapter or on battery. The controller reads the draw about once
+a second and publishes once a minute: its latest reading (`SystemLoad`, mW), which is a
+single moment and can be 15 W off the minute's average, and a running sum of all
+readings with their count (`AccumulatedSystemLoad`, `SystemLoadAccumulatorCount`).
+bonsai takes the averages from the sums, so peak means the highest one-minute
+average. On an M1 Pro running Qwen4 these matched macmon's `sys_power` within 2 % for
+each minute over five minutes, while the latest readings were up to 7 W off.
+
+Each session's summary shows a `power` line (peak, average and the energy used in
+Wh), as do the run totals and eval reports; `logs/memory-NN.jsonl` keeps `power_w`, the
+latest minute's average, with each reading. The minute under way when a session
+starts is left out. A desktop Mac has no battery controller and shows no power line.
+Tools that report the chip alone (`sudo powermetrics --samplers cpu_power,gpu_power`,
+macmon's `all_power`) read lower: about 16 W of the 27 W in that check.
+
 ## The date in Kilo's prompt
 
 Kilo's system prompt includes today's date. The first request after midnight

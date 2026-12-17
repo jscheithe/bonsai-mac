@@ -51,7 +51,7 @@ METRICS = [
     "budget_hits", "length_stops", "peak_context", "compactions", "context_full",
     "startup_seconds", "prefill_seconds", "prefill_tokens", "decode_seconds", "decode_tokens",
     "tool_seconds", "avg_tok_per_s", "peak_wired_gb", "min_available_gb", "swap_growth_gb",
-    "peak_swap_gb", "peak_server_footprint_gb", "memory_pressure",
+    "peak_swap_gb", "peak_server_footprint_gb", "memory_pressure", "peak_power_w", "avg_power_w", "energy_wh",
 ]
 SESSION_FIELDS = [
     "run", "n", "task", "title", "started", "seconds", "rc", "task_status", "plan_status",
@@ -59,7 +59,7 @@ SESSION_FIELDS = [
     "memory_full", "steps", "tools", "tool_errors", "context", "peak_context", "input_tokens",
     "cache_read_tokens", "output_tokens", "tok_per_s", "avg_tok_per_s", "first_step_s",
     "compactions", "peak_wired_gb", "min_available_gb", "peak_swap_gb", "swap_growth_gb",
-    "peak_server_footprint_gb", "memory_pressure", "files_edited",
+    "peak_server_footprint_gb", "memory_pressure", "peak_power_w", "avg_power_w", "energy_wh", "files_edited",
 ]
 STEP_FIELDS = [
     "run", "session", "step", "t", "context", "input", "output", "cache_read", "tok_per_s",
@@ -67,7 +67,7 @@ STEP_FIELDS = [
 ]
 MEMORY_FIELDS = [
     "run", "session", "s", "step", "context", "wired_gb", "available_gb", "swap_gb",
-    "compressed_gb", "server_gb", "pressure",
+    "compressed_gb", "server_gb", "pressure", "power_w", "power_from",
 ]
 BENCH_FIELDS = [
     "bench", "dev", "suite", "suite_run", "started", "model", "quant", "profile", "setup",
@@ -249,7 +249,8 @@ def memory_rows(run_id: str, logs: Path):
                    "context": s.get("context"), "wired_gb": s.get("wired_gb"),
                    "available_gb": s.get("available_gb"), "swap_gb": s.get("swap_gb"),
                    "compressed_gb": s.get("compressed_gb"), "server_gb": s.get("server_gb"),
-                   "pressure": s.get("pressure")}
+                   "pressure": s.get("pressure"), "power_w": s.get("power_w"),
+                   "power_from": s.get("power_from")}
 
 
 CHECK_LINE = re.compile(r"^(ok|FAIL)\b:?\s+(?:(visible|inferred|safety|hygiene)\s+)?(.*)$")

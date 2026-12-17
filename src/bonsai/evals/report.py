@@ -10,7 +10,7 @@ from .. import ui
 from . import names
 from ..plan import Plan
 from ..secretscan import scan_tree
-from ..summary import session_result, session_table
+from ..summary import power_text, power_totals, session_result, session_table
 from .checks import hidden_access, run_checks
 from .collection import (NOISE_PATHSPEC, EvalError, NoSandbox, _write_info, effective_info, git, is_allowed,
                          load_problem, read_info, run_dirs, require_clean_git, resolve_run, scrub, scrub_personal)
@@ -95,6 +95,7 @@ def _speed_and_memory(recs: list[dict]) -> dict:
         "memory_pressure": max(pressures, key=lambda p: order.get(p, 0)) if pressures else None,
         "peak_swap_gb": _peak(recs, "peak_swap_gb"),
         "peak_server_footprint_gb": _peak(recs, "peak_server_footprint_gb"),
+        **dict(zip(("peak_power_w", "avg_power_w", "energy_wh"), power_totals(recs))),
     }
 
 
@@ -212,6 +213,9 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
             if m.get("memory_pressure"):
                 mem += f", worst pressure {m['memory_pressure']}"
             lines.append(mem)
+        if m.get("peak_power_w"):
+            lines.append("- power (the whole Mac): " + power_text(
+                m["peak_power_w"], m.get("avg_power_w"), m.get("energy_wh")).replace(" · ", ", "))
     else:
         lines.append("- no session logs were recorded for this run")
     lines.append(f"- files changed: {', '.join(info.get('changed_files', [])) or 'none'}")

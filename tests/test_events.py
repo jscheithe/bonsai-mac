@@ -328,6 +328,50 @@ class MemoryStatsTests(unittest.TestCase):
         self.assertFalse(any("model server" in b for b in summary.memory_bits(quiet)))
 
 
+class PowerStatsTests(unittest.TestCase):
+    def test_peak_average_and_energy_from_the_running_sums(self):
+        # As the power manager reports: the latest reading, and the sum and count of all
+        # readings, published once a minute. Read every 15 s, as the runner does.
+        from bonsai import events, summary
+        s = events.Stats()
+        self.assertIsNone(s.as_dict()["energy_wh"])                     # off macOS: nothing measured
+        a = 1000 + 60 * 9000                     # the minute before the session ended at 30 s
+        reads = [(0, 9.5, 1000, 10), (15, 9.5, 1000, 10), (30, 35.6, a, 70), (45, 35.6, a, 70),
+                 (90, 16.2, a + 60 * 21100, 130),                                  # minute: 21.1 W
+                 (150, 30.8, a + 60 * 21100 + 60 * 31500, 190), (165, 30.8, a + 60 * 52600, 190)]  # 31.5 W
+        for t, w, acc, n in reads:
+            s.add_power(t, w, acc, n)
+        d = s.as_dict()
+        self.assertEqual((d["peak_power_w"], d["avg_power_w"]), (31.5, 26.3))   # not the readings 35.6, 16.2
+        self.assertEqual(s.minute_power, 31.5)
+        self.assertEqual(d["energy_wh"], round(26.3 * 165 / 3600, 3))
+        self.assertIn(("power", "peak 32 W · average 26 W · 1.21 Wh"),
+                      [(k, ui.strip_ansi(v)) for k, v in summary.session_details(s, 0)])
+
+    def test_without_running_sums_each_reading_holds_until_the_next(self):
+        from bonsai import events, summary
+        s = events.Stats()
+        s.add_power(0, 30.0)
+        s.add_power(60, 40.0)
+        s.add_power(180, 20.0)
+        d = s.as_dict()
+        self.assertEqual((d["peak_power_w"], d["avg_power_w"]), (40.0, round(110 / 3, 1)))
+        self.assertEqual(d["energy_wh"], round((30 * 60 + 40 * 120) / 3600, 3))
+        one = events.Stats()
+        one.add_power(0, 25.0, 1000, 10)                                # one reading: a peak, no energy yet
+        self.assertEqual(summary.power_text(*[one.as_dict()[k] for k in
+                                              ("peak_power_w", "avg_power_w", "energy_wh")]), "peak 25 W")
+
+    def test_totals_over_sessions(self):
+        from bonsai import summary
+        recs = [{"peak_power_w": 40.0, "avg_power_w": 30.0, "energy_wh": 15.0},    # half an hour
+                {"peak_power_w": 35.0, "avg_power_w": 20.0, "energy_wh": 10.0},    # half an hour
+                {"peak_wired_gb": 12.0}]                                           # an older record
+        self.assertEqual(summary.power_totals(recs), (40.0, 25.0, 25.0))
+        self.assertEqual(summary.power_totals([{"peak_wired_gb": 12.0}]), (None, None, None))
+        self.assertEqual(summary.power_text(40.0, 25.0, 25.0), "peak 40 W · average 25 W · 25 Wh")
+
+
 class FitTests(unittest.TestCase):
     """Output fits the terminal (COLUMNS is 120 in the tests)."""
 
