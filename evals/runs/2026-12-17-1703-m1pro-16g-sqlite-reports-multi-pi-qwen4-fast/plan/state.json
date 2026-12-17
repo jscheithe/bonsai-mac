@@ -1,0 +1,309 @@
+{
+  "goal": "Work in this repository: the SQLite database of Velo, a small bike rental\n(schema.sql, last year's data in seed.sql; `make db` builds velo.db). The\nowner wants the twelve reports below and one schema change. Add only files in\nreports/ and migrations/; don't change schema.sql, seed.sql or the Makefile.\n\nEach report is one query (SELECT, WITH allowed) in its own file, run as\n`sqlite3 velo.db < reports/<file>`. Column names, column order, row order and\nrounding must be exactly as written: the reports will be compared row by row,\non this data and on other data with the same schema, so nothing may depend on\nparticular ids, names or dates in seed.sql. SQLite 3.39 (macOS 13) or later:\nno string_agg, concat, unixepoch or ->>.\n\nDefinitions used below:\n- A finished rental has an ended_at; a rental still out has none.\n- Minutes of a finished rental:\n  (strftime('%s', ended_at) - strftime('%s', started_at)) / 60\n- Revenue is the price_cents of finished rentals, counted on the day (or in\n  the month) of ended_at.\n- A member's name is full_name; a station's name is stations.name.\n\nReports:\n01_stations_by_district.sql: district, stations\n   The number of stations per district; most stations first, then district.\n02_open_rentals.sql: rental_id, member_name, bike_id, start_station, started_at\n   Rentals still out, oldest started_at first, then rental_id.\n03_revenue_by_month.sql: month, rentals, revenue_cents\n   Finished rentals and revenue per month of ended_at ('YYYY-MM'). Every month\n   from the first to the last month with a finished rental appears, with 0\n   and 0 for a month without any; oldest first.\n04_top_members.sql: member_id, member_name, rentals, spent_cents\n   The five members with the highest revenue; rentals counts their finished\n   rentals. Highest first; on a tie the lower member_id first.\n05_duration_by_kind.sql: kind, rentals, avg_minutes\n   For each kind that at least one bike has: its finished rentals and their\n   average minutes, round(..., 1); 0 and NULL for a kind without finished\n   rentals. By kind.\n06_station_balance.sql: station, departures, arrivals, net\n   Every station: rentals that started there (finished or not), finished\n   rentals that ended there, and net = arrivals - departures. Lowest net\n   first, then station.\n07_members_without_rentals.sql: member_id, member_name, plan, joined_on\n   Members who never rented. By joined_on, then member_id.\n08_busiest_hours.sql: weekday, hour, rentals\n   For each weekday (strftime('%w', started_at) as an integer, 0 = Sunday),\n   the hour of the day (0-23, an integer) in which the most rentals started,\n   finished or not, and that number. On a tie the earliest hour. Weekdays\n   without rentals are left out. By weekday.\n09_daily_revenue.sql: day, revenue_cents, running_cents\n   Each day ('YYYY-MM-DD') on which a finished rental ended: the revenue of\n   that day and the total of all days up to and including it. Oldest first.\n10_frequent_routes.sql: from_station, to_station, trips, avg_price_cents\n   Pairs of two different stations with at least 3 finished rentals from the\n   first to the second; avg_price_cents is\n   CAST(round(avg(price_cents)) AS INTEGER). Most trips first, then\n   from_station, then to_station.\n11_bike_usage.sql: bike_id, kind, rentals, minutes, last_started_at, repairs, open_repair\n   Every bike: its rentals (finished or not), the total minutes of its\n   finished rentals (0 if none), its latest started_at (NULL if never\n   rented), its number of repairs, and open_repair 'yes' if one of its\n   repairs has no fixed_at, else 'no'. Most minutes first, then bike_id.\n12_retention.sql: cohort, members, active, active_pct\n   Members grouped by the month they joined ('YYYY-MM'). active counts those\n   who started a rental before date(joined_on, '+30 days');\n   active_pct = round(100.0 * active / members, 1). Oldest cohort first.\n\nSchema change, migrations/002_member_names.sql, run once with\n`sqlite3 velo.db < migrations/002_member_names.sql` on a database built from\nschema.sql with its data in it:\n- members gets two TEXT columns, first_name and last_name, filled from\n  full_name: first_name is the part before the first space, last_name the\n  rest after it; a name without a space is all first_name, with last_name ''.\n  full_name stays as it is, and so do all other rows and columns.\n- Two indexes: idx_rentals_member on rentals (member_id) and\n  idx_rentals_started on rentals (started_at).\n\nCheck each report's result on velo.db before moving on.\n",
+  "status": "in_progress",
+  "next_task_id": "T3",
+  "created": "2026-12-17T16:03:59Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "true",
+        "result": "14 tasks written to state.json and PLAN.md",
+        "time": "2026-12-17T16:12:11Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "migration 002: add members.first_name/last_name (split at first space, no-space names -> last_name '') plus indexes idx_rentals_member, idx_rentals_started",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "one new SQL file: ALTERs, backfill UPDATE, two CREATE INDEX",
+      "files": [
+        "migrations/002_member_names.sql"
+      ],
+      "read_files": [
+        "schema.sql:50-58"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 velo.db < migrations/002_member_names.sql && sqlite3 -header -column velo.db \"SELECT id, first_name, last_name FROM members LIMIT 3; SELECT name FROM sqlite_master WHERE type='index';\"",
+      "progress": null,
+      "evidence": {
+        "command": "make db && sqlite3 velo.db < migrations/002_member_names.sql && sqlite3 -header -column velo.db \"SELECT id, first_name, last_name FROM members LIMIT 3;\"",
+        "result": "60 members filled, no NULLs; no-space names -> last_name=''; indexes idx_rentals_member and idx_rentals_started created",
+        "time": "2026-12-17T16:16:17Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "report 01_stations_by_district: district, stations; most stations first, then district",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 3,
+      "estimate": "one simple GROUP BY query file",
+      "files": [
+        "reports/01_stations_by_district.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/01_stations_by_district.sql",
+      "progress": null,
+      "evidence": {
+        "command": "make db && sqlite3 -header -column velo.db < reports/01_stations_by_district.sql",
+        "result": "Centre 3; Harbour 2; North 2; West 1 — most stations first, ties by district",
+        "time": "2026-12-17T16:19:32Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "report 02_open_rentals: rental_id, member_name, bike_id, start_station, started_at; still out, oldest started_at then rental_id",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 4,
+      "estimate": "one join query file",
+      "files": [
+        "reports/02_open_rentals.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/02_open_rentals.sql",
+      "progress": null
+    },
+    {
+      "id": "T4",
+      "title": "report 03_revenue_by_month: month, rentals, revenue_cents; every month first..last finished, gaps as 0, oldest first",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 7,
+      "estimate": "one query file with a recursive CTE month series",
+      "files": [
+        "reports/03_revenue_by_month.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/03_revenue_by_month.sql",
+      "progress": null
+    },
+    {
+      "id": "T5",
+      "title": "report 04_top_members: member_id, member_name, rentals, spent_cents; top 5 revenue, tie -> lower member_id",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 4,
+      "estimate": "one aggregation + LIMIT query file",
+      "files": [
+        "reports/04_top_members.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/04_top_members.sql",
+      "progress": null
+    },
+    {
+      "id": "T6",
+      "title": "report 05_duration_by_kind: kind, rentals, avg_minutes; all kinds incl. zero-rental (NULL avg), round(...,1)",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 4,
+      "estimate": "one query file with LEFT JOIN over bike kinds",
+      "files": [
+        "reports/05_duration_by_kind.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/05_duration_by_kind.sql",
+      "progress": null
+    },
+    {
+      "id": "T7",
+      "title": "report 06_station_balance: station, departures, arrivals, net; every station, lowest net then station",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "one query file combining two counts per station",
+      "files": [
+        "reports/06_station_balance.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/06_station_balance.sql",
+      "progress": null
+    },
+    {
+      "id": "T8",
+      "title": "report 07_members_without_rentals: member_id, member_name, plan, joined_on; never rented, by joined_on then member_id",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 3,
+      "estimate": "one anti-join query file",
+      "files": [
+        "reports/07_members_without_rentals.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/07_members_without_rentals.sql",
+      "progress": null
+    },
+    {
+      "id": "T9",
+      "title": "report 08_busiest_hours: weekday, hour, rentals; per weekday the top hour (tie -> earliest), by weekday",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 7,
+      "estimate": "one query file: counts by weekday/hour, rank per weekday",
+      "files": [
+        "reports/08_busiest_hours.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/08_busiest_hours.sql",
+      "progress": null
+    },
+    {
+      "id": "T10",
+      "title": "report 09_daily_revenue: day, revenue_cents, running_cents; days with finished rentals, cumulative total",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "one query file with a running sum (window or self-join)",
+      "files": [
+        "reports/09_daily_revenue.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/09_daily_revenue.sql",
+      "progress": null
+    },
+    {
+      "id": "T11",
+      "title": "report 10_frequent_routes: from_station, to_station, trips, avg_price_cents; pairs >=3 finished trips",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "one query file grouping station pairs, HAVING count >= 3",
+      "files": [
+        "reports/10_frequent_routes.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/10_frequent_routes.sql",
+      "progress": null
+    },
+    {
+      "id": "T12",
+      "title": "report 11_bike_usage: bike_id, kind, rentals, minutes, last_started_at, repairs, open_repair; every bike, most minutes then bike_id",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 7,
+      "estimate": "one query file combining three per-bike aggregates",
+      "files": [
+        "reports/11_bike_usage.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/11_bike_usage.sql",
+      "progress": null
+    },
+    {
+      "id": "T13",
+      "title": "report 12_retention: cohort, members, active, active_pct; joined-month cohorts, active = rental before joined_on+30d",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 7,
+      "estimate": "one query file joining members with rentals by the +30d rule",
+      "files": [
+        "reports/12_retention.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 -header -column velo.db < reports/12_retention.sql",
+      "progress": null
+    },
+    {
+      "id": "T14",
+      "title": "run all 12 reports on a fresh DB (with migration) and verify each returns rows/columns",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "final check task; fixes only if a report fails",
+      "files": [
+        "reports/",
+        "migrations/002_member_names.sql"
+      ],
+      "read_files": [
+        "schema.sql:1-55"
+      ],
+      "read_ranges": [
+        "schema.sql:1-55"
+      ],
+      "verify": "make db && sqlite3 velo.db < migrations/002_member_names.sql && for f in reports/0[1-9]*.sql reports/1[0-2]*.sql; do echo \"== $f\"; sqlite3 -header -column velo.db < $f | head -5; done",
+      "progress": null
+    }
+  ],
+  "last_result": "Centre 3; Harbour 2; North 2; West 1 — most stations first, ties by district"
+}

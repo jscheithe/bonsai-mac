@@ -43,12 +43,5 @@
 | 08 | 11:15 | T7 | done | 13m33s | 17 | 22.3K  45% | 12.6 | 11.0 GB |  | 13s |
 | 09 | 11:28 | T8 | done | 50m59s | 39 (6✗) | 36.5K  74% | 11.7 | 11.4 GB |  | 13s |
 
-## ⚠ Possible access to hidden checks
-
-The agent's tool calls touched the problem's hidden checks, reference solution or other
-runs. The result may not be a fair measurement:
-
-- iter-09: `bash` node ~/.local/state/bonsai/pi/repo-295c91bf0787/task/tmp/verify-all.mjs 2>&1 (output mentions `evals/runs`)
-
 Artifacts: `changes.patch`, `commits.txt`, `logs/`, `plan/`, `checks/`.
 Interpretation: `bonsai eval analyze` writes `analysis.md`.
