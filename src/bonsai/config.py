@@ -82,6 +82,11 @@ class Model:
     mtp_p_min: float = MTP_DRAFT_P_MIN  # and the probability below which a drafted token is dropped
 
     @property
+    def quant(self) -> str:
+        """The quantization or packing alone: "PTQ1_0", "Q2_0", "UD-IQ2_XXS"."""
+        return self.label.split(" + ")[0].split()[-1]
+
+    @property
     def url(self) -> str:
         return self.url_of(self.file)
 
@@ -312,6 +317,41 @@ class Profile:
         return f"{KILO_PROVIDER}/{self.model_id}"
 
     @property
+    def family(self) -> str:
+        """The model, short (a key of FAMILIES): "bonsai", "qwen4". Names and ids use it."""
+        return self.weights.family
+
+    @property
+    def family_name(self) -> str:
+        """The model, in full: "Ternary Bonsai 2.5 27B". Banners and reports use it."""
+        fam = FAMILIES.get(self.family)
+        return fam.name if fam else self.weights.name
+
+    @property
+    def quant(self) -> str:
+        return self.weights.quant
+
+    @property
+    def short(self) -> str:
+        """The profile without its model: "fast" for Qwen4's `qwen4-fast` as for Bonsai's
+        `fast`; a profile of its own name (a suite's `fast64-ptq1`) keeps it."""
+        fam = FAMILIES.get(self.family)
+        if fam and self.name.startswith(fam.prefix) and self.name[len(fam.prefix):] in CATEGORIES:
+            return self.name[len(fam.prefix):]
+        return self.name
+
+    @property
+    def tag(self) -> str:
+        """Model and profile in messages: "qwen4 · fast"."""
+        return f"{self.family} {DOT} {self.short}"
+
+    @property
+    def slug(self) -> str:
+        """Model and profile for ids (run, bench): "bonsai-fast", "qwen4-fast"; a profile
+        whose own name has the model in it keeps just that ("fast-qwen4")."""
+        return slug(self.family, self.short)
+
+    @property
     def label(self) -> str:
         kv = self.kv if not self.kv_v or self.kv_v == self.kv else f"K {self.kv}/V {self.kv_v}"
         return f"{self.context // 1024}K {DOT} {kv} KV" + (f" {DOT} {self.runs_on}" if self.runs_on else "")
@@ -356,6 +396,11 @@ class Profile:
 
 
 DOT = "·"
+
+
+def slug(model: str, profile: str) -> str:
+    """"qwen4-fast" from ("qwen4", "fast"); "fast-qwen4" from ("qwen4", "fast-qwen4")."""
+    return profile if model in profile.split("-") else f"{model}-{profile}"
 
 # Numbers from the measurements in docs/measurements.md (16 GB M1 Pro, 16g-profile-design).
 # Wired: the highest of a benchmark's and an overnight task run's peaks, where both ran.

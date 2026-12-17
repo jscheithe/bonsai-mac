@@ -463,7 +463,7 @@ def print_banner(plan: Plan, state: dict, target: preflight.Target, daemon: kilo
         f"{ui.style('bonsai task', 'leaf', 'bold')}  {ui.muted(ui.short_path(plan.project, room - 13))}",
         "",
         f"{ui.muted('goal    ')}{goal}",
-        f"{ui.muted('model   ')}{ui.shorten(target.label, room - 8)}",
+        *(f"{ui.muted(key.ljust(8))}{ui.shorten(value, room - 8)}" for key, value in target.banner_rows()),
         f"{ui.muted('harness ')}{harnesses.get(opts.harness).title if opts.harness in harnesses.NAMES else opts.harness}",
         f"{ui.muted('plan    ')}{ui.num(done)}/{ui.num(total)} tasks done {status}",
         f"{ui.muted('limit   ')}{ui.time_limit(opts.max_minutes)}"
@@ -631,7 +631,7 @@ def run_task(opts: TaskOptions, settings: Settings) -> int:
     if check_git_config(plan.project) is None:
         return 1
     if profile is not None and profile.context < 90_000:
-        ui.info(f"{profile.name} has a {profile.context // 1024}K window: a session ends near "
+        ui.info(f"profile {profile.short} has a {profile.context // 1024}K window: a session ends near "
                 f"{ui.tokens(h.context_limit(profile))} tokens and the next resumes from the checkpoint")
     if not opts.quiet_preflight:     # bonsai eval shows them itself
         preflight.memory_notes(profile, h.name)
@@ -821,7 +821,8 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
         s = result.stats
 
         record_iteration(plan, {
-            "n": n, "task": task.id, "title": task.title, "profile": target.name, "harness": h.name,
+            "n": n, "task": task.id, "title": task.title, "model": target.model,
+            "profile": target.profile.short if target.profile else None, "harness": h.name,
             "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - result.seconds)),
             "seconds": round(result.seconds, 1), "rc": result.rc, "interrupted": result.interrupted,
             "ended_early": result.ended_early, "timed_out": result.timed_out, "context_full": cguard.fired,

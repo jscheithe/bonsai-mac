@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .. import ui
 from ..config import Settings, machine_tag_of
-from . import suites
+from . import names, suites
 from .collection import EvalError, load_problem, read_info, run_dirs
 
 DIFFICULTY = re.compile(r"^(easy|medium|hard|easy-medium|medium-hard|easy to medium|medium to large)\s*:\s*",
@@ -72,7 +72,7 @@ def _hidden_total(runs: list[tuple[Path, dict]]) -> dict[str, int]:
 
 
 def _who(info: dict) -> str:
-    who = info.get("profile") or (info.get("model") or "").split("/")[-1] or "?"
+    who = names.setup(info)
     return f"{who} · {info.get('harness') or 'kilo'}"
 
 

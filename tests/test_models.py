@@ -81,7 +81,7 @@ class ModelTableTests(IsolatedTest):
         make_qwen4()
         names = {m: v["name"] for m, v in kilo.provider_block(cfg.Settings.load())["models"].items()}
         self.assertTrue(names["bonsai-fast"].startswith("Bonsai 27B · fast"))
-        self.assertTrue(names["bonsai-qwen4-fast"].startswith("Qwen4 35B-A3B · qwen4-fast"))
+        self.assertTrue(names["bonsai-qwen4-fast"].startswith("Qwen4 35B-A3B · fast"))
 
 
 class ServerTests(IsolatedTest):

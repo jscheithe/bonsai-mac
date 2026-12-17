@@ -107,7 +107,7 @@ class ShareTests(unittest.TestCase):
         self.assertFalse(any("analysis.log" in f for f in files))          # nor what .gitignore keeps out
         message = git(self.clone, "log", "-1", "--format=%B", branch)
         self.assertIn("Results from m1pro-16g: 1 run, 1 benchmark", message)
-        self.assertIn("| hello (multi) | long | complete | 2.0 h |", message)
+        self.assertIn("| hello (multi) | bonsai Q2_0 · long | complete | 2.0 h |", message)
         # your working copy and branch are as they were
         self.assertEqual(git(self.clone, "rev-parse", "HEAD"), head)
         self.assertEqual(git(self.clone, "rev-parse", "--abbrev-ref", "HEAD").strip(), "main")

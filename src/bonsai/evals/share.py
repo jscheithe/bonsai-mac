@@ -31,6 +31,7 @@ from pathlib import Path
 from .. import config as cfg
 from .. import server, ui
 from ..secretscan import scan_text
+from . import names
 from .collection import DEV, REPO_URL, EvalError, effective_info, resolve_run, run_files, scrub_personal
 from .collection import personal as collection_personal
 
@@ -177,14 +178,14 @@ def _row(path: Path) -> list[str]:
         res = [r for r in info.get("results") or [] if not r.get("error")]
         decode = [r["decode_tps"] for r in res if r.get("decode_tps")]
         wired = max((r.get("peak_wired_gb") or 0 for r in res), default=0)
-        return [f"bench {info.get('profile', '?')}", f"{len(res)} sizes",
-                f"decode {decode[0]:.1f}–{decode[-1]:.1f} tok/s" if decode else "", "",
+        return ["bench", names.setup(info),
+                f"{len(res)} sizes" + (f", decode {decode[0]:.1f}–{decode[-1]:.1f} tok/s" if decode else ""), "",
                 f"{wired:.1f}" if wired else ""]
     checks = info.get("checks") or []
     passed = sum(1 for c in checks if c.get("passed"))
     m = info.get("metrics") or {}
     hours = (m.get("seconds") or info.get("seconds") or 0) / 3600
-    return [f"{info.get('problem', '?')} ({info.get('mode', '?')})", info.get("profile") or info.get("model", "?"),
+    return [f"{info.get('problem', '?')} ({info.get('mode', '?')})", names.setup(info),
             f"{info.get('status', '?')}, {passed}/{len(checks)} checks" if checks else info.get("status", "?"),
             f"{hours:.1f} h" if hours else "", f"{m['peak_wired_gb']:.1f}" if m.get("peak_wired_gb") else ""]
 
@@ -204,7 +205,7 @@ def pr_text(paths: list[Path]) -> tuple[str, str]:
     lines = [f"Machine: {', '.join(machines) or 'unknown'}", ""]
     if versions:
         lines += [" · ".join(versions), ""]
-    lines += ["| what | profile / sizes | result | time | wired GB |", "|---|---|---|---:|---:|"]
+    lines += ["| what | model · profile | result | time | wired GB |", "|---|---|---|---:|---:|"]
     lines += ["| " + " | ".join(_row(p)) + " |" for p in paths]
     lines += ["", "Shared with `bonsai eval share`. The files were checked for home folders, user and "
               "computer names and API keys."]
@@ -251,7 +252,7 @@ def share(root: Path, refs: list[str], dry_run: bool = False, assume_yes: bool =
         return 0
     ui.title("eval share")
     rows = [[ui.accent(p.name)] + _row(p)[:4] for p in paths]
-    ui.table(["", "what", "profile / sizes", "result", "time"], rows, align="lllll", indent=4)
+    ui.table(["", "what", "model · profile", "result", "time"], rows, align="lllll", indent=4)
     problems, mine, notes = check(paths)
     for n in notes:
         ui.warn(n)

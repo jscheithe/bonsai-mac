@@ -327,9 +327,10 @@ def resolve_pass(root: Path, name: str, ref: str = "", fresh: bool = False,
 
 
 def new_pass(root: Path, name: str, model: str = "") -> Pass:
-    """A pass id: when it started, on which machine, and the model unless it is Bonsai."""
+    """A pass id: when it started, on which machine, and the model its lines follow, if any
+    (`2026-12-17-0256-m1pro-16g-bonsai`; before 0.7 a Bonsai pass had none)."""
     stem = f"{datetime.now():%Y-%m-%d-%H%M}-{cfg.machine_tag()}"
-    stem += f"-{model}" if model and model != cfg.DEFAULT_FAMILY else ""
+    stem += f"-{model}" if model else ""
     run_id, n = stem, 2
     while pass_path(root, name, run_id).exists():
         run_id, n = f"{stem}-{n}", n + 1
@@ -698,6 +699,10 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
     entries = suite.entries
     done = suite.done
     bits = [f"{done}/{len(entries)} done"]
+    if follows_model(suite):    # its lite, fast, long and max are this model's
+        model = (suite.run.model if suite.run else "") or suite.settings.model
+        if model in cfg.FAMILIES:
+            bits.insert(0, cfg.FAMILIES[model].name)
     if suite.failed:
         bits.append(f"{suite.failed} failed")
     if suite.run is not None and suite.run.id != LEGACY:
@@ -781,7 +786,8 @@ def show(suite: Suite, about: bool = False, est: dict | None = None) -> None:
             how = [e.who] + ([f"effort {e.variant}"] if e.variant != "high" else [])
             mode = e.mode + (" · no compaction" if e.no_compact else "")
             rows.append([str(i), ui.accent(e.problem), mode, " · ".join(how), state, took, detail])
-    headers = ["#", "problem", "mode", "model", "state", "time", "result"]
+    headers = ["#", "problem", "mode", "profile or model" if any(e.model for e in entries) else "profile",
+               "state", "time", "result"]
     if not any(r[5] for r in rows if not isinstance(r, str)):
         del headers[5]
         rows = [r if isinstance(r, str) else r[:5] + r[6:] for r in rows]
@@ -1063,7 +1069,7 @@ def bench_minutes(suite: Suite, e: Entry) -> float:
 
 
 def run_bench(root: Path, suite: Suite, e: Entry) -> int:
-    """One `bench` line: measure the profile, write benches/<suite>/<date>-<profile>.json."""
+    """One `bench` line: measure the profile, write benches/<suite>/<date>-<model>-<profile>.json."""
     from ..preflight import ensure_server
     profile = suite.settings.profile(e.profile)
     ensure_server(suite.settings, profile, load=False)   # serves a profile defined in the suite too
@@ -1075,7 +1081,7 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
     out = benches_dir(root, suite.name)
     out.mkdir(parents=True, exist_ok=True)
     tag = cfg.machine_tag()
-    stem = f"{started:%Y-%m-%d-%H%M}-{tag}-{profile.name}"
+    stem = f"{started:%Y-%m-%d-%H%M}-{tag}-{profile.slug}"
     path, n = out / f"{stem}.json", 2
     while path.exists():
         path, n = out / f"{stem}-{n}.json", n + 1
@@ -1084,7 +1090,9 @@ def run_bench(root: Path, suite: Suite, e: Entry) -> int:
     info = {
         "kind": "bench", "suite": suite.name, "suite_run": suite.run.id if suite.run else LEGACY,
         "suite_entry": e.key, "status": "complete" if ok else "failed",
-        "profile": profile.name, "context": profile.context, "kv": bench.kv_text(profile), "ubatch": profile.ubatch,
+        "model": profile.family, "model_name": profile.family_name, "quant": profile.quant,
+        "profile": profile.short,
+        "context": profile.context, "kv": bench.kv_text(profile), "ubatch": profile.ubatch,
         "sizes": e.size_list, "max_tokens": e.max_tokens,
         "started": started.isoformat(timespec="seconds"), "seconds": round(time.monotonic() - t0),
         "bonsai": __version__, "machine": f"{chip} · {mem:.0f} GB" if mem else str(chip),

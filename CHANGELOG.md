@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Model and profile are named apart everywhere.** Run ids name both
+  (`…-single-pi-bonsai-fast`, `…-single-pi-qwen4-fast`), as do benchmark
+  files and the ids of a suite's passes (`…-m1pro-16g-bonsai`). run.json
+  records `"model": "qwen4"`, `"model_name": "Qwen4 35B-A3B"`, `"quant":
+  "UD-IQ2_XXS"` and `"profile": "fast"` (it was `"model":
+  "bonsai/bonsai-qwen4-fast"`, `"profile": "qwen4-fast"`, and the file only
+  when it wasn't the model's own); `iterations.jsonl` records model and
+  profile. The banners of `bonsai task` and `eval run` show "model: Qwen4
+  35B-A3B · UD-IQ2_XXS" and the profile on its own line, report.md says
+  "model: Qwen4 35B-A3B · UD-IQ2_XXS (`qwen4`), profile `fast`", and every
+  table of runs or benchmarks shows "qwen4 UD-IQ2_XXS · fast", so runs on
+  Q2_0 and PTQ1_0 no longer share a row. Runs and passes from before read as
+  before (a Bonsai run that recorded no file ran on Q2_0 with Homebrew's
+  llama.cpp, on PTQ1_0 with PrismML's); `tools/migrate_names.py` renames
+  them and fills in the new fields.
 - Two experiment switches for a profile, neither a default: `"spec":
   "draft-mtp"` on a Qwen4 profile drafts with Qwen4's own MTP head on
   Homebrew's llama.cpp (build 13005 or later; bonsai names an older build),

@@ -150,13 +150,13 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
         return [Sample(profile.name, profile.context, kv_text(profile), 0, error=why.splitlines()[0])]
     server.unload_all(settings)
     time.sleep(2)
-    with ui.Spinner(f"{profile.name}: loading {profile.model_id}") as sp:
+    with ui.Spinner(f"{profile.tag}: loading") as sp:
         try:
             load_s = server.load_model(settings, profile.model_id)
         except server.ServerError as exc:
-            sp.failed(f"{profile.name}: {exc}")
+            sp.failed(f"{profile.tag}: {exc}")
             return [Sample(profile.name, profile.context, kv_text(profile), 0, error=str(exc))]
-        sp.update(text=f"{profile.name}: loaded in {load_s:.1f}s")
+        sp.update(text=f"{profile.tag}: loaded in {load_s:.1f}s")
     for size in sizes:
         if size > usable(profile, max_tokens):
             continue
@@ -164,13 +164,13 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
                    weights=profile.model if profile.model != cfg.DEFAULT_MODEL else "", spec=profile.spec,
                    cpu_moe=profile.cpu_moe)
         base = server.memory()
-        with ui.Spinner(f"{profile.name}: {ui.tokens(size)}-token prompt") as sp, MemorySampler() as mem:
+        with ui.Spinner(f"{profile.tag}: {ui.tokens(size)}-token prompt") as sp, MemorySampler() as mem:
             start, start_wall = time.monotonic(), time.time()
             try:
                 res = request(settings, profile.model_id, make_prompt(size), max_tokens)
             except (urllib.error.URLError, OSError, ValueError) as exc:
                 s.error = str(exc)
-                sp.failed(f"{profile.name}: {exc}")
+                sp.failed(f"{profile.tag}: {exc}")
                 out.append(s)
                 continue
             s.wall_s = round(time.monotonic() - start, 1)
@@ -185,9 +185,9 @@ def bench_profile(settings: Settings, profile: Profile, sizes: list[int], max_to
             slept = slept_seconds(start, start_wall)
             if slept:
                 s.error = f"the Mac slept {ui.duration(slept)} during this prompt; its speeds are not valid"
-                sp.failed(f"{profile.name}: {s.error}")
+                sp.failed(f"{profile.tag}: {s.error}")
             else:
-                sp.update(text=f"{profile.name}: {ui.tokens(s.prompt_tokens)} prompt · "
+                sp.update(text=f"{profile.tag}: {ui.tokens(s.prompt_tokens)} prompt · "
                                f"{s.prefill_tps:.0f} prefill · {s.decode_tps:.1f} decode tok/s"
                                + (f" · {accepted(s)} of drafts kept" if s.draft_tokens else ""))
         wired, free, swap, pressure = mem.summary(base.swap_used if base else 0)

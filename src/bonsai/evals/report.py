@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .. import config as cfg
 from .. import ui
+from . import names
 from ..plan import Plan
 from ..secretscan import scan_tree
 from ..summary import session_result, session_table
@@ -155,7 +156,9 @@ def report(rdir: Path, root: Path, unsafe: bool = False) -> int:
     lines = [
         f"# {info['id']}",
         "",
-        f"- problem: `{info['problem']}` ({info.get('mode', '?')}-session), model `{info['model']}` "
+        f"- problem: `{info['problem']}` ({info.get('mode', '?')}-session)",
+        (f"- model: {names.model_text(info)} (`{names.model_of(info)}`), profile `{names.profile_of(info)}` "
+         if names.is_local(info) else f"- model: `{names.model_of(info)}` ")
         + (f"({info['context'] // 1024}K, {info['kv']} KV, " if info.get("context") else "(")
         + f"variant {info.get('variant')})",
         f"- harness: {info.get('harness', 'kilo')}",

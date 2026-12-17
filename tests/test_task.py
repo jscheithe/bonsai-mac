@@ -593,7 +593,8 @@ class TaskLoopTests(IsolatedTest):
         preflight.ensure_server.assert_not_called()
         self.assertIn("go to that model's provider", out)
         rec = json.loads((self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()[0])
-        self.assertEqual(rec["profile"], "cloud/big-model")
+        self.assertEqual(rec["model"], "cloud/big-model")
+        self.assertIsNone(rec["profile"])
 
     def test_unknown_or_conflicting_model(self):
         with self.assertRaises(SystemExit) as cm:

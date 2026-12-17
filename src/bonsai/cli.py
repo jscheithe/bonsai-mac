@@ -267,7 +267,8 @@ def cmd_profiles(a, s: Settings) -> int:
             tags.append("code")
         if p.name == resolved(s.task_profile_for(h.name)):
             tags.append("task")
-        cells.append([p.name, ui.ctx(p.context), p.kv, f"~{p.wired_gb:.1f} GB", p.decode, ui.tokens(h.room(p))])
+        mine = p.family == s.model and p.short in cfg.CATEGORIES    # -p fast picks it
+        cells.append([p.short if mine else p.name, ui.ctx(p.context), p.kv, f"~{p.wired_gb:.1f} GB", p.decode, ui.tokens(h.room(p))])
         uses.append(("experimental; " if p.experimental else "") + (p.runs_on + "; " if p.runs_on else "") + p.use
                     + ("\u00a0←\u00a0" + ",\u00a0".join(tags) if tags else ""))   # the tag stays in one piece
     # the "use" column gets what is left of the terminal and wraps once; in a narrow
@@ -375,7 +376,7 @@ def cmd_code(a, s: Settings) -> int:
     except (harnesses.HarnessError, SandboxError) as exc:
         ui.fail(str(exc))
         return 1
-    ui.info(f"opening {h.title} with {target.model_ref} in {ui.home_path(directory)}")
+    ui.info(f"opening {h.title} with {target.profile.tag if target.profile else target.model_ref} in {ui.home_path(directory)}")
     if h.name == "pi" and not a.unsafe_no_sandbox:
         ui.hint("Pi acts without asking; its sandbox keeps writes in this folder and the network local")
     sys.stdout.flush()

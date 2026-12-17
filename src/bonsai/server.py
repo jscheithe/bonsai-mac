@@ -141,7 +141,7 @@ def swap_config(settings: Settings, llama_server, model, only: str | None = None
                                                template=template(p.model) if callable(template) else template))
         lines += [
             f"  {p.model_id}:",
-            f"    name: {_yaml_str(f'{p.weights.name} ({p.name}: {p.label})')}",
+            f"    name: {_yaml_str(f'{p.weights.name} ({p.short}: {p.label})')}",
             "    cmd: |",
             f"      {cmd}",
             "    proxy: http://127.0.0.1:${PORT}",

@@ -28,7 +28,7 @@ from .collection import BUILD_NOISE, BUILD_NOISE_FILES, EvalError, _write_info, 
 from .report import finalize
 
 
-MODEL_SLUG_MAX = 28   # run ids stay readable: <date>-<time>-<machine>-<problem>-<mode>-<model>
+MODEL_SLUG_MAX = 28   # run ids stay readable: <date>-<time>-<machine>-<problem>-<mode>-<model>[-<profile>]
 
 
 def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profile_name: str = "",
@@ -55,10 +55,11 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     if h.supports(target):
         raise EvalError(h.supports(target))
     prompt = (pdir / spec.get("prompt", "PROMPT.md")).read_text()
-    slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower()).strip("-")
-    if len(slug) > MODEL_SLUG_MAX:     # e.g. openrouter/vendor/model-…: the model's own name is enough
+    # A local run: model and profile ("qwen4-fast", "bonsai-fast"); else the cloud model's id.
+    slug = target.profile.slug if target.profile else re.sub(r"[^a-z0-9.]+", "-", target.name.lower()).strip("-")
+    if len(slug) > MODEL_SLUG_MAX and not target.profile:   # openrouter/vendor/model-…: the model's own name
         slug = re.sub(r"[^a-z0-9.]+", "-", target.name.lower().rsplit("/", 1)[-1]).strip("-")
-        slug = slug[:MODEL_SLUG_MAX].rstrip("-.")
+    slug = slug[:MODEL_SLUG_MAX].rstrip("-.")
     tag = cfg.machine_tag()
     if harness != "kilo":      # runs of both harnesses sit side by side; Kilo's ids predate Pi
         slug = f"{harness}-{slug}"
@@ -73,7 +74,7 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
 
     limit = float(max_minutes or spec.get("max_minutes") or cfg.EVAL_MAX_MINUTES)
     ui.title(f"eval {problem}")
-    ui.kv([("run", run_id), ("mode", mode), ("harness", harness), ("model", target.label),
+    ui.kv([("run", run_id), ("mode", mode), ("harness", harness), *target.banner_rows(),
            ("time limit", ui.time_limit(limit) + " for the whole run (--max-minutes)"),
            ("source", f"{spec['repo']} @ {spec['commit']}"),
            ("checks", ", ".join(c["name"] for c in spec.get("checks", [])) or "none")])
@@ -96,8 +97,12 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
     (rdir / "prompt.md").write_text(prompt)
     info = {
         "id": run_id, "problem": problem, "mode": mode, "harness": harness,
-        "profile": target.profile.name if target.profile else None,
-        "model": target.model_ref, "local": target.profile is not None,
+        # model: short ("bonsai", "qwen4"; a cloud model's provider/model), model_name in full,
+        # quant the file's quantization ("PTQ1_0"), profile without the model ("fast"). Before 0.7, model was the harness's provider/model
+        # (bonsai/bonsai-qwen4-fast) and profile the full name (qwen4-fast): evals/info.py reads both.
+        "model": target.model, "model_name": target.profile.family_name if target.profile else None,
+        "quant": target.profile.quant if target.profile else None,
+        "profile": target.profile.short if target.profile else None, "local": target.profile is not None,
         "context": target.context or None, "kv": target.profile.kv if target.profile else None,
         "kv_v": (target.profile.kv_v or None) if target.profile else None,
         "ubatch": target.profile.ubatch if target.profile else None,

@@ -14,11 +14,15 @@ evals/
   suites/<name>.txt      a queue of runs (`bonsai eval run <suite>`); legacy/: retired ones
   passes/<name>/         one file per pass through a suite, with its status;
                          <pass>/report.md and analysis.md (`bonsai eval report <suite>`)
-  benches/<suite>/       results of a suite's `bench` lines, one JSON file each
+  benches/<suite>/       results of a suite's `bench` lines, one JSON file each:
+                         <date>-<machine>-<model>-<profile>.json
   runs/README.md         every run and benchmark in one page, by machine (`bonsai eval report`)
-  runs/<run-id>/         one run: <date>-<machine>-<problem>-<mode>-<profile>,
-                         e.g. 2026-12-03-2019-m1pro-16g-parson-json-pointer-multi-long
-    run.json, report.md  settings, versions, status, metrics, check results
+  runs/<run-id>/         one run: <date>-<machine>-<problem>-<mode>-<harness>-<model>-<profile>,
+                         e.g. 2026-12-17-0526-m1pro-16g-parson-array-find-single-pi-qwen4-fast
+                         (a cloud model: its id in place of model and profile; Kilo: no harness)
+    run.json, report.md  settings, versions, status, metrics, check results; run.json
+                         says "model": "qwen4", "model_name": "Qwen4 35B-A3B",
+                         "quant": "UD-IQ2_XXS", "profile": "fast"
     changes.patch        everything the agent changed; commits.txt, one commit per session
     logs/, plan/         every agent event; the final .bonsai/ plan and journal
                          (local runs: memory once a minute, memory-NN.jsonl, and
@@ -172,8 +176,9 @@ its answer, no: see docs/measurements.md.
 **One pass per model.** A suite's `-p lite` … `-p max` lines (and lines without
 `-p`) mean the chosen model's profiles (`bonsai model`), so each model gets passes
 of its own: `bonsai eval run 16g-defaults` continues Bonsai's pass, and
-`bonsai eval run 16g-defaults -m qwen4` starts or continues Qwen4's,
-whose id ends in `-qwen4` (`BONSAI_MODEL=qwen4` does the same for a whole shell).
+`bonsai eval run 16g-defaults -m qwen4` starts or continues Qwen4's
+(`BONSAI_MODEL=qwen4` does the same for a whole shell). A pass's id ends in its
+model, `-bonsai` or `-qwen4`; Bonsai's passes from before 0.7 have none.
 In a suite's own lines a model's profile is `-p qwen4:fast`; `-m` there is for
 cloud models. Passes from before there were models ran on Bonsai
 (Q2_0 at the windows of their time; each run records its file and window).
@@ -234,7 +239,7 @@ bonsai eval analyze --all -m <provider/model>  # every finished run without anal
 
 `<run>` can be any unique part of the run id. For `report` that part must name
 one run; for `analyze` it names every run that contains it, newest first. Run
-ids are `<date>-<time>-<machine>-<problem>-<mode>-<model>`, so the date and time alone
+ids are `<date>-<time>-<machine>-<problem>-<mode>-<harness>-<model>-<profile>`, so the date and time alone
 usually name a run (`bonsai eval list` and `bonsai eval list <suite>`
 show the shortest one). With `--model` and several runs, bonsai asks once
 before sending them (`-y` skips that) and sends each run on its own. The analysis bundle holds the

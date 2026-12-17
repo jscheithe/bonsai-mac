@@ -18,19 +18,33 @@ from .config import Profile, Settings
 @dataclass
 class Target:
     """What a run talks to: a local bonsai profile, or any other model configured in Kilo."""
-    model_ref: str                # provider/model, e.g. bonsai/bonsai-long
-    name: str                     # recorded in logs: profile name or provider/model
-    label: str                    # shown in the banner
+    model_ref: str                # provider/model as the harness names it, e.g. bonsai/bonsai-qwen4-fast
+    name: str                     # the profile's full name (qwen4-fast), or provider/model
+    label: str                    # the model in the banner: "Qwen4 35B-A3B · UD-IQ2_XXS", "anthropic/… (via Kilo; …)"
     context: int = 0              # 0 = unknown (other models)
     profile: Profile | None = None
 
     @classmethod
     def local(cls, p: Profile) -> "Target":
-        return cls(p.model_ref, p.name, f"{p.model_id} ({p.label})", p.context, p)
+        return cls(p.model_ref, p.name, f"{p.family_name} {cfg.DOT} {p.quant}", p.context, p)
 
     @classmethod
     def other(cls, model: str) -> "Target":
         return cls(model, model, f"{model} (via Kilo; not a local model)")
+
+    @property
+    def model(self) -> str:
+        """The model, short: "bonsai", "qwen4", or a cloud model's provider/model."""
+        return self.profile.family if self.profile else self.model_ref
+
+    @property
+    def profile_label(self) -> str:
+        """The profile in the banner: "fast (48K · f16 KV)"; "" for a cloud model."""
+        return f"{self.profile.short} ({self.profile.label})" if self.profile else ""
+
+    def banner_rows(self) -> list[tuple[str, str]]:
+        """("model", "Ternary Bonsai 2.5 27B · PTQ1_0"), ("profile", "fast (48K · f16 KV)")."""
+        return [("model", self.label)] + ([("profile", self.profile_label)] if self.profile else [])
 
 
 def is_local(settings: Settings, model: str = "") -> bool:
@@ -96,13 +110,13 @@ def memory_notes(profile: Profile | None, harness: str = "pi") -> None:
         ui.hint("choose a still wallpaper (System Settings → Wallpaper) and no Aerial screen saver, or keep "
                 "a fullscreen app in front; the model needs that memory")
     if profile.wired_gb >= 13:
-        ui.hint(f"{profile.name} wires ~{profile.wired_gb:.1f} GB: close browsers and other big apps"
+        ui.hint(f"{profile.tag} wires ~{profile.wired_gb:.1f} GB: close browsers and other big apps"
                 + (f", or use `-p {'long' if harness == 'kilo' else 'lite'}` while you work on this Mac"
                    if not profile.experimental else ""))
 
 
 def warn_experimental(profile: Profile) -> None:
-    ui.warn(f"profile `{profile.name}` is experimental: ~{profile.wired_gb:.1f} GB wired leaves "
+    ui.warn(f"profile {profile.tag} is experimental: ~{profile.wired_gb:.1f} GB wired leaves "
             "little for macOS and the agent")
     ui.hint("on a 16 GB Mac expect swap and slowdowns, and possibly a stall; close other apps, "
             "or use `long` for unattended runs")

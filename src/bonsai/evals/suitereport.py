@@ -14,8 +14,10 @@ import statistics
 from pathlib import Path
 
 from .. import ui
+from .. import config as cfg
 from ..config import Settings
 from . import report as run_report
+from . import names
 from .collection import EvalError
 from .timing import BANDS, band_label, hours
 
@@ -79,6 +81,12 @@ def build(root: Path, suite) -> str:
     if run:
         lines.append(f"- status: {run.status}; started {run.started or '?'}"
                      + (f", finished {run.finished}" if run.finished else ""))
+    from .suites import follows_model
+    model = (run.model if run else "") or (cfg.DEFAULT_FAMILY if follows_model(suite) else "")
+    if model in cfg.FAMILIES:
+        lines.append(f"- model: {cfg.FAMILIES[model].name} (`{model}`): the lines' lite, fast, long and max "
+                     "are its profiles")
+    column = "profile" if not any(e.model for e in suite.entries) else "profile or model"
     rows, speed_rows, notes, versions, machines = [], [], [], set(), set()
     benches = []
     for i, e in enumerate(suite.entries, 1):
@@ -131,7 +139,7 @@ def build(root: Path, suite) -> str:
     lines += ["- written by `bonsai eval report " + suite.name + "`; interpretation goes in "
               "`analysis.md` next to this file", ""]
     if rows:
-        head = ["#", "problem", "mode", "model", "checks", "wall", "sessions", "ctx-full", "out",
+        head = ["#", "problem", "mode", column, "checks", "wall", "sessions", "ctx-full", "out",
                 "generating", "t/s", "prompts", "budget hits", "wired p50 / max", "avail min", "run"]
         lines += ["## Runs", "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
         lines += ["| " + " | ".join(c.replace("|", "\\|") for c in r) + " |" for r in rows]
@@ -140,19 +148,19 @@ def build(root: Path, suite) -> str:
                   "budget hits: steps the reasoning budget cut off, of all steps. Memory in GB.", ""]
         used = [j for j in range(len(BANDS)) if any(r[2 + j] for r in speed_rows)]
         if used:
-            head = ["#", "model"] + [band_label(BANDS[j]) for j in used]
+            head = ["#", column] + [band_label(BANDS[j]) for j in used]
             lines += ["## Generation speed by context (tokens/s)", "",
                       "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
             lines += ["| " + " | ".join([r[0], r[1]] + [r[2 + j] for j in used]) + " |" for r in speed_rows]
             lines.append("")
     if benches:
-        head = ["#", "profile", "KV", "ub", "prompt", "prefill t/s", "decode t/s", "wired", "server",
+        head = ["#", "model · profile", "KV", "ub", "prompt", "prefill t/s", "decode t/s", "wired", "server",
                 "pressure", "note"]
         lines += ["## Benchmarks", "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
         for i, info in benches:
             for s in info.get("results") or []:
                 lines.append("| " + " | ".join([
-                    str(i), str(info.get("profile")), str(info.get("kv")), str(info.get("ubatch") or 512),
+                    str(i), names.setup(info), str(info.get("kv")), str(info.get("ubatch") or 512),
                     f"{(s.get('prompt_tokens') or s.get('target_tokens') or 0) / 1000:.0f}K",
                     str(s.get("prefill_tps") or "–"), str(s.get("decode_tps") or "–"),
                     _gb(s.get("peak_wired_gb")), _gb(s.get("peak_server_footprint_gb")),

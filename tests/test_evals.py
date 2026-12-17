@@ -314,6 +314,20 @@ class EvalTests(_EvalBase):
         self.assertEqual(rc, 1)
         self.assertIn("is gone", flat(out))      # wrapped after a long run path (CI: m2provirtual-14g)
 
+    def test_a_local_run_names_its_model_and_profile_apart(self):
+        rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single",
+                               profile_name="qwen4:long")
+        self.assertEqual(rc, 0, out)
+        rdir = next((self.root / "runs").iterdir())
+        self.assertTrue(rdir.name.endswith("-hello-single-qwen4-long"), rdir.name)
+        info = json.loads((rdir / "run.json").read_text())
+        self.assertEqual((info["model"], info["model_name"], info["quant"], info["profile"], info["local"]),
+                         ("qwen4", "Qwen4 35B-A3B", "UD-IQ2_XXS", "long", True))
+        self.assertIn("- model: Qwen4 35B-A3B · UD-IQ2_XXS (`qwen4`), profile `long` (96K",
+                      (rdir / "report.md").read_text())
+        self.assertIn("Qwen4 35B-A3B · UD-IQ2_XXS", flat(out))      # the banner: model, then profile
+        self.assertIn("long (96K", flat(out))
+
     def test_run_with_any_kilo_model(self):
         rc, out = self.capture(evals.run.run, self.root, "hello", Settings.load(), mode="single",
                                model="cloud/big-model")
@@ -324,7 +338,7 @@ class EvalTests(_EvalBase):
         self.assertEqual((info["model"], info["local"], info["profile"], info["context"]),
                          ("cloud/big-model", False, None, None))
         preflight.ensure_server.assert_not_called()
-        self.assertIn("model `cloud/big-model` (variant high)", (rdir / "report.md").read_text())
+        self.assertIn("- model: `cloud/big-model` (variant high)", (rdir / "report.md").read_text())
         rc, out = self.capture(evals.collection.list_runs, self.root)
         self.assertIn("-single-cloud-big-model", out)     # the run id names the model
 
@@ -809,6 +823,12 @@ class SuiteTests(_EvalBase):
         self.assertTrue(self.suites.follows_model(suite))
         self.assertEqual(self.suites.parse(self.root, "m", s).run.id, bonsai.id)   # listing: the chosen model's
         self.assertFalse(self.suites.follows_model(self.suites.parse(self.root, "own", s)))
+
+    def test_a_pass_id_names_the_model_its_lines_follow(self):
+        bonsai, _ = self.suites.resolve_pass(self.root, "x", model="bonsai")
+        self.assertTrue(bonsai.id.endswith("-bonsai"), bonsai.id)
+        plain = self.suites.new_pass(self.root, "x")        # lines that name their own profiles
+        self.assertFalse(plain.id.endswith(("-bonsai", "-qwen4")), plain.id)
 
     def test_lines_without_harness_keep_the_harness_their_pass_started_with(self):
         from bonsai.config import Settings
@@ -1548,8 +1568,8 @@ class SummaryTests(IsolatedTest):
         text = summary.render(self.root)
         self.assertLess(text.index("### Apple M1 Pro · 16 GB (`m1pro-16g`)"), text.index("### Apple M4 · 24 GB"))
         # two finished runs on the M1 Pro (one without a machine tag), one interrupted
-        self.assertIn("| hello | multi | fast · pi | 2 | 1/2 | 2.5/3 | 1.5 h | 4 | 8.0 | 12.5 | 1 |", text)
-        self.assertIn("| fast | 48K | f16 | 1 | 8.9 | 7.6 | 65 | 12.7 |", text)
+        self.assertIn("| hello | multi | bonsai Q2_0 · fast · pi | 2 | 1/2 | 2.5/3 | 1.5 h | 4 | 8.0 | 12.5 | 1 |", text)
+        self.assertIn("| bonsai Q2_0 · fast | 48K | f16 | 1 | 8.9 | 7.6 | 65 | 12.7 |", text)
         self.assertIn("[2026-12-01-0900](2026-12-01-0900-m4-24g-hello-multi-pi-fast/report.md)", text)
         self.assertIn("| interrupted | 1/1 | – |", text)
         all_runs = text[text.index("## All runs"):]

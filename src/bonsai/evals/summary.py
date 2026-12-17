@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .. import ui
 from ..config import machine_tag_of
+from . import names
 from .collection import DEV, effective_info, run_dirs
 from .suites import DONE
 
@@ -52,9 +53,8 @@ def _machine_order(tag: str) -> tuple:
 
 
 def _setup(info: dict) -> str:
-    """'fast · pi', 'kilo/qwen/qwen3.8-27b · kilo', with the effort when it isn't high."""
-    who = info.get("profile") or info.get("model") or "?"
-    bits = [who, info.get("harness") or "kilo"]
+    """'bonsai · fast · pi', 'kilo/qwen/qwen3.8-27b · kilo', with the effort when it isn't high."""
+    bits = [names.setup(info), info.get("harness") or "kilo"]
     if info.get("variant") and info.get("variant") != "high":
         bits.append(f"effort {info['variant']}")
     if info.get("no_compact"):
@@ -193,10 +193,10 @@ def _bench_rows(benches: list[tuple[str, dict]]) -> tuple[list[str], list[list]]
     peak wired memory."""
     by_profile: dict[str, list[dict]] = {}
     for _, info in benches:
-        by_profile.setdefault(info.get("profile") or "?", []).append(info)
+        by_profile.setdefault(names.setup(info), []).append(info)
     sizes = sorted({r.get("target_tokens") for _, i in benches for r in i.get("results") or []
                     if r.get("target_tokens") and not r.get("error")})
-    headers = ["profile", "window", "KV", "benchmarks"] + [f"decode {_k(s)}" for s in sizes] + \
+    headers = ["model · profile", "window", "KV", "benchmarks"] + [f"decode {_k(s)}" for s in sizes] + \
               ["prefill (smallest)", "peak wired GB"]
     rows = []
     for profile, infos in sorted(by_profile.items(), key=lambda kv: (kv[1][0].get("context") or 0, kv[0])):
@@ -244,8 +244,8 @@ def render(root: Path, dev: bool = False) -> str:
         lines += ["Results from development, from before these: [runs/dev/README.md](dev/README.md).", ""]
     lines += [
         "*all checks*: runs that passed every check, of the finished ones (complete, timeout or stopped). "
-        "*hidden tests*: the median count of the problem's hidden tests passed. *setup*: profile or "
-        "cloud model, harness, and the reasoning effort when it isn't high. Times, sessions, speed "
+        "*hidden tests*: the median count of the problem's hidden tests passed. *setup*: model and "
+        "profile (bonsai · fast) or a cloud model, harness, and the reasoning effort when it isn't high. Times, sessions, speed "
         "(output tokens per second over the whole run) and wired memory are medians, except the peak. "
         "*unfinished*: failed or interrupted runs, left out of the other columns.",
         "",
@@ -270,7 +270,7 @@ def render(root: Path, dev: bool = False) -> str:
             lines.append("")
         if m["benches"]:
             headers, rows = _bench_rows(m["benches"])
-            lines += ["**Benchmarks** by profile: decode speed (tokens per second, median) at each prompt "
+            lines += ["**Benchmarks** by model and profile: decode speed (tokens per second, median) at each prompt "
                       "size, prefill at the smallest", ""]
             lines += _table(headers, rows, "lllr" + "r" * (len(headers) - 4))
             lines.append("")
