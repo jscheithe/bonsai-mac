@@ -71,6 +71,7 @@ RESUME_NOTE = {
     "context": "filled its context and was ended",
     "date": "was ended at midnight",
     "memory": "was ended because the Mac ran out of memory",
+    "tool": "was ended because a command ran {limit} without finishing: {hung}",
 }
 
 MEMORY_HEADROOM_GB = 1.0   # wired memory within this of the physical memory: the zone where macOS stalls
@@ -79,9 +80,10 @@ MEMORY_PAUSE_SECS = 60     # the model server stays stopped this long before the
 MEMORY_PAUSES_MAX = 3      # pauses in one run before it stops
 
 
-def session_message(task: Task, resumed: str = "") -> str:
+def session_message(task: Task, resumed: str = "", hung: str = "", limit: float = 0) -> str:
     """The prompt of a session. `resumed`: why the last session on this task was ended
-    early, "context" (ContextGuard) or "date" (DateGuard)."""
+    early, "context" (ContextGuard), "date" (DateGuard), "memory" (MemoryGuard) or "tool"
+    (a tool call ran past session.tool_limit: `hung` names it, `limit` is the limit in seconds)."""
     if task.id == "T0":
         return ("Continue the plan in .bonsai/. This session's task: T0 — break the goal into small "
                 "tasks, each one function, one test group or one fix, with its own verify command, "
@@ -93,10 +95,14 @@ def session_message(task: Task, resumed: str = "") -> str:
             "Read state.json, PLAN.md and the last 20 lines of JOURNAL.jsonl, then do only "
             f"{task.id}. Checkpoint with `bonsai checkpoint` as you go; mark it done only after its "
             "verify command passes, then stop."
-            + (f" The previous session on {task.id} {RESUME_NOTE.get(resumed, RESUME_NOTE['context'])}. "
-               "Its file edits are kept: continue from the newest checkpoint, look at the current code "
+            + (f" The previous session on {task.id} "
+               + RESUME_NOTE.get(resumed, RESUME_NOTE['context']).format(hung=hung, limit=ui.duration(limit))
+               + ". Its file edits are kept: continue from the newest checkpoint, look at the current code "
                "with grep and small reads (or `git diff`), checkpoint after every step"
-               + (", and split the task if it still does not fit." if resumed == "context" else ".")
+               + (", and split the task if it still does not fit." if resumed == "context" else
+                  ". That command probably never ends (an endless loop, or one waiting for input): find "
+                  "out why before you run it again, and give a command that could hang a timeout."
+                  if resumed == "tool" else ".")
                if resumed else ""))
 
 
@@ -708,6 +714,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
     tries: dict = {}                    # sessions on each task since the run (or its re-plan) started
     memory_pauses = 0
     resume_task, resume_why = "", ""   # the last session on this task was ended early, and why
+    hung_tool = ""                     # resume_why "tool": the call that ran too long
     exit_code, reason = 1, ""
     # The agent can edit the project's kilo.json and .git/config. Remember how they were
     # before it ran, and check again around every session (see gitsafe, kilo.safety_snapshot).
@@ -773,7 +780,8 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                     "else split)")
             message = replan_message(task, replan_why)
         else:
-            message = session_message(task, resumed=resume_why if resume_task == task.id else "")
+            message = session_message(task, resumed=resume_why if resume_task == task.id else "",
+                                      hung=hung_tool, limit=session.tool_limit(settings))
         try:
             launch = h.task_session(plan.project, settings, target, variant=opts.variant, title=title,
                                     message=message, n=n, daemon=daemon, unsafe=opts.unsafe_no_sandbox)
@@ -796,7 +804,7 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                           abort=(lambda sid2: kilo.abort_session(daemon, sid2, str(plan.project))) if daemon else None,
                           log_root=plan.project, status_every=session.status_interval(settings),
                           memory_log=plan.logs / f"memory-{n:02d}.jsonl", harness=h.name, nudge=nudge,
-                          memory_guard=mguard, ends_at=cguard.limit)
+                          memory_guard=mguard, ends_at=cguard.limit, tool_limit=session.tool_limit(settings))
         iterations += 1
         if folder_moved(plan.project, identity):
             ui.fail(f"{ui.home_path(plan.project)} was moved, replaced or deleted during this session")
@@ -935,10 +943,12 @@ def _loop(opts: TaskOptions, settings: Settings, plan: Plan, project: str, targe
                 replan_why = f"is not done after {tries[task.id]} sessions"
         if replanning:
             resume_task, resume_why = "", ""
-        elif (cguard.fired or memory_full or (dguard and dguard.fired)) and not done_now \
+        elif (cguard.fired or memory_full or (dguard and dguard.fired) or result.hung_tool) and not done_now \
                 and after_task is not None:
             resume_task = task.id
-            resume_why = "context" if cguard.fired else "memory" if memory_full else "date"
+            resume_why = ("context" if cguard.fired else "memory" if memory_full else
+                          "tool" if result.hung_tool else "date")
+            hung_tool = result.hung_tool
         else:
             resume_task, resume_why = "", ""
         if memory_full:

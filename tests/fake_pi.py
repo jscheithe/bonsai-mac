@@ -9,6 +9,8 @@ so the fake finds its files through HOME):
      "total": 16000,                      # the context after the assistant's step
      "error": "",                         # an assistant message that failed with this text
      "await_steer": false,                # RPC mode: wait for a steer record after the tool call
+     "hang": false,                       # RPC mode: then start a bash call that never ends, until
+                                          # an abort record (like Pi, it kills the call's process)
      "exit": 0}
 
 In RPC mode (`--mode rpc`, what bonsai uses) the prompt arrives on stdin, there is no
@@ -41,6 +43,8 @@ rpc = "rpc" in args
 if rpc:
     first = json.loads(sys.stdin.readline())
     assert first.get("type") == "prompt", first
+    with open(os.path.join(home, "prompts.txt"), "a") as fh:
+        fh.write(first.get("message", "").replace("\n", " ") + "\n")
     print(json.dumps({"type": "response", "command": "prompt", "success": True,
                       "data": {"disposition": "started"}}), flush=True)
 for cmd in step.get("shell", []):
@@ -83,6 +87,26 @@ if rpc and step.get("await_steer"):
     emit({"type": "message_end", "message": {
         "role": "assistant", "timestamp": now, "stopReason": "stop", "content": [{"type": "text", "text": "ok"}],
         "usage": {"input": 10, "output": 5, "cacheRead": total, "cacheWrite": 0, "totalTokens": total + 15}}})
+if rpc and step.get("hang"):
+    emit({"type": "tool_execution_start", "toolCallId": "c2", "toolName": "bash",
+          "args": {"command": "sqlite3 velo.db < reports/03_revenue_by_month.sql"}})
+    child = subprocess.Popen(["sleep", "60"], start_new_session=True)   # Pi's bash runs detached
+    open(os.path.join(home, "hung.pid"), "w").write(str(child.pid))
+    import signal
+
+    def stop(*_):       # like Pi: SIGTERM kills the detached children it tracks
+        child.kill()
+        child.wait()
+        sys.exit(143)
+    signal.signal(signal.SIGTERM, stop)
+    record = json.loads(sys.stdin.readline() or "{}")
+    with open(os.path.join(home, "commands.txt"), "a") as fh:
+        fh.write(json.dumps(record) + "\n")
+    if record.get("type") == "abort":
+        child.kill()
+        child.wait()
+        emit({"type": "tool_execution_end", "toolCallId": "c2", "toolName": "bash", "isError": True,
+              "result": {"content": [{"type": "text", "text": "Command aborted"}]}, "timestamp": now})
 if step.get("error"):
     emit({"type": "message_end", "message": {
         "role": "assistant", "timestamp": now, "stopReason": "error", "errorMessage": step["error"],

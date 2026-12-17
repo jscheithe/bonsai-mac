@@ -410,6 +410,10 @@ class FitTests(unittest.TestCase):
         line = session.status_line(1200, st, 98304, mem, 0)
         self.assertLessEqual(len(line), 120)
         self.assertIn("compacted ×1", line)        # before the memory figures, so it survives
+        line = session.status_line(1200, st, 98304, mem, 0, running="bash `sqlite3 velo.db < "
+                                   "reports/03_revenue_by_month.sql`", running_s=360)
+        self.assertLessEqual(ui.visible_len(line), 120)
+        self.assertIn("running 6m00s", line)       # a command that may hang comes before the figures
         ev = {"type": "tool_use", "part": {"tool": "bash", "state": {
             "status": "completed", "input": {"command": "gcc " + "-Wall " * 40},
             "metadata": {"exit": 1}, "output": "1 error generated."}}}

@@ -1068,6 +1068,37 @@ class PiTaskLoopTests(IsolatedTest):
         self.assertIn('bonsai steer "…"', out)
 
 
+    def test_a_tool_call_that_never_ends_ends_the_session_and_resumes_the_task(self):
+        # sqlite-reports, 2026-12-17: a recursive CTE that never ended held the session for
+        # 8 minutes until Ctrl-C, with the run's limit at 480. Pi's bash has no default timeout.
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        (self.fake / "script.json").write_text(json.dumps([
+            {"shell": [f"{add} T1", "bonsai checkpoint --task T0 --status done"]},
+            {"shell": ["bonsai checkpoint --task T1 --next 'run the report'"], "hang": True},
+            {"shell": ["bonsai checkpoint --task T1 --status done"]},
+        ]))
+        with mock.patch.object(task.session, "tool_limit", return_value=1.0):
+            rc, out = self.capture(task.run_task, task.TaskOptions(directory=self.project, goal="Build it",
+                                                                   unsafe_no_sandbox=True), self.settings)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ending the session: bash `sqlite3 velo.db < reports/03_revenue_by_month.sql` ran 1s "
+                      "without finishing", " ".join(out.split()))
+        self.assertEqual(json.loads((self.fake / "commands.txt").read_text())["type"], "abort")
+        pid = int((self.fake / "hung.pid").read_text())
+        from bonsai.proc import pid_alive
+        self.assertFalse(pid_alive(pid))                                  # the hung command is gone
+        prompts = (self.fake / "prompts.txt").read_text().splitlines()
+        self.assertEqual(len(prompts), 3)
+        self.assertIn("was ended because a command ran 1s without finishing: bash `sqlite3 velo.db < "
+                      "reports/03_revenue_by_month.sql`", prompts[2])     # the next session is told
+        self.assertIn("give a command that could hang a timeout", prompts[2])
+        self.assertNotIn("without finishing", prompts[1])
+        records = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
+        self.assertIn("without finishing", records[1]["ended_early"])
+        self.assertEqual(records[1]["tool_errors"], 0)                    # the runner's abort is no failure
+        log = [json.loads(l) for l in (self.project / ".bonsai/logs/iter-02.jsonl").read_text().splitlines()]
+        self.assertIn("tool_start", [e["type"] for e in log])            # the log shows what was running
+
     def test_a_nearly_full_context_tells_the_agent_to_wrap_up(self):
         add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
         (self.fake / "script.json").write_text(json.dumps([

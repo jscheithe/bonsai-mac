@@ -800,6 +800,12 @@ class PiAdapter:
             if call_id and call_id not in self._tool_calls:
                 args = ev.get("args") if isinstance(ev.get("args"), dict) else {}
                 self._tool_calls[call_id] = (ev.get("toolName") or "?", args)
+                # The runner times running tools (session.tool_limit): a command that never
+                # ends sends nothing else, and Pi's bash has no timeout of its own.
+                name = _tool_name(ev.get("toolName") or "?")
+                return [{"type": "tool_start", "timestamp": int(time.time() * 1000),
+                         "part": {"tool": name, "callID": call_id,
+                                  "state": {"status": "running", "input": _tool_input(name, args)}}}]
             return []
         if kind == "tool_execution_end":
             return [self._tool(ev)]
@@ -892,7 +898,7 @@ class PiAdapter:
             first = next((l for l in output.splitlines() if l.strip()), "failed")
             state["error"] = first
         return {"type": "tool_use", "timestamp": _ms(ev.get("timestamp")),
-                "part": {"tool": name, "state": state}}
+                "part": {"tool": name, "callID": call_id, "state": state}}
 
 
 def _tool_name(name: str) -> str:

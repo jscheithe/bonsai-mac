@@ -21,7 +21,7 @@ from .. import harness as harnesses
 from ..config import Settings
 from ..preflight import ensure_target, is_local, memory_notes, resolve_target
 from ..proc import keep_awake
-from ..session import log_event, run_session, status_interval
+from ..session import log_event, run_session, status_interval, tool_limit
 from ..summary import session_details, session_summary
 from ..task import ContextGuard, MemoryGuard, TaskOptions, run_task
 from .collection import BUILD_NOISE, BUILD_NOISE_FILES, EvalError, _write_info, git, load_problem
@@ -168,7 +168,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
                                   label="single session", deadline=start + limit * 60,
                                   status_every=status_interval(settings), verbose=verbose,
                                   memory_log=log.with_name("memory-01.jsonl"),
-                                  harness=harness, memory_guard=mguard, should_end=cguard)
+                                  harness=harness, memory_guard=mguard, should_end=cguard,
+                                  tool_limit=tool_limit(settings))
             finally:
                 if caffeinate:
                     caffeinate.terminate()
@@ -176,6 +177,8 @@ def run(root: Path, problem: str, settings: Settings, mode: str = "multi", profi
                       else "failed" if result.failed else "complete")
             if cguard and cguard.fired:     # --no-compact: the window, not the clock, ended it
                 status, info["stop_reason"] = "stopped", result.ended_early.split(";")[0]
+            if result.hung_tool:            # one session: the call was stopped, and the run with it
+                status, info["stop_reason"] = "stopped", result.ended_early
             if mguard and mguard.fired:     # one session: nothing to resume, so the run ends there
                 status, info["stop_reason"] = "stopped", result.ended_early.split(";")[0]
                 server.stop(settings)       # give the memory back before the next run loads a model

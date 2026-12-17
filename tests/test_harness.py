@@ -182,6 +182,18 @@ class PiAdapterTests(IsolatedTest):
         self.assertEqual(out[0]["part"]["tool"], "edit")
         self.assertEqual(out[0]["part"]["state"]["input"]["filePath"], "src/a.py")
 
+    def test_a_tool_start_is_reported_once_so_the_runner_can_time_it(self):
+        out = self.feed({"type": "tool_execution_start", "toolCallId": "c9", "toolName": "bash",
+                         "args": {"command": "sqlite3 velo.db < q.sql"}})
+        self.assertEqual(out[0]["type"], "tool_start")
+        self.assertEqual((out[0]["part"]["tool"], out[0]["part"]["callID"]), ("bash", "c9"))
+        self.assertEqual(out[0]["part"]["state"]["input"]["command"], "sqlite3 velo.db < q.sql")
+        self.assertEqual(self.feed({"type": "tool_execution_update", "toolCallId": "c9", "toolName": "bash"}), [])
+        end = self.feed({"type": "tool_execution_end", "toolCallId": "c9", "toolName": "bash", "timestamp": 5,
+                         "isError": False, "result": {"content": [{"type": "text", "text": "ok"}]}})
+        self.assertEqual(end[0]["part"]["callID"], "c9")
+        self.assertEqual(events.render(out[0]), [])                      # not shown: the result is
+
     def test_failed_bash_carries_exit_and_error(self):
         self.feed({"type": "tool_execution_start", "toolCallId": "c3", "toolName": "bash",
                    "args": {"command": "make"}})
@@ -257,6 +269,27 @@ class PiSessionTests(IsolatedTest):
         self.assertIn("step_finish", {l["type"] for l in lines})
         self.assertIn("tool_use", {l["type"] for l in lines})
         self.assertIn("text", {l["type"] for l in lines})
+
+    def test_a_tool_call_past_the_limit_ends_the_session(self):
+        # JSON mode (single sessions) takes no commands: the agent is terminated at once
+        script = self.tmp / "hung_pi.py"
+        script.write_text(
+            "import json, time\n"
+            "print(json.dumps({'type': 'tool_execution_start', 'toolCallId': 'c1', 'toolName': 'bash', "
+            "'args': {'command': 'sqlite3 velo.db < q.sql'}}), flush=True)\n"
+            "time.sleep(60)\n")
+        import time
+        began = time.monotonic()
+        result = session.run_session([sys.executable, "-B", str(script)], self.tmp / "hung.jsonl",
+                                     harness="pi", status_every=0, tool_limit=0.5)
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(result.hung_tool, "bash `sqlite3 velo.db < q.sql`")
+        self.assertIn("without finishing", result.ended_early)
+        self.assertFalse(result.failed)
+        quick = self.tmp / "quick_pi.py"      # a call that ends in time is left alone
+        quick.write_text(script.read_text().replace("time.sleep(60)", "time.sleep(0.1)"))
+        self.assertEqual(session.run_session([sys.executable, "-B", str(quick)], self.tmp / "q.jsonl",
+                                             harness="pi", status_every=0, tool_limit=5).hung_tool, "")
 
     def test_generation_speed_reaches_the_stats(self):
         script = self.tmp / "slow_pi.py"

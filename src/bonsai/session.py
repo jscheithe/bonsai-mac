@@ -26,6 +26,25 @@ from .plan import PlanError, ensure_dir, open_for_write
 MEMORY_SAMPLE_SECS = 15   # how often run_session reads memory and power (macOS: vm_stat, sysctl, ioreg, a few ms)
 MEMORY_LOG_EVERY = 4      # every 4th reading (a minute) also goes to the session's memory log
 TIME_LIMIT = "the time limit was reached"
+ABORT_GRACE_SECS = 5      # a session ended for a hung tool call: Pi's time to abort it before SIGTERM
+
+
+def tool_limit(settings: Settings | None = None) -> float:
+    """Seconds a single tool call may run before the session is ended ("tool_minutes" in
+    config.json, default 10; 0 = no limit). Pi's bash has no timeout unless the model gives
+    one, so a query that never ends held a session for the run's whole time limit
+    (sqlite-reports, 2026-12-17: a recursive CTE whose next month was '2024--01')."""
+    return float(max(0, settings.tool_minutes if settings else 10) * 60)
+
+
+def running_text(part: dict) -> str:
+    """'bash `sqlite3 velo.db < …`' for a running tool call (a tool_start part), one line."""
+    tool = part.get("tool") or "?"
+    inp = (part.get("state") or {}).get("input") or {}
+    if inp.get("command"):
+        return f"{tool} `{ui.shorten(ui.safe(str(inp['command'])), 80)}`"
+    detail = ui.strip_ansi(events.tool_summary(part)[0])
+    return f"{tool} {ui.shorten(detail, 80)}".strip()
 
 
 def status_interval(settings: Settings | None = None) -> float:
@@ -45,6 +64,7 @@ class RunResult:
     stderr_tail: list = field(default_factory=list)
     interrupted: bool = False
     ended_early: str = ""     # why the runner ended the session itself (not a failure)
+    hung_tool: str = ""       # the tool call that ran past `tool_limit` and ended it (running_text)
 
     @property
     def timed_out(self) -> bool:
@@ -87,7 +107,7 @@ def run_session(launch, log_path: Path, *, root: str = "",
                 should_end=None, abort=None, deadline: float | None = None,
                 log_root: Path | None = None, status_every: float | None = None,
                 memory_log: Path | None = None, harness: str = "kilo", nudge=None,
-                memory_guard=None, ends_at: int = 0) -> RunResult:
+                memory_guard=None, ends_at: int = 0, tool_limit: float = 0) -> RunResult:
     """Start `launch` (a harness.Launch, or a plain argv list), tee its JSON events to
     `log_path`, render a live view.
 
@@ -110,6 +130,9 @@ def run_session(launch, log_path: Path, *, root: str = "",
     end the session, like `should_end`.
     `ends_at`: the context at which bonsai ends the session (task sessions); the live
     context is shown against it instead of the window, so 80% means what the nudge means.
+    `tool_limit`: seconds one tool call may run (harnesses that report a tool's start: Pi);
+    past it the call is aborted and the session ended like `should_end`, with
+    RunResult.hung_tool naming the call. 0 = no limit.
     """
     if isinstance(launch, list):
         argv, env, cwd, prompt, sid, inbox = launch, None, None, None, "", None
@@ -201,6 +224,9 @@ def run_session(launch, log_path: Path, *, root: str = "",
         last_beat = last_mem = last_event = time.monotonic()
         last_kind = ""
         noted = -1      # the compaction count the quiet-context note was last shown for
+        running: dict = {}   # call id -> (tool_start part, time.monotonic() at its start)
+        hung, hung_id = "", ""
+        stop_by = None       # a time.monotonic(): the agent was asked to abort; terminate it then
         baseline_swap = mem.swap_used if mem else 0
         if mem is not None:   # who else holds memory: the headroom the model has depends on it
             stats.memory_users = {name: round(gb, 2) for name, gb in server.memory_hogs(6)}
@@ -225,13 +251,15 @@ def run_session(launch, log_path: Path, *, root: str = "",
                 memlog.flush()
             readings += 1
 
-        def end(why: str) -> str:
-            """End the session for `why` ('' does nothing). Returns `why`."""
+        def end(why: str, terminate: bool = True) -> str:
+            """End the session for `why` ('' does nothing). Returns `why`. `terminate=False`:
+            the agent was asked to stop and gets ABORT_GRACE_SECS to do so (see stop_by)."""
             if why:
                 ui.say(f"    {ui.warn_text('↳')} {ui.muted('ending the session: ' + why)}")
                 if abort and stats.session_id:
                     abort(stats.session_id)
-                _terminate(proc)
+                if terminate:
+                    _terminate(proc)
             return why
 
         if mem:
@@ -253,6 +281,13 @@ def run_session(launch, log_path: Path, *, root: str = "",
                             ui.say(out)
                         continue
                     stats.add(ev, after_end=bool(ended))
+                    kind = ev.get("type")
+                    if kind == "tool_start":
+                        running[str((ev.get("part") or {}).get("callID") or len(running))] = (
+                            ev.get("part") or {}, time.monotonic())
+                    elif kind == "tool_use" and running:
+                        cid = str((ev.get("part") or {}).get("callID") or "")
+                        running.pop(cid if cid in running else next(iter(running)), None)
                     last_event = time.monotonic()
                     last_kind = ev.get("type") or ""
                     if ev.get("type") == "step_finish" and not stats.first_step_s:
@@ -282,6 +317,19 @@ def run_session(launch, log_path: Path, *, root: str = "",
                                               "text": "steering queued: " + msg}, ensure_ascii=False) + "\n")
                 if deadline is not None and not ended and time.monotonic() >= deadline:
                     ended = end(TIME_LIMIT)
+                if tool_limit and running and not ended:
+                    hung_id, (part, since) = min(running.items(), key=lambda r: r[1][1])
+                    if time.monotonic() - since >= tool_limit:
+                        hung = running_text(part)
+                        # Pi's abort kills the call's process tree (its bash runs in a process group
+                        # of its own) and settles; SIGTERM only follows if it doesn't in time.
+                        asked = command({"type": "abort"})
+                        stop_by = time.monotonic() + ABORT_GRACE_SECS if asked else None
+                        ended = end(f"{hung} ran {ui.duration(tool_limit)} without finishing (an endless "
+                                    "loop or a command waiting for something?)", terminate=not asked)
+                if stop_by is not None and time.monotonic() >= stop_by:
+                    stop_by = None
+                    _terminate(proc)
                 spinner.update(detail=events.live_detail(stats, ends_at or context_limit))
                 now = time.monotonic()
                 if mem is not None and now - last_mem >= MEMORY_SAMPLE_SECS:
@@ -292,7 +340,10 @@ def run_session(launch, log_path: Path, *, root: str = "",
                         ended = end(memory_guard(mem) or "")
                 if status_every and now - last_beat >= status_every:
                     last_beat = now
-                    status = status_line(spinner.elapsed, stats, ends_at or context_limit, mem, baseline_swap)
+                    longest = min(running.values(), key=lambda r: r[1]) if running else None
+                    status = status_line(spinner.elapsed, stats, ends_at or context_limit, mem, baseline_swap,
+                                         running=running_text(longest[0]) if longest and now - longest[1] >= 60
+                                         else "", running_s=now - longest[1] if longest else 0)
                     ui.say(status)
                     write_log(json.dumps({"type": "status", "timestamp": int(time.time() * 1000),
                                           "text": ui.strip_ansi(status)}, ensure_ascii=False) + "\n")
@@ -336,12 +387,14 @@ def run_session(launch, log_path: Path, *, root: str = "",
     if err_path.exists() and err_path.stat().st_size == 0:
         err_path.unlink()
     return RunResult(rc=rc, stats=stats, seconds=time.monotonic() - start, stderr_tail=tail,
-                     interrupted=interrupted, ended_early=ended)
+                     interrupted=interrupted, ended_early=ended, hung_tool=hung)
 
 
-def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_swap: int = 0) -> str:
-    """The periodic line during a session: time, progress, context, speed and memory now.
-    It fits the terminal: the least useful details ("peak", "avg") go first."""
+def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_swap: int = 0,
+                running: str = "", running_s: float = 0) -> str:
+    """The periodic line during a session: time, progress, context, speed and memory now,
+    and `running` (running_text), a tool call that has run `running_s` seconds. It fits the
+    terminal: the least useful details ("peak", "avg") go first."""
     def build(full: bool) -> str:
         bits = [f"step {stats.steps}"]
         if stats.context:
@@ -362,6 +415,9 @@ def status_line(elapsed: float, stats: events.Stats, window: int, mem, baseline_
                 bits.append(ui.warn_text(f"swap +{ui.gib(mem.swap_used - baseline_swap)}"))
             if mem.pressure and mem.pressure != "normal":
                 bits.append(ui.warn_text(f"pressure {mem.pressure}"))
+        if running:     # second: a command that may never end matters more than the figures
+            bits.insert(1, ui.warn_text(f"{running if full else ui.shorten(running, 40)} "
+                                        f"running {ui.duration(running_s)}"))
         return f"    {ui.faint('⏱ ' + ui.duration(elapsed))}  " + ui.muted(f" {ui.DOT} ").join(
             ui.muted(b) if "\x1b" not in b else b for b in bits)
     line = build(full=True)

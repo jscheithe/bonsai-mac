@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- A tool call that runs over 10 minutes ends the session (Pi), and the next
+  session on the task is told which command hung and to give such commands a
+  timeout. Pi's bash has no timeout of its own: on 2026-12-17 a recursive CTE
+  whose next month came out as `2024--01` never ended, and the session sat
+  idle for 8 minutes until Ctrl-C, with the run's limit at 480. bonsai asks Pi
+  to abort the call, which kills its process tree, and stops Pi 5 seconds
+  later if it hasn't. `tool_minutes` in config.json sets the limit (0 = off);
+  a single-session eval run stops there. The status line names a tool call
+  that has run over a minute, and session logs record each call's start
+  (`tool_start`).
 - Sessions on a MacBook show a `power` line: the whole Mac's peak and average
   draw and the energy used, in Wh, from the battery controller's one-minute
   averages, read every 15 seconds without sudo. Run totals, eval reports and `run.json` (`peak_power_w`,

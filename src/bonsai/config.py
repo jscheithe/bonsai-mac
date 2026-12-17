@@ -540,6 +540,7 @@ class Settings:
     prismml_server: str = ""    # PrismML's llama-server; empty = the one `bonsai setup` downloads
     idle_unload_minutes: int = 60
     status_minutes: int = 10     # a status line during long sessions (speed, context, memory); 0 = off
+    tool_minutes: int = 10       # a tool call running longer ends the session (Pi; an endless loop, say); 0 = off
     profiles: dict[str, Profile] = field(default_factory=lambda: dict(PROFILES))
 
     # -- loading -----------------------------------------------------------
@@ -564,7 +565,7 @@ class Settings:
             s.model = raw["model"]
         if raw.get("harness") in HARNESSES:
             s.harness = raw["harness"]
-        for key in ("port", "idle_unload_minutes", "status_minutes"):
+        for key in ("port", "idle_unload_minutes", "status_minutes", "tool_minutes"):
             if isinstance(raw.get(key), int) and not isinstance(raw.get(key), bool):
                 setattr(s, key, raw[key])
         # Sampling for every profile: {"sampling": {"temp": 0.7, "top_p": 0.8}}
