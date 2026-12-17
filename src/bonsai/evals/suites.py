@@ -446,8 +446,8 @@ def parse(root: Path, name: str, settings: Settings, check_models: bool = True,
     lines = path.read_text().splitlines()
     suite = Suite(name, [], copy.copy(settings), _about(lines), root=root, retired=is_retired(root, name))
     runs = read_passes(root, name)
-    if suite_run:
-        suite.run = next((r for r in runs if r.id == suite_run), None) or Pass(suite_run, name)
+    if suite_run:   # not recorded yet: a pass about to start, whose lines take today's harness
+        suite.run = next((r for r in runs if r.id == suite_run), None) or Pass(suite_run, name, new=True)
     else:   # the latest pass, the chosen model's if it has one
         mine = [r for r in runs if (r.model or cfg.DEFAULT_FAMILY) == settings.model]
         suite.run = (mine or runs)[0] if runs else Pass(LEGACY, name)

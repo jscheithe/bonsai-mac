@@ -857,9 +857,11 @@ class SuiteTests(_EvalBase):
             suite = self.suites.parse(self.root, "h", Settings.load(), suite_run="p-old")
             self.assertEqual([e.harness for e in suite.entries], ["kilo", "kilo"])
             new = self.suites.new_pass(self.root, "h")
-            suite = self.suites.parse(self.root, "h", Settings.load(), suite_run=new.id)
-            suite.run = new
             self.assertEqual(self.suites.pass_harness(new, "", Settings.load()), "pi")
+            # How `eval run` starts a pass: by its id, before its record is written
+            suite = self.suites.parse(self.root, "h", Settings.load(), suite_run=new.id)
+            self.assertEqual(suite.line_harness, "pi")
+            self.assertEqual([e.harness for e in suite.entries], ["pi", "kilo"])
         legacy = self.suites.Pass(self.suites.LEGACY, "h")
         self.assertEqual(self.suites.pass_harness(legacy, "pi", Settings.load()), "kilo")
 

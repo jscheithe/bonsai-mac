@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A new suite pass gives lines without `--harness` today's harness (Pi
+  first), as intended. It gave them Kilo: `eval run` looked the pass up by
+  its id before its record was written, and a pass with no record counts as
+  one from before Pi. Every pass file so far says `"harness": "kilo"`; the
+  showdown's lines all name `--harness pi`, so its runs ran on Pi as recorded
+  in their run.json.
 - The check for hidden-check access no longer flags a run's own working copy
   named by a relative path, or by the id it had before
   `tools/migrate_names.py` renamed it: Node's "Did you mean to import
