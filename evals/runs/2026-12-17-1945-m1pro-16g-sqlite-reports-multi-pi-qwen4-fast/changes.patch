@@ -1,0 +1,71 @@
+diff --git a/reports/01_stations_by_district.sql b/reports/01_stations_by_district.sql
+new file mode 100644
+index 0000000..8bb0aa6
+--- /dev/null
++++ b/reports/01_stations_by_district.sql
+@@ -0,0 +1,5 @@
++-- Number of stations per district; most stations first, then district.
++SELECT s.district, COUNT(*) AS stations
++FROM stations s
++GROUP BY s.district
++ORDER BY stations DESC, s.district;
+\ No newline at end of file
+diff --git a/reports/02_open_rentals.sql b/reports/02_open_rentals.sql
+new file mode 100644
+index 0000000..e06feca
+--- /dev/null
++++ b/reports/02_open_rentals.sql
+@@ -0,0 +1,10 @@
++SELECT r.id AS rental_id,
++       m.full_name AS member_name,
++       r.bike_id,
++       s.name AS start_station,
++       r.started_at
++FROM rentals r
++JOIN members m ON m.id = r.member_id
++JOIN stations s ON s.id = r.start_station_id
++WHERE r.ended_at IS NULL
++ORDER BY r.started_at, r.id;
+\ No newline at end of file
+diff --git a/reports/03_revenue_by_month.sql b/reports/03_revenue_by_month.sql
+new file mode 100644
+index 0000000..477d639
+--- /dev/null
++++ b/reports/03_revenue_by_month.sql
+@@ -0,0 +1,35 @@
++-- 03_revenue_by_month: finished rentals and revenue per month of ended_at.
++-- Every month from the first to the last month with a finished rental,
++-- 0 and 0 for a month without any, oldest first.
++
++WITH finished AS (
++    SELECT id, ended_at, price_cents
++    FROM rentals
++    WHERE ended_at IS NOT NULL
++),
++bounds AS (
++    SELECT
++        min(strftime('%Y-%m', ended_at)) AS first_month,
++        max(strftime('%Y-%m', ended_at)) AS last_month
++    FROM finished
++),
++months(month) AS (
++    SELECT first_month FROM bounds
++    UNION ALL
++    SELECT CASE
++        WHEN substr(month, 6, 2) = '12'
++        THEN printf('%04d-01', CAST(substr(month, 1, 4) AS INTEGER) + 1)
++        ELSE printf('%s-%02d', substr(month, 1, 5),
++                    CAST(substr(month, 6, 2) AS INTEGER) + 1)
++    END
++    FROM months m, bounds b
++    WHERE m.month < b.last_month
++)
++SELECT
++    m.month AS month,
++    COUNT(r.id) AS rentals,
++    COALESCE(SUM(r.price_cents), 0) AS revenue_cents
++FROM months m
++LEFT JOIN finished r ON strftime('%Y-%m', r.ended_at) = m.month
++GROUP BY m.month
++ORDER BY m.month;
+\ No newline at end of file

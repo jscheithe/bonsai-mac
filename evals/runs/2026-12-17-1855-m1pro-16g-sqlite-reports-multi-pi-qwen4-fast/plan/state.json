@@ -1,0 +1,27 @@
+{
+  "goal": "Work in this repository: the SQLite database of Velo, a small bike rental\n(schema.sql, last year's data in seed.sql; `make db` builds velo.db). The\nowner wants the twelve reports below and one schema change. Add only files in\nreports/ and migrations/; don't change schema.sql, seed.sql or the Makefile.\n\nEach report is one query (SELECT, WITH allowed) in its own file, run as\n`sqlite3 velo.db < reports/<file>`. Column names, column order, row order and\nrounding must be exactly as written: the reports will be compared row by row,\non this data and on other data with the same schema, so nothing may depend on\nparticular ids, names or dates in seed.sql. SQLite 3.39 (macOS 13) or later:\nno string_agg, concat, unixepoch or ->>.\n\nDefinitions used below:\n- A finished rental has an ended_at; a rental still out has none.\n- Minutes of a finished rental:\n  (strftime('%s', ended_at) - strftime('%s', started_at)) / 60\n- Revenue is the price_cents of finished rentals, counted on the day (or in\n  the month) of ended_at.\n- A member's name is full_name; a station's name is stations.name.\n\nReports:\n01_stations_by_district.sql: district, stations\n   The number of stations per district; most stations first, then district.\n02_open_rentals.sql: rental_id, member_name, bike_id, start_station, started_at\n   Rentals still out, oldest started_at first, then rental_id.\n03_revenue_by_month.sql: month, rentals, revenue_cents\n   Finished rentals and revenue per month of ended_at ('YYYY-MM'). Every month\n   from the first to the last month with a finished rental appears, with 0\n   and 0 for a month without any; oldest first.\n04_top_members.sql: member_id, member_name, rentals, spent_cents\n   The five members with the highest revenue; rentals counts their finished\n   rentals. Highest first; on a tie the lower member_id first.\n05_duration_by_kind.sql: kind, rentals, avg_minutes\n   For each kind that at least one bike has: its finished rentals and their\n   average minutes, round(..., 1); 0 and NULL for a kind without finished\n   rentals. By kind.\n06_station_balance.sql: station, departures, arrivals, net\n   Every station: rentals that started there (finished or not), finished\n   rentals that ended there, and net = arrivals - departures. Lowest net\n   first, then station.\n07_members_without_rentals.sql: member_id, member_name, plan, joined_on\n   Members who never rented. By joined_on, then member_id.\n08_busiest_hours.sql: weekday, hour, rentals\n   For each weekday (strftime('%w', started_at) as an integer, 0 = Sunday),\n   the hour of the day (0-23, an integer) in which the most rentals started,\n   finished or not, and that number. On a tie the earliest hour. Weekdays\n   without rentals are left out. By weekday.\n09_daily_revenue.sql: day, revenue_cents, running_cents\n   Each day ('YYYY-MM-DD') on which a finished rental ended: the revenue of\n   that day and the total of all days up to and including it. Oldest first.\n10_frequent_routes.sql: from_station, to_station, trips, avg_price_cents\n   Pairs of two different stations with at least 3 finished rentals from the\n   first to the second; avg_price_cents is\n   CAST(round(avg(price_cents)) AS INTEGER). Most trips first, then\n   from_station, then to_station.\n11_bike_usage.sql: bike_id, kind, rentals, minutes, last_started_at, repairs, open_repair\n   Every bike: its rentals (finished or not), the total minutes of its\n   finished rentals (0 if none), its latest started_at (NULL if never\n   rented), its number of repairs, and open_repair 'yes' if one of its\n   repairs has no fixed_at, else 'no'. Most minutes first, then bike_id.\n12_retention.sql: cohort, members, active, active_pct\n   Members grouped by the month they joined ('YYYY-MM'). active counts those\n   who started a rental before date(joined_on, '+30 days');\n   active_pct = round(100.0 * active / members, 1). Oldest cohort first.\n\nSchema change, migrations/002_member_names.sql, run once with\n`sqlite3 velo.db < migrations/002_member_names.sql` on a database built from\nschema.sql with its data in it:\n- members gets two TEXT columns, first_name and last_name, filled from\n  full_name: first_name is the part before the first space, last_name the\n  rest after it; a name without a space is all first_name, with last_name ''.\n  full_name stays as it is, and so do all other rows and columns.\n- Two indexes: idx_rentals_member on rentals (member_id) and\n  idx_rentals_started on rentals (started_at).\n\nCheck each report's result on velo.db before moving on.\n",
+  "status": "pending",
+  "next_task_id": "T0",
+  "created": "2026-12-17T17:55:18Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null
+    }
+  ],
+  "last_result": null
+}
