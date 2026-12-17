@@ -1,0 +1,15 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+FAIL answers revenue: revenue is 28790.09, expected 28816.89
+FAIL answers revenue_by_month: revenue_by_month is {"2025-01": 2664.58, "2025-02": 1919.07, "2025-03": 2420.02, "2025-04": 1873.35, "2025-05": 2660.85, "2025-06": 1682.31, "2025-07": 1005.24, "2025-08": 1301.01, "2025-09": 2985.37, "2025-10": 1613.69,, expected {"2025-01": 2664.58, "2025-02": 1919.07, "2025-03": 2437.82, "2025-04": 1873.35, "2025-05": 2660.85, "2025-06": 1682.31, "2025-07": 1005.24, "2025-08": 1301.01, "2025-09": 2985.37, "2025-10": 1617.89,
+FAIL answers revenue_by_region: revenue_by_region is {"East": 7337.42, "North": 7542.67, "South": 6514.03, "West": 7395.98}, expected {"East": 7337.42, "North": 7542.67, "South": 6536.03, "West": 7400.78}
+FAIL answers return_rate_pct: return_rate_pct is 10.4, expected 10.6
+FAIL answers average_order_value: average_order_value is 51.23, expected 51.28
+FAIL answers q4_vs_q3_growth_pct: q4_vs_q3_growth_pct is 94.2, expected 94.4
+FAIL answers discounted_revenue_share_pct: discounted_revenue_share_pct is 37.5, expected 37.4
+FAIL report summary: Summary lacks revenue 28816.89, orders 660 or average order value 51.28
+FAIL report month table: 2025-03 revenue is ['€2,420.02'], expected 2437.82
+FAIL report region table: wrong revenue for ['West', 'South']
+FAIL report returns: Returns lacks 10.6%, Equipment or 19.8%
+report checks: 14 passed, 11 failed

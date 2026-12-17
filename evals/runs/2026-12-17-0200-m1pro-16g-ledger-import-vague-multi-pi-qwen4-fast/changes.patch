@@ -1,0 +1,403 @@
+diff --git a/README.md b/README.md
+index 533456e..3e88651 100644
+--- a/README.md
++++ b/README.md
+@@ -22,6 +22,20 @@ date,amount,description,category
+ 2025-03-02,1500.00,Salary,income
+ ```
+ 
++No options are needed: the importer works out the details itself, so it
++copes with the exports your bank or spreadsheet app actually gives you.
++
++- **Encoding:** UTF-8 with or without a BOM, and Latin-1.
++- **Separator:** comma, semicolon or tab — taken from the header line.
++- **Column order:** any; names are matched case-insensitively.
++- **`category`** is optional.
++- **Dates:** `2025-03-01`, `01.03.2025` or `01/03/2025`.
++- **Amounts:** `12.50`, `1,234.56` (English) and `1.234,56` / `-4,80`
++  (German).
++
++A malformed row is reported with its line number, e.g.
++`error: file.csv:3: invalid date` — no traceback.
++
+ ## Tests
+ 
+ ```sh
+diff --git a/ledger.py b/ledger.py
+index d7cbf0d..9f76d1d 100644
+--- a/ledger.py
++++ b/ledger.py
+@@ -11,7 +11,7 @@ import csv
+ import datetime
+ import sqlite3
+ import sys
+-from decimal import Decimal
++from decimal import Decimal, InvalidOperation
+ 
+ SCHEMA = """
+ CREATE TABLE IF NOT EXISTS entries (
+@@ -31,27 +31,132 @@ def connect(path):
+ 
+ 
+ def parse_amount(text):
+-    """'12.50' -> 1250 (cents)."""
+-    return int(Decimal(text) * 100)
++    """'12.50', '1,234.56' (English) and '1.234,56'/'-4,80' (German)
++    -> cents as int; anything else raises ValueError."""
++    text = (text or "").strip()
++    if not text:
++        raise ValueError("invalid amount: %r" % text)
++    has_comma, has_dot = "," in text, "." in text
++    if has_comma and has_dot:
++        # last separator is the decimal point; drop the other one
++        dec = max(text.rfind(","), text.rfind("."))
++        if text[dec] == ",":
++            # German: '1.234,56' -> dots are thousands, comma is decimal
++            text = text.replace(".", "").replace(",", ".")
++        else:
++            # English: '1,234.56' -> commas are thousands, dot is decimal
++            text = text.replace(",", "")
++    elif has_comma or has_dot:
++        sep = "," if has_comma else "."
++        int_part, frac = text.split(sep, 1)
++        if sep in frac:
++            raise ValueError("invalid amount: %r" % text)
++        if len(frac) == 3:
++            # '1,234' / '1.234' -> thousands separator, not a decimal point
++            text = int_part + frac
++        elif frac == "":
++            text = int_part.replace(sep, "")
++        elif sep == ",":
++            # German decimal comma: '12,50' -> '12.50'
++            text = int_part + "." + frac
++        # else: plain dot decimal ('12.50'), keep as-is
++    try:
++        return int(Decimal(text) * 100)
++    except (InvalidOperation, ValueError):
++        raise ValueError("invalid amount: %r" % text)
+ 
+ 
+ def parse_date(text):
+-    """'2025-03-01' -> '2025-03-01'; anything else raises ValueError."""
+-    return datetime.date.fromisoformat(text).isoformat()
++    """'2025-03-01' (ISO) or '02.01.2025'/'02/01/2025' (DD.MM.YYYY / DD/MM/YYYY)
++    -> '2025-01-02'; anything else raises ValueError."""
++    text = (text or "").strip()
++    try:
++        return datetime.date.fromisoformat(text).isoformat()
++    except ValueError:
++        pass
++    for fmt in ("%d.%m.%Y", "%d/%m/%Y"):
++        try:
++            return datetime.datetime.strptime(text, fmt).date().isoformat()
++        except ValueError:
++            continue
++    raise ValueError("invalid date: %r" % text)
++
++
++def detect_encoding(raw):
++    """Pick the codec that decodes these bytes: a UTF-8 BOM wins, then plain
++    UTF-8, and finally latin-1 (which accepts every byte sequence)."""
++    if raw.startswith(b"\xef\xbb\xbf"):
++        return "utf-8-sig"
++    try:
++        raw.decode("utf-8")
++        return "utf-8"
++    except UnicodeDecodeError:
++        return "latin-1"
++
++
++def detect_delimiter(header_line, default=","):
++    """Pick the separator used in a CSV header line: the most common of
++    comma, semicolon and tab wins; ties and no separators go to the default."""
++    best, best_count = default, 0
++    for sep in (",", ";", "\t"):
++        count = header_line.count(sep)
++        if count > best_count:
++            best, best_count = sep, count
++    return best
++
++
++def map_columns(fieldnames):
++    """Map a CSV header to the canonical columns date, amount, description and
++    category. Matching is case-insensitive and order-independent; category is
++    optional. Returns {canonical_name: original_header_name}; raises ValueError
++    listing any missing required columns."""
++    lookup = {}
++    for name in fieldnames:
++        key = (name or "").strip().lower()
++        if key in ("date", "amount", "description", "category"):
++            lookup[key] = name
++    missing = [c for c in ("date", "amount", "description") if c not in lookup]
++    if missing:
++        raise ValueError("missing required column(s): %s" % ", ".join(missing))
++    return {c: lookup[c] for c in ("date", "amount", "description", "category")
++            if c in lookup}
+ 
+ 
+ def import_csv(conn, path):
+-    """Add the rows of a CSV file with the columns date,amount,description,category.
+-    Returns the number of entries added."""
++    """Add the rows of a CSV file. Encoding (BOM/UTF-8/latin-1), delimiter and
++    column names/order are detected automatically; category is optional.
++    Returns the number of entries added. Bad rows raise a ValueError naming the
++    file and line number."""
++    with open(path, "rb") as fh:
++        raw = fh.read()
++    lines = raw.decode(detect_encoding(raw)).splitlines()
++    header_line = next((ln for ln in lines if ln.strip()), "")
++    delimiter = detect_delimiter(header_line)
++    reader = csv.reader(lines, delimiter=delimiter)
++    header = next(reader, None)
++    if header is None or not any(cell.strip() for cell in header):
++        raise ValueError("%s: empty or headerless file" % path)
++    colmap = map_columns(header)
++    col = {c: header.index(colmap[c]) for c in colmap}
+     added = 0
+-    with open(path, encoding="utf-8", newline="") as fh:
+-        for row in csv.DictReader(fh):
+-            conn.execute(
+-                "INSERT INTO entries (date, amount_cents, description, category) VALUES (?, ?, ?, ?)",
+-                (parse_date(row["date"]), parse_amount(row["amount"]),
+-                 row["description"], row["category"]))
+-            conn.commit()
+-            added += 1
++    for lineno, row in enumerate(reader, start=2):
++        if not any(cell.strip() for cell in row):
++            continue  # blank line
++        if len(row) < len(col):
++            raise ValueError("%s:%d: incomplete row, expected %d column(s)"
++                             % (path, lineno, len(col)))
++        try:
++            date = parse_date(row[col["date"]])
++            amount = parse_amount(row[col["amount"]])
++        except ValueError as exc:
++            raise ValueError("%s:%d: %s" % (path, lineno, exc)) from None
++        description = row[col["description"]].strip()
++        category = row[col["category"]].strip() if "category" in colmap else ""
++        conn.execute(
++            "INSERT INTO entries (date, amount_cents, description, category) VALUES (?, ?, ?, ?)",
++            (date, amount, description, category))
++        added += 1
++    conn.commit()
+     return added
+ 
+ 
+@@ -85,7 +190,11 @@ def main(argv=None):
+ 
+     conn = connect(args.db)
+     if args.command == "import":
+-        print("imported %d entries" % import_csv(conn, args.file))
++        try:
++            print("imported %d entries" % import_csv(conn, args.file))
++        except ValueError as exc:
++            print("error: %s" % exc, file=sys.stderr)
++            return 1
+     elif args.command == "list":
+         for line in list_entries(conn):
+             print(line)
+diff --git a/tests/test_ledger.py b/tests/test_ledger.py
+index fa99173..3c1ee18 100644
+--- a/tests/test_ledger.py
++++ b/tests/test_ledger.py
+@@ -1,4 +1,6 @@
+ import os
++import subprocess
++import sys
+ import tempfile
+ import unittest
+ 
+@@ -46,6 +48,193 @@ class LedgerTest(unittest.TestCase):
+         self.assertEqual(ledger.format_cents(-5), "-0.05")
+         self.assertEqual(ledger.format_cents(123456), "1234.56")
+ 
++    def test_detect_encoding(self):
++        # UTF-8 BOM -> utf-8-sig
++        self.assertEqual(ledger.detect_encoding("Café\n".encode("utf-8-sig")), "utf-8-sig")
++        # plain UTF-8 (with non-ASCII) -> utf-8
++        self.assertEqual(ledger.detect_encoding("Café\n".encode("utf-8")), "utf-8")
++        self.assertEqual(ledger.detect_encoding(b"date,amount\n"), "utf-8")
++        # Latin-1 bytes (0xe9 is invalid UTF-8) -> latin-1
++        self.assertEqual(ledger.detect_encoding("Café Sperl\n".encode("latin-1")), "latin-1")
++        # empty input decodes as UTF-8
++        self.assertEqual(ledger.detect_encoding(b""), "utf-8")
++
++
++    def test_detect_delimiter(self):
++        # comma header
++        self.assertEqual(ledger.detect_delimiter("date,amount,description,category"), ",")
++        # semicolon header (German-style export)
++        self.assertEqual(ledger.detect_delimiter("Datum;Betrag;Beschreibung"), ";")
++        # tab-separated header
++        self.assertEqual(ledger.detect_delimiter("date\tamount\tdescription"), "\t")
++        # no separator at all -> default comma
++        self.assertEqual(ledger.detect_delimiter("nonsense"), ",")
++        self.assertEqual(ledger.detect_delimiter(""), ",")
++        # tie between separators -> comma wins
++        self.assertEqual(ledger.detect_delimiter("a;b,c"), ",")
++
++    def test_map_columns(self):
++        # canonical order, exact names
++        self.assertEqual(
++            ledger.map_columns(["date", "amount", "description", "category"]),
++            {"date": "date", "amount": "amount",
++             "description": "description", "category": "category"})
++        # reordered + mixed case -> same mapping, order-independent
++        self.assertEqual(
++            ledger.map_columns(["AMOUNT", "Description", "Date", "Category"]),
++            {"date": "Date", "amount": "AMOUNT",
++             "description": "Description", "category": "Category"})
++        # category optional
++        self.assertEqual(
++            ledger.map_columns(["date", "amount", "description"]),
++            {"date": "date", "amount": "amount", "description": "description"})
++        # missing required column -> ValueError naming it
++        with self.assertRaises(ValueError) as ctx:
++            ledger.map_columns(["amount", "Category"])
++        self.assertIn("date", str(ctx.exception))
++        self.assertIn("description", str(ctx.exception))
++
++    def test_parse_date(self):
++        # ISO stays ISO
++        self.assertEqual(ledger.parse_date("2025-03-01"), "2025-03-01")
++        self.assertEqual(ledger.parse_date("2025-12-31"), "2025-12-31")
++        # German DD.MM.YYYY (samples/bank.csv style)
++        self.assertEqual(ledger.parse_date("02.01.2025"), "2025-01-02")
++        self.assertEqual(ledger.parse_date("21.01.2025"), "2025-01-21")
++        # DD/MM/YYYY
++        self.assertEqual(ledger.parse_date("02/01/2025"), "2025-01-02")
++        # whitespace tolerated
++        self.assertEqual(ledger.parse_date("  03.01.2025  "), "2025-01-03")
++        # single-digit day/month allowed
++        self.assertEqual(ledger.parse_date("3.1.2025"), "2025-01-03")
++        # invalid inputs raise ValueError
++        for bad in ("abc", "2025-13-01", "32.01.2025", ""):
++            with self.assertRaises(ValueError):
++                ledger.parse_date(bad)
++
++    def test_import_samples_end_to_end(self):
++        # The two real-world exports in samples/ import with no options:
++        # BOM + semicolon + German dates/amounts, and latin-1 + reordered
++        # columns. Paths resolve from the repo root, whatever the cwd is.
++        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++        added = ledger.import_csv(self.conn, os.path.join(root, "samples", "bank.csv"))
++        self.assertEqual(added, 6)
++        rows = self.conn.execute(
++            "SELECT date, amount_cents, description, category FROM entries ORDER BY id").fetchall()
++        self.assertEqual(rows[:6], [
++            ("2025-01-02", -480, "Bäckerei Ströck", ""),
++            ("2025-01-03", -123456, "Miete Jänner", ""),
++            ("2025-01-07", -1999, "Spotify, Netflix Bundle", ""),
++            ("2025-01-10", 245000, "Gehalt Dezember", ""),
++            ("2025-01-14", -29, "Kontoführung", ""),
++            ("2025-01-21", -6340, "BILLA Filiale 1070", ""),
++        ])
++        added = ledger.import_csv(self.conn, os.path.join(root, "samples", "spreadsheet.csv"))
++        self.assertEqual(added, 5)
++        rows = self.conn.execute(
++            "SELECT date, amount_cents, description, category FROM entries "
++            "WHERE date LIKE '2025-02%' ORDER BY date").fetchall()
++        self.assertEqual(rows, [
++            ("2025-02-01", -870, "Café Sperl", "Essen"),
++            ("2025-02-03", -5415, "Hofer, Wocheneinkauf", "Lebensmittel"),
++            ("2025-02-05", -36500, "Straßenbahn Jahreskarte", "Öffis"),
++            ("2025-02-14", -2500, "Geschenk für Jürgen", "Geschenke"),
++            ("2025-02-20", 12035, "Rückerstattung Versicherung", "Versicherung"),
++        ])
++
++    def test_import_bad_row_names_file_and_line(self):
++        path = self.write("bad.csv",
++                          "date,amount,description,category\n"
++                          "2025-03-01,-1.00,ok,food\n"
++                          "not-a-date,-2.00,boom,food\n")
++        with self.assertRaises(ValueError) as ctx:
++            ledger.import_csv(self.conn, path)
++        message = str(ctx.exception)
++        self.assertIn(path, message)
++        self.assertIn(":3:", message)  # the offending line number
++        self.assertIn("invalid date", message)
++
++    def test_parse_amount(self):
++        # plain dot decimals (canonical, both signs)
++        self.assertEqual(ledger.parse_amount("12.50"), 1250)
++        self.assertEqual(ledger.parse_amount("-12.50"), -1250)
++        # German style: comma decimal, dot thousands
++        self.assertEqual(ledger.parse_amount("1.234,56"), 123456)
++        self.assertEqual(ledger.parse_amount("-4,80"), -480)
++        self.assertEqual(ledger.parse_amount("-1.234,56"), -123456)
++        self.assertEqual(ledger.parse_amount("1.234.567,89"), 123456789)
++        # English style: comma thousands, dot decimal
++        self.assertEqual(ledger.parse_amount("1,234.56"), 123456)
++        # thousands separator without decimals: '1,234' -> 1234 units = 123400 cents
++        self.assertEqual(ledger.parse_amount("1,234"), 123400)
++        self.assertEqual(ledger.parse_amount("1.234"), 123400)
++        # no separator at all
++        self.assertEqual(ledger.parse_amount("1234"), 123400)
++        # whitespace tolerated
++        self.assertEqual(ledger.parse_amount("  -8,70  "), -870)
++        # invalid inputs raise ValueError
++        for bad in ("", "abc", "12,3,4"):
++            with self.assertRaises(ValueError):
++                ledger.parse_amount(bad)
++
++
++class CliTest(unittest.TestCase):
++    """End-to-end tests of the command line: `python3 ledger.py import FILE`
++    with no options, in a fresh working directory (the book lands in
++    ledger.db there)."""
++
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++        self.script = os.path.join(self.root, "ledger.py")
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def run_cli(self, *args):
++        env = dict(os.environ, PYTHONIOENCODING="utf-8")  # child writes UTF-8
++        return subprocess.run([sys.executable, self.script] + list(args),
++                              cwd=self.tmp.name, capture_output=True,
++                              encoding="utf-8", env=env)
++
++    def sample(self, name):
++        return os.path.join(self.root, "samples", name)
++
++    def test_cli_imports_bank_csv_with_no_options(self):
++        result = self.run_cli("import", self.sample("bank.csv"))
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(result.stdout.strip(), "imported 6 entries")
++        self.assertEqual(result.stderr, "")
++        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "ledger.db")))
++        listing = self.run_cli("list")
++        self.assertEqual(listing.returncode, 0)
++        lines = listing.stdout.strip().splitlines()
++        self.assertEqual(len(lines), 6)
++        first = lines[0]
++        for expected in ("2025-01-02", "-4.80", "Bäckerei Ströck"):
++            self.assertIn(expected, first)
++
++    def test_cli_imports_spreadsheet_csv_with_no_options(self):
++        result = self.run_cli("import", self.sample("spreadsheet.csv"))
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(result.stdout.strip(), "imported 5 entries")
++        listing = self.run_cli("list")
++        self.assertEqual(listing.returncode, 0)
++        self.assertIn("Café Sperl", listing.stdout)
++        self.assertIn("Straßenbahn Jahreskarte", listing.stdout)
++
++    def test_cli_bad_row_reports_line_without_traceback(self):
++        bad = os.path.join(self.tmp.name, "bad.csv")
++        with open(bad, "w", encoding="utf-8", newline="") as fh:
++            fh.write("date,amount,description,category\n"
++                     "not-a-date,-2.00,boom,food\n")
++        result = self.run_cli("import", bad)
++        self.assertEqual(result.returncode, 1)
++        self.assertEqual(result.stdout, "")
++        self.assertIn("error:", result.stderr)
++        self.assertIn(":2: invalid date", result.stderr)
++        self.assertNotIn("Traceback", result.stderr)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

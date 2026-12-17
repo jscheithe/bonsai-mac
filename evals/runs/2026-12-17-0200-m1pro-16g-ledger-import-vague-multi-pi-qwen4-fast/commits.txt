@@ -1,0 +1,35 @@
+5d031f3 02:14 bonsai: #02 T1 add detect_encoding(raw): utf-8-sig BOM, utf-8, latin-1 f
+
+ ledger.py            | 12 ++++++++++++
+ tests/test_ledger.py | 11 +++++++++++
+ 2 files changed, 23 insertions(+)
+7de55b4 02:18 bonsai: #03 T2 add detect_delimiter(header_line): comma/semicolon/tab; f
+
+ ledger.py            | 11 +++++++++++
+ tests/test_ledger.py | 14 ++++++++++++++
+ 2 files changed, 25 insertions(+)
+c5d1805 02:22 bonsai: #04 T3 add map_columns(fieldnames): case-insensitive, any order,
+
+ ledger.py            | 17 +++++++++++++++++
+ tests/test_ledger.py | 21 +++++++++++++++++++++
+ 2 files changed, 38 insertions(+)
+94126f5 02:26 bonsai: #05 T4 parse_date: accept DD.MM.YYYY (and DD/MM/YYYY) besides IS
+
+ ledger.py            | 15 +++++++++++++--
+ tests/test_ledger.py | 18 ++++++++++++++++++
+ 2 files changed, 31 insertions(+), 2 deletions(-)
+fc934d3 02:36 bonsai: #06 T5 parse_amount: handle '1.234,56', '-4,80', '1,234.56'; tes
+
+ ledger.py            | 37 ++++++++++++++++++++++++++++++++++---
+ tests/test_ledger.py | 23 +++++++++++++++++++++++
+ 2 files changed, 57 insertions(+), 3 deletions(-)
+ee78f4d 02:49 bonsai: #07 T6 rewrite import_csv to use the helpers (encoding, delimite
+
+ ledger.py            | 49 ++++++++++++++++++++++++++++++++++++++-----------
+ tests/test_ledger.py | 42 ++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 80 insertions(+), 11 deletions(-)
+f84dafc 02:56 bonsai: #08 T7 CLI e2e test (python3 ledger.py import <sample> via subpr
+
+ README.md            | 14 ++++++++++++
+ tests/test_ledger.py | 60 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 74 insertions(+)

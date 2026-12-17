@@ -1,0 +1,161 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nImplement RFC 6901 JSON Pointer support and add it to the public API:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  int json_value_set_pointer(JSON_Value *root, const char *pointer, JSON_Value *new_value);\n\nRequired semantics:\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\";\n  \"-\" is invalid for get and set.\n- get returns a borrowed pointer into root, or NULL if the path is missing,\n  malformed, or traversal reaches a scalar.\n- set replaces the existing value at the path and frees the old value. It must not\n  create missing containers. It returns 1 on success and 0 for root \"\", malformed\n  pointers, missing paths, or a non-container parent. On success new_value becomes\n  owned by the tree; on failure the caller still owns it.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan of at most 10 lines naming the functions/files you\n   will change.\n2. Implement, then add tests to tests.c covering: root, nested object, empty key,\n   ~0, ~1, invalid ~ escape, array index, leading zero, \"-\", out of range, scalar\n   traversal, set success, set missing parent, set root, and ownership on failure.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about. ",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-16T20:56:25Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "5 tasks",
+        "time": "2026-12-16T21:14:39Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "Declare both pointer APIs in parson.h; implement json_value_get_pointer for object paths (empty pointer -> root; ~1->/, ~0->~, invalid ~ invalid; empty token = empty key; missing key / scalar traversal -> NULL) with a static token-decode helper; first tests: root, nested object, empty key, ~0, ~1, invalid ~, missing key, scalar traversal; register in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "read ~200 lines, one function + one helper, ~100 lines of impl, ~80 lines of tests",
+      "files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.h:236-262",
+        "parson.c:594-660",
+        "parson.c:1369-1500",
+        "tests.c:35-150"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "386 passed, 0 failed (test, testcpp, test_hash_collisions all green)",
+        "time": "2026-12-16T21:35:52Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "Add array index traversal to json_value_get_pointer (decimal digits only, no leading zeros except \"0\", \"-\" invalid, out of range -> NULL, index into object -> NULL); tests: array index, leading zero, \"-\", out of range, index into object, scalar traversal in array; register in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read ~120 lines, extend one function, ~60 lines of tests",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:1500-1560",
+        "parson.c:1931-1960",
+        "tests.c:127-146"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "404 passed, 0 failed (386 + 18 new array-index tests); C89 pedantic build clean",
+        "time": "2026-12-16T21:50:07Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "Implement json_value_set_pointer: walk path reusing token-decode/index helpers; root \"\" -> 0, malformed -> 0, missing path -> 0, non-container parent -> 0; on success free old value and take ownership (object: json_object_remove_internal + json_object_add, array: json_array_replace_value); on failure caller keeps ownership; first tests: set success on object key and array element; register in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "read ~150 lines, one function, ~100 lines of impl, ~80 lines of tests",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:594-660",
+        "parson.c:1943-1958",
+        "tests.c:779-848"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "413 passed, 0 failed (404 + 9 new set tests); C89 pedantic build clean",
+        "time": "2026-12-16T22:06:28Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "Tests for json_value_set_pointer: root \"\" -> 0, malformed pointer -> 0, missing parent -> 0, non-container parent -> 0, ownership kept on failure; register in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "read ~100 lines, one test function, ~80 lines of tests",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:779-848"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "436 passed, 0 failed (413 + 23 new set-failure tests); C89 pedantic build clean",
+        "time": "2026-12-16T22:16:12Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "Final check: run make (test, testcpp, test_hash_collisions); fix and rerun if anything fails",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "run build+test targets only",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "make",
+      "progress": null,
+      "evidence": {
+        "command": "make",
+        "result": "make: test, testcpp, test_hash_collisions all green; 436 passed, 0 failed each; C89 pedantic build clean",
+        "time": "2026-12-16T22:19:30Z"
+      }
+    }
+  ],
+  "last_result": "make: test, testcpp, test_hash_collisions all green; 436 passed, 0 failed each; C89 pedantic build clean"
+}

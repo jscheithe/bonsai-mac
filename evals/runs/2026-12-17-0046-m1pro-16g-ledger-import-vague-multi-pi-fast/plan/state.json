@@ -1,0 +1,162 @@
+{
+  "goal": "Work in this repository. Since we told people they can bring their\nstatements into ledger, the import has become the main complaint: it falls\nover on most of the files people actually have. Two of them are in samples/.\nPlease sort out the import so people can use it with their real exports.\nThey should be able to just run `python3 ledger.py import <file>`, without\noptions.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-16T23:46:57Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "5 tasks",
+        "time": "2026-12-17T00:02:18Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "read_csv_rows(path): read a CSV file handling UTF-8 BOM (utf-8-sig), latin-1 fallback, delimiter sniff (, or ;) from the header; returns (fieldnames, rows); first test reading both samples",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read ledger.py:33-53 + 2 samples (~100 lines), one new function, one test",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py",
+        "samples/bank.csv",
+        "samples/spreadsheet.csv"
+      ],
+      "read_ranges": [
+        "ledger.py:33-53"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "Ran 4 tests, OK (3 existing + new test_read_csv_rows covering bank.csv and spreadsheet.csv)",
+        "time": "2026-12-17T00:09:50Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "parse_date: accept DD.MM.YYYY (02.01.2025 -> 2025-01-02) in addition to YYYY-MM-DD; anything else raises ValueError; test group for parse_date",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "read ledger.py:38-38, change one function, one test group",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:33-42"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "Ran 5 tests, OK (3 existing + test_read_csv_rows + new test_parse_date covering ISO, DD.MM.YYYY, and 11 invalid inputs raising ValueError)",
+        "time": "2026-12-17T00:21:07Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "parse_amount: accept German style (comma = decimal, dot = thousands: -4,80 -> -480, -1.234,56 -> -123456) in addition to 12.50; test group for parse_amount",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "read ledger.py:33-34, change one function, one test group",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:33-34"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "Ran 6 tests, OK (test_parse_amount: 12.50->1250, -4,80->-480, -1.234,56->-123456, German thousands, 6 invalid inputs raising ValueError)",
+        "time": "2026-12-17T00:33:41Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "import_csv: use read_csv_rows, normalize column names (strip, lowercase), default category to '' when missing; first test importing both samples into an in-memory db",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read ledger.py:43-53, rewrite one function, one test",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:33-53"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "Ran 7 tests, OK (6 existing + new test_import_samples: bank.csv 6 rows, spreadsheet.csv 5 rows, German dates/amounts parsed, missing category defaulted to '')",
+        "time": "2026-12-17T00:42:57Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "end-to-end: test that main() runs 'import <file>' with no options on both samples (asserts 'imported N entries' and list output); then full check",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read ledger.py:76-99, one test function, run full suite",
+      "files": [
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:76-99"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "Ran 8 tests, OK (7 existing + new test_main_import_and_list: main() import of bank.csv and spreadsheet.csv with no options prints 'imported 6 entries'/'imported 5 entries', list shows all 11 entries; verified live CLI run too)",
+        "time": "2026-12-17T01:00:20Z"
+      }
+    }
+  ],
+  "last_result": "Ran 8 tests, OK (7 existing + new test_main_import_and_list: main() import of bank.csv and spreadsheet.csv with no options prints 'imported 6 entries'/'imported 5 entries', list shows all 11 entries; verified live CLI run too)"
+}

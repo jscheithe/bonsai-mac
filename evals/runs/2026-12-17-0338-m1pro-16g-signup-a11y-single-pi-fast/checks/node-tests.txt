@@ -1,0 +1,39 @@
+$ node --test
+(exit 0)
+
+✔ isValidEmail accepts valid addresses (0.540083ms)
+✔ isValidEmail rejects empty or whitespace-only input (0.3585ms)
+✔ isValidEmail rejects whitespace inside the address (0.043584ms)
+✔ isValidEmail rejects missing or multiple @ (0.038459ms)
+✔ isValidEmail rejects a missing domain part (0.047333ms)
+✔ isValidEmail rejects empty labels in the domain (0.033833ms)
+✔ an empty form produces every error (0.3695ms)
+✔ a fully valid form produces no errors (0.056792ms)
+✔ name: empty or whitespace-only (0.083458ms)
+✔ name: over 80 characters after trimming (0.157583ms)
+✔ name: exactly 80 characters is ok (0.048042ms)
+✔ email: empty after trimming (0.038334ms)
+✔ email: invalid format (0.046833ms)
+✔ email: trimmed value is validated (0.027833ms)
+✔ password: empty (0.031083ms)
+✔ password: fewer than 12 characters (0.03375ms)
+✔ password: missing a letter (0.0285ms)
+✔ password: missing a number (0.024125ms)
+✔ password: contains the email name (case-insensitive) (0.026416ms)
+✔ password: email name shorter than 3 characters is allowed (0.026709ms)
+✔ password: the first failing rule wins (0.033458ms)
+✔ confirm: empty (0.025625ms)
+✔ confirm: does not match password (0.019125ms)
+✔ plot: must be small, medium or large (0.030666ms)
+✔ terms: must be true (0.023292ms)
+✔ missing values count as empty strings and false booleans (0.024209ms)
+✔ newsletter has no validation rules (0.020458ms)
+✔ firstInvalidField returns the first field in form order (0.056916ms)
+ℹ tests 28
+ℹ suites 0
+ℹ pass 28
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64.414125

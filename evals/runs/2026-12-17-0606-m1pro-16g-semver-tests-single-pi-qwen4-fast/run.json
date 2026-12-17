@@ -1,0 +1,130 @@
+{
+  "id": "2026-12-17-0606-m1pro-16g-semver-tests-single-pi-qwen4-fast",
+  "problem": "semver-tests",
+  "mode": "single",
+  "harness": "pi",
+  "profile": "qwen4-fast",
+  "model": "bonsai/bonsai-qwen4-fast",
+  "local": true,
+  "context": 49152,
+  "kv": "f16",
+  "kv_v": null,
+  "ubatch": 0,
+  "variant": "high",
+  "max_minutes": 240.0,
+  "repo": "source",
+  "commit": "523c9df",
+  "baseline": "523c9dfc3d85ca91afe0a86f8da63a1acb24f06a",
+  "started": "2026-12-17T06:06:51",
+  "status": "stopped",
+  "bonsai": "0.6.0",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "13368 (7b923e60a)",
+  "cpu_moe": 10,
+  "no_compact": true,
+  "suite": "16g-single-session",
+  "suite_entry": "semver-tests --mode single -p fast --max-minutes 240 --no-compact --harness pi",
+  "suite_run": "2026-12-17-0526-m1pro-16g-qwen4",
+  "stop_reason": "the context is nearly full (43.7K)",
+  "finished": "2026-12-17T06:42:36",
+  "seconds": 2145,
+  "changed_files": [
+    "tests/test_picking.py",
+    "tests/test_range.py",
+    "tests/test_version.py"
+  ],
+  "metrics": {
+    "sessions": 1,
+    "failed_sessions": 1,
+    "seconds": 2145,
+    "tools": 30,
+    "tool_errors": 2,
+    "input_tokens": 12989,
+    "cache_read_tokens": 649075,
+    "output_tokens": 32907,
+    "cost": 0,
+    "peak_context": 43747,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 39,
+    "tasks_done": null,
+    "avg_tok_per_s": 15.98,
+    "peak_wired_gb": 11.99,
+    "min_available_gb": 0.74,
+    "swap_growth_gb": 0,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 0.24,
+    "peak_server_footprint_gb": 1.93,
+    "steps": 27,
+    "budget_hits": 2,
+    "length_stops": 0,
+    "reasoning_share": 0.981,
+    "reasoning_chars": 45275,
+    "tool_seconds": 0,
+    "requests": 27,
+    "prefill_seconds": 187,
+    "prefill_tokens": 12989,
+    "decode_seconds": 1946,
+    "decode_tokens": 32907,
+    "decode_by_context": [
+      [
+        0,
+        7914,
+        430.1,
+        6
+      ],
+      [
+        16000,
+        7349,
+        430.6,
+        6
+      ],
+      [
+        24000,
+        6407,
+        408.6,
+        7
+      ],
+      [
+        32000,
+        5370,
+        341.7,
+        5
+      ],
+      [
+        40000,
+        5867,
+        334.7,
+        3
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "make test",
+      "passed": true,
+      "exit": 0,
+      "summary": "Ran 98 tests in 0.004s",
+      "seconds": 0.2,
+      "output": "checks/make-test.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden bugs caught",
+      "passed": true,
+      "exit": 0,
+      "summary": "semver checks: 50 passed, 0 failed",
+      "seconds": 5.6,
+      "output": "checks/hidden-bugs-caught.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": []
+}

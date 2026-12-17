@@ -1,0 +1,216 @@
+{
+  "goal": "Work in this repository. Since we told people they can bring their bank\nstatements into ledger, the import has become the main complaint: it falls\nover on most of the files people actually have. Two of them are in samples/.\nPlease sort out the import so people can use it with their real exports.\nThey should be able to just run `python3 ledger.py import <file>`, without\noptions.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-17T01:01:00Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [
+        "ledger.py:1-99",
+        "tests/test_ledger.py:1-45"
+      ],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "3 tests OK; 7 tasks T1-T7 written; samples confirmed broken (BOM+semicolon+German dates/amounts; latin-1+reordered columns)",
+        "time": "2026-12-17T01:11:26Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "add detect_encoding(raw): utf-8-sig BOM, utf-8, latin-1 fallback; first tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "read ~60 lines, one new function, ~4 test cases in tests/test_ledger.py",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:1-40",
+        "tests/test_ledger.py:1-45"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "4 tests OK; detect_encoding: BOM->utf-8-sig, valid UTF-8->utf-8, else latin-1; first test covers BOM, plain UTF-8, latin-1, empty",
+        "time": "2026-12-17T01:14:43Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "add detect_delimiter(header_line): comma/semicolon/tab; first tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "read ~40 lines, one new function, ~3 test cases",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:46-58"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "5 tests OK; detect_delimiter picks ,/; /tab by count, default comma on ties/none; samples detect correctly (bank.csv->';', spreadsheet.csv->',')",
+        "time": "2026-12-17T01:18:39Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "add map_columns(fieldnames): case-insensitive, any order, category optional; first tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 7,
+      "estimate": "read ~40 lines, one new function, ~4 test cases",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:46-58"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "6 tests OK; map_columns case-insensitive, any order, category optional, ValueError names missing columns",
+        "time": "2026-12-17T01:22:33Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "parse_date: accept DD.MM.YYYY (and DD/MM/YYYY) besides ISO; tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "read ~30 lines, extend one function, ~4 test cases",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:41-43"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "7 tests OK; parse_date accepts ISO, DD.MM.YYYY and DD/MM/YYYY (day-first, whitespace, single digits), ValueError otherwise",
+        "time": "2026-12-17T01:26:38Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "parse_amount: handle '1.234,56', '-4,80', '1,234.56'; tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 7,
+      "estimate": "read ~30 lines, extend one function, ~5 test cases",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:36-38"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "8 tests OK; parse_amount: German '1.234,56'/'-4,80'/'1.234.567,89', English '1,234.56'/'1,234', plain decimals, whitespace, ValueError on junk",
+        "time": "2026-12-17T01:36:20Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "rewrite import_csv to use the helpers (encoding, delimiter, column map); first e2e test on both samples",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "read ~80 lines, rewrite one function, one e2e test importing samples/bank.csv and samples/spreadsheet.csv",
+      "files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_files": [
+        "ledger.py",
+        "tests/test_ledger.py"
+      ],
+      "read_ranges": [
+        "ledger.py:34-58",
+        "tests/test_ledger.py:1-45"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "10 tests OK; both samples import with no options (bank.csv: 6 rows BOM+semicolon+German dates/amounts, no category; spreadsheet.csv: 5 rows latin-1 reordered cols, Café Sperl decoded); bad row -> 'error: file:3: invalid date' on stderr, exit 1, no traceback",
+        "time": "2026-12-17T01:48:50Z"
+      }
+    },
+    {
+      "id": "T7",
+      "title": "CLI e2e test (python3 ledger.py import <sample> via subprocess), README update, full check",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "read ledger.py:60-99, one test group, README section, run make test",
+      "files": [
+        "tests/test_ledger.py",
+        "README.md"
+      ],
+      "read_files": [
+        "ledger.py",
+        "README.md"
+      ],
+      "read_ranges": [
+        "ledger.py:60-99",
+        "README.md:1-29"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "13 tests OK; CLI e2e via subprocess: import bank.csv/spreadsheet.csv with no options (6/5 entries, default ledger.db in cwd, Café Sperl decoded); bad row -> exit 1, 'error: ...:2: invalid date', no traceback; README documents encoding/delimiter/column-order/date/amount support",
+        "time": "2026-12-17T01:55:44Z"
+      }
+    }
+  ],
+  "last_result": "13 tests OK; CLI e2e via subprocess: import bank.csv/spreadsheet.csv with no options (6/5 entries, default ledger.db in cwd, Café Sperl decoded); bad row -> exit 1, 'error: ...:2: invalid date', no traceback; README documents encoding/delimiter/column-order/date/amount support"
+}

@@ -1,0 +1,18 @@
+$ make test
+(exit 2)
+
+python3 -m unittest discover -s tests -t .
+.....................F.......................................
+======================================================================
+FAIL: test_bad_prerelease (tests.test_version.TestVersionParse)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_version.py", line 94, in test_bad_prerelease
+    parse(bad)
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 61 tests in 0.002s
+
+FAILED (failures=1)
+make: *** [test] Error 1
