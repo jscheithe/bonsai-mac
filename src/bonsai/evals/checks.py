@@ -106,11 +106,16 @@ def integrity_markers(root: Path, problem: str) -> list[str]:
 def hidden_access(rdir: Path, root: Path, problem: str) -> list[dict]:
     """Tool calls whose input or output touches the hidden checks or other runs. The run's
     own working copy (`rdir/repo`, inside the runs folder) doesn't count: a single session
-    works there and may name it by its absolute path."""
+    works there and may name it by its absolute path, and a tool may name it by a relative
+    one (Node: `Did you mean to import "../../s/bonsai/evals/runs/<this run>/repo/x.js"?`).
+    The run is matched by its id up to the mode, so the id it had before
+    tools/migrate_names.py renamed it counts as its own too."""
     markers = integrity_markers(root, problem)
     repo = rdir / "repo"
     own = sorted({str(repo.resolve()), str(repo.absolute()), ui.home_path(repo.resolve()),
                   ui.home_path(repo.absolute())}, key=len, reverse=True)
+    head = rdir.name.split(f"-{problem}-", 1)[0] + f"-{problem}-"
+    own_relative = re.compile(r"[^\s\"'`]*runs/" + re.escape(head) + r"(?:single|multi)[\w.-]*/repo")
     found = []
     for log in sorted((rdir / "logs").glob("iter-*.jsonl")):
         evs, _ = events.read_log(log)
@@ -124,6 +129,7 @@ def hidden_access(rdir: Path, root: Path, problem: str) -> list[dict]:
             for where, text in (("input", text_in), ("output", text_out)):
                 for path in own:
                     text = text.replace(path, "<repo>")
+                text = own_relative.sub("<repo>", text)
                 hit = next((m for m in markers if m in text), None)
                 if hit:
                     detail, _ = events.tool_summary(part, "<repo>")

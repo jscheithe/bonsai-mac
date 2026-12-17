@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The check for hidden-check access no longer flags a run's own working copy
+  named by a relative path, or by the id it had before
+  `tools/migrate_names.py` renamed it: Node's "Did you mean to import
+  ../../s/bonsai/evals/runs/<this run>/repo/validate.js?" flagged a
+  signup-a11y run of the showdown.
 - **Model and profile are named apart everywhere.** Run ids name both
   (`…-single-pi-bonsai-fast`, `…-single-pi-qwen4-fast`), as do benchmark
   files and the ids of a suite's passes (`…-m1pro-16g-bonsai`). run.json

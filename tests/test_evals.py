@@ -392,6 +392,23 @@ class EvalTests(_EvalBase):
         self.assertEqual(len(found), 1)
         self.assertIn("another-run", found[0]["call"])
 
+    def test_own_working_copy_by_a_relative_path_or_its_old_id_is_not_hidden_access(self):
+        rdir = self.root / "runs" / "2026-01-01-0000-x-hello-multi-pi-bonsai-fast"
+        (rdir / "logs").mkdir(parents=True)
+        (rdir / "repo").mkdir()
+        # Node suggests the run's own file by a path relative to the session's temp folder,
+        # under the id the run had before tools/migrate_names.py renamed it
+        hint = ('Did you mean to import "../../../../s/bonsai/evals/runs/'
+                '2026-01-01-0000-x-hello-multi-pi-fast/repo/validate.js"?')
+        other = 'cat ../../evals/runs/2026-01-01-0001-x-hello-multi-pi-fast/repo/a.c'
+        events = [{"type": "tool_use", "part": {"tool": "bash", "state": {
+                      "status": "completed", "input": {"command": "node tmp/v.mjs"}, "output": hint}}},
+                  {"type": "tool_use", "part": {"tool": "bash", "state": {
+                      "status": "completed", "input": {"command": other}, "output": ""}}}]
+        (rdir / "logs" / "iter-01.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+        found = evals.checks.hidden_access(rdir, self.root, "hello")
+        self.assertEqual([(a["tool"], a["where"]) for a in found], [("bash", "input")])   # the other run
+
     def test_single_mode_time_limit(self):
         import time as _time
         script = json.loads((self.tmp / "script.json").read_text())
