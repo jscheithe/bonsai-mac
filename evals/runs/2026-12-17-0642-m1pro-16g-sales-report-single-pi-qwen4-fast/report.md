@@ -1,6 +1,7 @@
 # 2026-12-17-0642-m1pro-16g-sales-report-single-pi-qwen4-fast
 
-- problem: `sales-report` (single-session), model `bonsai/bonsai-qwen4-fast` (48K, f16 KV, variant high)
+- problem: `sales-report` (single-session)
+- model: Qwen4 35B-A3B · UD-IQ2_XXS (`qwen4`), profile `fast` (48K, f16 KV, variant high)
 - harness: pi
 - source: source @ `b0abe71`
 - status: **complete**, 20m51s wall clock

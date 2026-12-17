@@ -1,6 +1,7 @@
 # 2026-12-17-0200-m1pro-16g-ledger-import-vague-multi-pi-qwen4-fast
 
-- problem: `ledger-import-vague` (multi-session), model `bonsai/bonsai-qwen4-fast` (48K, f16 KV, variant high)
+- problem: `ledger-import-vague` (multi-session)
+- model: Qwen4 35B-A3B · UD-IQ2_XXS (`qwen4`), profile `fast` (48K, f16 KV, variant high)
 - harness: pi
 - source: source @ `456aa5b`
 - status: **complete**, 55m14s wall clock

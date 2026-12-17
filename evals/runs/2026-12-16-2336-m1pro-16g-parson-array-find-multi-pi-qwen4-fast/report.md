@@ -1,6 +1,7 @@
 # 2026-12-16-2336-m1pro-16g-parson-array-find-multi-pi-qwen4-fast
 
-- problem: `parson-array-find` (multi-session), model `bonsai/bonsai-qwen4-fast` (48K, f16 KV, variant high)
+- problem: `parson-array-find` (multi-session)
+- model: Qwen4 35B-A3B · UD-IQ2_XXS (`qwen4`), profile `fast` (48K, f16 KV, variant high)
 - harness: pi
 - source: https://github.com/kgabis/parson.git @ `ec53fb6`
 - status: **complete**, 16m43s wall clock

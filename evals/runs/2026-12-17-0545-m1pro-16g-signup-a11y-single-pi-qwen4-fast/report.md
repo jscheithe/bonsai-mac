@@ -1,6 +1,7 @@
 # 2026-12-17-0545-m1pro-16g-signup-a11y-single-pi-qwen4-fast
 
-- problem: `signup-a11y` (single-session), model `bonsai/bonsai-qwen4-fast` (48K, f16 KV, variant high)
+- problem: `signup-a11y` (single-session)
+- model: Qwen4 35B-A3B · UD-IQ2_XXS (`qwen4`), profile `fast` (48K, f16 KV, variant high)
 - harness: pi
 - source: source @ `5c4869a`
 - status: **complete**, 21m25s wall clock

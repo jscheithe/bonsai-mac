@@ -1,6 +1,7 @@
 # 2026-12-17-0606-m1pro-16g-semver-tests-single-pi-qwen4-fast
 
-- problem: `semver-tests` (single-session), model `bonsai/bonsai-qwen4-fast` (48K, f16 KV, variant high)
+- problem: `semver-tests` (single-session)
+- model: Qwen4 35B-A3B · UD-IQ2_XXS (`qwen4`), profile `fast` (48K, f16 KV, variant high)
 - harness: pi
 - source: source @ `523c9df`
 - status: **stopped** (the context is nearly full (43.7K)), 35m45s wall clock

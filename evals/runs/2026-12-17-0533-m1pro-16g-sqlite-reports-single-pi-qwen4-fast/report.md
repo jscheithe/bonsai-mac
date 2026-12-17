@@ -1,6 +1,7 @@
 # 2026-12-17-0533-m1pro-16g-sqlite-reports-single-pi-qwen4-fast
 
-- problem: `sqlite-reports` (single-session), model `bonsai/bonsai-qwen4-fast` (48K, f16 KV, variant high)
+- problem: `sqlite-reports` (single-session)
+- model: Qwen4 35B-A3B · UD-IQ2_XXS (`qwen4`), profile `fast` (48K, f16 KV, variant high)
 - harness: pi
 - source: source @ `3f23894`
 - status: **complete**, 11m49s wall clock

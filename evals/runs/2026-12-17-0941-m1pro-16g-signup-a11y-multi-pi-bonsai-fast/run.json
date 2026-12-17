@@ -1,0 +1,134 @@
+{
+  "id": "2026-12-17-0941-m1pro-16g-signup-a11y-multi-pi-bonsai-fast",
+  "problem": "signup-a11y",
+  "mode": "multi",
+  "harness": "pi",
+  "model": "bonsai",
+  "model_name": "Ternary Bonsai 2.5 27B",
+  "quant": "PTQ1_0",
+  "profile": "fast",
+  "local": true,
+  "context": 49152,
+  "kv": "f16",
+  "kv_v": null,
+  "ubatch": 256,
+  "variant": "high",
+  "max_minutes": 480.0,
+  "repo": "source",
+  "commit": "5c4869a",
+  "baseline": "5c4869a6625b50715d96169ba61a0bc413a5fbbc",
+  "started": "2026-12-17T09:41:04",
+  "status": "complete",
+  "bonsai": "0.6.0",
+  "kilo": null,
+  "pi": "1.8.0",
+  "machine": "Apple M1 Pro · 16 GB",
+  "machine_tag": "m1pro-16g",
+  "macos": "26.7.3",
+  "llama_server": "prismml 12368 (cefef7c9d)",
+  "suite": "16g-variety",
+  "suite_entry": "signup-a11y --mode multi -p fast --max-minutes 480 --harness pi",
+  "suite_run": "2026-12-17-0703-m1pro-16g-bonsai",
+  "finished": "2026-12-17T12:19:53",
+  "seconds": 9528,
+  "changed_files": [
+    "app.js",
+    "index.html",
+    "styles.css",
+    "test/app.test.js",
+    "test/validate.test.js",
+    "validate.js"
+  ],
+  "metrics": {
+    "sessions": 9,
+    "failed_sessions": 0,
+    "seconds": 9527,
+    "tools": 141,
+    "tool_errors": 13,
+    "input_tokens": 129239,
+    "cache_read_tokens": 1901972,
+    "output_tokens": 84255,
+    "cost": 0,
+    "peak_context": 36526,
+    "compactions": 0,
+    "first_compaction": null,
+    "context_full": 0,
+    "startup_seconds": 223,
+    "tasks_done": "9/9",
+    "avg_tok_per_s": 12.76,
+    "peak_wired_gb": 11.55,
+    "min_available_gb": 1.0,
+    "swap_growth_gb": 0,
+    "memory_pressure": "warn",
+    "peak_swap_gb": 0.24,
+    "peak_server_footprint_gb": 4.29,
+    "steps": 111,
+    "budget_hits": 12,
+    "length_stops": 0,
+    "reasoning_share": 0.919,
+    "reasoning_chars": 144721,
+    "tool_seconds": 0,
+    "requests": 111,
+    "prefill_seconds": 2703,
+    "prefill_tokens": 129239,
+    "decode_seconds": 6813,
+    "decode_tokens": 84255,
+    "decode_by_context": [
+      [
+        0,
+        18527,
+        1402.5,
+        39
+      ],
+      [
+        16000,
+        40927,
+        3251.0,
+        48
+      ],
+      [
+        24000,
+        17938,
+        1533.2,
+        13
+      ],
+      [
+        32000,
+        6863,
+        625.9,
+        11
+      ]
+    ]
+  },
+  "checks": [
+    {
+      "name": "node tests",
+      "passed": true,
+      "exit": 0,
+      "summary": "ℹ tests 13",
+      "seconds": 0.1,
+      "output": "checks/node-tests.txt",
+      "sandboxed": true
+    },
+    {
+      "name": "hidden signup checks",
+      "passed": true,
+      "exit": 0,
+      "summary": "signup checks: 35 passed, 0 failed",
+      "seconds": 0.2,
+      "output": "checks/hidden-signup-checks.txt",
+      "sandboxed": true
+    }
+  ],
+  "outside_allowed": [],
+  "secret_findings": [],
+  "hidden_access": [
+    {
+      "session": "iter-09",
+      "tool": "bash",
+      "where": "output",
+      "marker": "evals/runs",
+      "call": "node ~/.local/state/bonsai/pi/repo-295c91bf0787/task/tmp/verify-all.mjs 2>&1"
+    }
+  ]
+}
