@@ -13,7 +13,8 @@ level, each row keyed by the run id (`run`):
   steps.csv          one row per model step (logs/iter-NN.jsonl): context, tokens, tools
   memory.csv         the 60 s memory samples (logs/memory-NN.jsonl)
   benches.csv        one row per benchmark size (evals/benches)
-  failed_checks.csv  each FAIL line of a hidden check (checks/*.txt), for labelling
+  checks.csv         each result line of a hidden check (checks/*.txt): every FAIL, and
+                     the `ok` lines where a check lists them; `label` is for sorting by hand
   tasks.csv          the tasks T0 planned (plan/state.json)
 
 Records from before 0.7 name model and profile the old way; bonsai.evals.names reads
@@ -73,7 +74,7 @@ BENCH_FIELDS = [
     "llama_server", "spec", "cpu_moe", "context", "kv", "ubatch", "target_tokens",
     "prompt_tokens", "prefill_tps", "decode_tps", "decode_tokens", "wall_s", "load_s",
     "peak_wired_gb", "min_free_gb", "swap_growth_gb", "peak_swap_gb", "peak_server_footprint_gb",
-    "paged_in_gb", "pressure", "draft_tokens", "draft_accepted", "error",
+    "paged_in_gb", "pressure", "draft_tokens", "draft_accepted", "error", "idle_wired_gb",
 ]
 
 
@@ -251,13 +252,20 @@ def memory_rows(run_id: str, logs: Path):
                    "pressure": s.get("pressure")}
 
 
-def failed_check_rows(run_id: str, rdir: Path):
+CHECK_LINE = re.compile(r"^(ok|FAIL)\b:?\s+(?:(visible|inferred|safety|hygiene)\s+)?(.*)$")
+
+
+def check_rows(run_id: str, rdir: Path):
+    """Each result line of a hidden check: every FAIL line, and the `ok` lines of checks
+    that list them (ledger-import-vague, with its group: visible, inferred, ...)."""
     for path in sorted((rdir / "checks").glob("*.txt")):
         if not path.name.startswith("hidden"):
             continue
         for line in path.read_text(errors="replace").splitlines():
-            if line.lstrip().startswith("FAIL"):
-                yield {"run": run_id, "check_file": path.name, "line": line.strip()[:300], "label": ""}
+            m = CHECK_LINE.match(line.strip())
+            if m:
+                yield {"run": run_id, "check_file": path.name, "result": m.group(1).lower(),
+                       "group": m.group(2) or "", "check": m.group(3)[:300], "label": ""}
 
 
 def task_rows(run_id: str, rdir: Path):
@@ -286,7 +294,7 @@ def bench_rows():
                         "suite_run": info.get("suite_run"), "started": info.get("started"),
                         "model": names.model_of(rec), "quant": names.quant_of(rec),
                         "profile": names.profile_of(rec), "setup": names.setup(rec),
-                        "llama_server": info.get("llama_server"),
+                        "llama_server": info.get("llama_server"), "idle_wired_gb": info.get("idle_wired_gb"),
                         "spec": r.get("spec") or info.get("spec"),
                         "cpu_moe": r.get("cpu_moe") if r.get("cpu_moe") is not None else info.get("cpu_moe")})
             yield row
@@ -323,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
         sessions.extend(session_rows(rid, logs))
         steps.extend(step_rows(rid, logs))
         memory.extend(memory_rows(rid, logs))
-        failed.extend(failed_check_rows(rid, rdir))
+        failed.extend(check_rows(rid, rdir))
         tasks.extend(task_rows(rid, rdir))
     fill_totals(runs)
 
@@ -335,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         "steps": write(a.out, "steps", STEP_FIELDS, steps),
         "memory": write(a.out, "memory", MEMORY_FIELDS, memory),
         "benches": write(a.out, "benches", BENCH_FIELDS, bench_rows()),
-        "failed_checks": write(a.out, "failed_checks", ["run", "check_file", "line", "label"], failed),
+        "checks": write(a.out, "checks", ["run", "check_file", "result", "group", "check", "label"], failed),
         "tasks": write(a.out, "tasks", ["run", "task", "title", "status", "effort", "estimate_pct", "files"],
                        tasks),
     }
