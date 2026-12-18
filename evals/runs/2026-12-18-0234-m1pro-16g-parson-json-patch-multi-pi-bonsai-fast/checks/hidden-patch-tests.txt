@@ -1,0 +1,21 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+ok: parson.c compiles with -std=c89 -pedantic-errors
+FAIL: remove: object member
+FAIL: remove: array element shifts left
+FAIL: replace: member
+FAIL: replace: array element keeps its position
+FAIL: replace: whole document
+FAIL: move: between objects
+FAIL: move: within an array
+FAIL: move: from equal to path is a no-op
+FAIL: move: prefix by characters only is allowed
+FAIL: copy: member
+FAIL: copy: is deep
+FAIL: copy: into an array
+FAIL: test: success
+FAIL: test: escapes are decoded in the right order
+FAIL: test: deep equality
+FAIL: sequence: ops apply in order
+patch tests: 108 passed, 16 failed

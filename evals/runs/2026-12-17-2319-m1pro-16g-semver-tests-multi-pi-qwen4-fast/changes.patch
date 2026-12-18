@@ -1,0 +1,1045 @@
+diff --git a/tests/test_semver.py b/tests/test_semver.py
+new file mode 100644
+index 0000000..5f9d994
+--- /dev/null
++++ b/tests/test_semver.py
+@@ -0,0 +1,1039 @@
++"""Tests for semver.py, written from README.md's public API contract."""
++
++import unittest
++
++from semver import Range, Version, max_satisfying, min_satisfying
++
++
++class ParseSmokeTests(unittest.TestCase):
++    """Version.parse accepts the valid forms README.md describes."""
++
++    VALID_TEXTS = [
++        "1.4.0",
++        "0.0.0",
++        "1.2.3",
++        "12.34.56",
++        "0.1.2",
++        "  1.2.3  ",
++        "v1.2.3",
++        "  v1.2.3  ",
++        "1.0.0-beta.2",
++        "1.0.0-0",
++        "1.2.3-rc-1",
++        "1.0.0+build.5",
++        "1.0.0+007.20130418125322",
++        "1.4.0-beta.2+build.123",
++        "v1.0.0-alpha.1+exp.sha.5114",
++        "1.0.0-alpha.0",
++    ]
++
++    def test_parse_accepts_valid_forms(self):
++        for text in self.VALID_TEXTS:
++            with self.subTest(text=text):
++                v = Version.parse(text)
++                self.assertIsInstance(v, Version)
++
++    def test_parse_sets_the_three_numbers(self):
++        v = Version.parse("1.4.0")
++        self.assertEqual((v.major, v.minor, v.patch), (1, 4, 0))
++
++    def test_parse_strips_whitespace_and_v(self):
++        self.assertEqual(
++            Version.parse("  v1.2.3  ").major, Version.parse("1.2.3").major
++        )
++        self.assertEqual(Version.parse("  v1.2.3  ").patch, 3)
++
++    def test_parse_splits_prerelease_and_build(self):
++        v = Version.parse("1.4.0-beta.2+build.123")
++        self.assertEqual((v.major, v.minor, v.patch), (1, 4, 0))
++        self.assertTrue(v.prerelease)
++        self.assertTrue(v.build)
++
++
++class ParseRejectTests(unittest.TestCase):
++    """Version.parse raises ValueError on input the README says it rejects."""
++
++    def test_parse_rejects_leading_zeros_in_numbers(self):
++        for text in ("01.2.3", "1.02.3", "1.2.03", "00.1.2", "1.02.304"):
++            with self.subTest(text=text):
++                self.assertRaises(ValueError, Version.parse, text)
++
++    def test_parse_rejects_missing_or_extra_parts(self):
++        for text in ("1", "1.2", "1.2.3.4", "1.2.3.4.5", ""):
++            with self.subTest(text=text):
++                self.assertRaises(ValueError, Version.parse, text)
++
++    def test_parse_rejects_empty_identifiers(self):
++        # dot-separated identifiers; none may be empty
++        for text in ("1.2.3-", "1.2.3+", "1.2.3-a..b", "1.2.3-.0", "1.2.3-."):
++            with self.subTest(text=text):
++                self.assertRaises(ValueError, Version.parse, text)
++
++    def test_parse_rejects_bad_identifier_chars(self):
++        for text in ("1.2.3-beta_1", "1.2.3-a~b", "1.2.3+build!", "1.2.3+sp ace"):
++            with self.subTest(text=text):
++                self.assertRaises(ValueError, Version.parse, text)
++
++    def test_parse_rejects_numeric_prerelease_leading_zero(self):
++        for text in ("1.2.3-01", "1.0.0-rc.01", "1.0.0-alpha.02"):
++            with self.subTest(text=text):
++                self.assertRaises(ValueError, Version.parse, text)
++
++    def test_parse_rejects_non_str_text(self):
++        for text in (None, 42, 1.2, ("1.2.3",), ["1.2.3"]):
++            with self.subTest(text=text):
++                self.assertRaises(ValueError, Version.parse, text)
++
++
++class VersionConstructorTests(unittest.TestCase):
++    """The Version constructor validates its numbers and str(v) round-trips."""
++
++    def test_constructor_sets_the_attributes(self):
++        v = Version(1, 2, 3, ("rc", 1), ("a", "b"))
++        self.assertEqual((v.major, v.minor, v.patch), (1, 2, 3))
++        self.assertEqual(v.prerelease, ("rc", 1))
++        self.assertEqual(v.build, ("a", "b"))
++
++    def test_constructor_defaults(self):
++        v = Version(0, 0, 0)
++        self.assertEqual((v.major, v.minor, v.patch, v.prerelease, v.build),
++                         (0, 0, 0, (), ()))
++
++    def test_constructor_rejects_negative_numbers(self):
++        for args in ((-1, 0, 0), (0, -1, 0), (0, 0, -1), (-1, -1, -1)):
++            with self.subTest(args=args):
++                self.assertRaises(ValueError, Version, *args)
++
++    def test_constructor_rejects_bools(self):
++        # bools are ints in Python but must not be accepted
++        for bad in (True, False):
++            for i in range(3):
++                args = [0, 0, 0]
++                args[i] = bad
++                with self.subTest(args=tuple(args)):
++                    self.assertRaises(ValueError, Version, *args)
++
++    def test_constructor_rejects_non_int_numbers(self):
++        for bad in (1.0, 1.5, "1", None, (1,)):
++            for i in range(3):
++                args = [0, 0, 0]
++                args[i] = bad
++                with self.subTest(args=tuple(args)):
++                    self.assertRaises(ValueError, Version, *args)
++
++    def test_str_round_trips_parsed_versions(self):
++        for text in ("1.4.0", "0.0.0", "1.0.0-rc.1", "1.0.0-rc-1+build.2",
++                     "1.0.0+007.20130418125322"):
++            v = Version.parse(text)
++            with self.subTest(text=text):
++                self.assertEqual(str(v), text)
++                self.assertEqual(Version.parse(str(v)), v)
++
++    def test_str_drops_v_prefix_and_whitespace(self):
++        self.assertEqual(str(Version.parse("v1.4.0-beta.2")), "1.4.0-beta.2")
++        self.assertEqual(str(Version.parse("  1.2.3  ")), "1.2.3")
++
++    def test_str_of_constructed_version(self):
++        self.assertEqual(str(Version(1, 2, 3)), "1.2.3")
++        self.assertEqual(str(Version(0, 0, 0)), "0.0.0")
++
++
++class IdentifierTypeTests(unittest.TestCase):
++    """Parsed identifiers: numeric prerelease ids are ints, the rest str."""
++
++    def test_prerelease_numeric_identifiers_are_ints(self):
++        self.assertEqual(Version.parse("1.0.0-rc.1").prerelease, ("rc", 1))
++        self.assertEqual(Version.parse("1.0.0-1.2").prerelease, (1, 2))
++        self.assertIsInstance(Version.parse("1.0.0-1.2").prerelease[0], int)
++        self.assertIsInstance(Version.parse("1.0.0-rc.1").prerelease[0], str)
++
++    def test_plain_version_has_empty_prerelease_and_build(self):
++        v = Version.parse("1.2.3")
++        self.assertEqual(v.prerelease, ())
++        self.assertEqual(v.build, ())
++
++    def test_build_identifiers_are_always_strings(self):
++        build = Version.parse("1.0.0+007.20130418125322").build
++        self.assertEqual(build, ("007", "20130418125322"))
++        self.assertTrue(build and all(isinstance(b, str) for b in build))
++
++
++class BuildMetadataTests(unittest.TestCase):
++    """Build metadata never counts: equal versions hash alike (README)."""
++
++    def test_build_metadata_is_ignored_in_equality(self):
++        a = Version.parse("1.0.0+a")
++        b = Version.parse("1.0.0+b")
++        self.assertEqual(a, b)
++        self.assertEqual(b, a)
++        self.assertEqual(a.compare(b), 0)
++
++    def test_build_metadata_versions_hash_alike(self):
++        a = Version.parse("1.0.0+a")
++        b = Version.parse("1.0.0+b")
++        self.assertEqual(hash(a), hash(b))
++        self.assertEqual(len({a, b}), 1)
++
++    def test_build_ignored_with_prerelease_and_build(self):
++        a = Version.parse("1.2.3-alpha.1+exp.sha.5114")
++        b = Version.parse("1.2.3-alpha.1+build.999")
++        self.assertEqual(a, b)
++        self.assertEqual(hash(a), hash(b))
++
++    def test_build_ignored_when_compared_to_plain_version(self):
++        self.assertEqual(Version.parse("1.0.0+a"), Version.parse("1.0.0"))
++        self.assertEqual(hash(Version.parse("1.0.0+a")), hash(Version(1, 0, 0)))
++
++    def test_numbers_still_order_even_with_build(self):
++        self.assertLess(Version.parse("1.0.0+a"), Version.parse("1.1.0+b"))
++        self.assertGreater(Version.parse("2.0.0+x"), Version.parse("1.0.0+y"))
++
++
++class ComparisonWithObjectsTests(unittest.TestCase):
++    """Versions compare with parseable strings; other objects are unequal."""
++
++    def test_version_equals_parseable_string(self):
++        v = Version.parse("1.2.3")
++        self.assertTrue(v == "1.2.3")
++        self.assertEqual(v, "1.2.3")
++
++    def test_version_unequal_to_different_parseable_string(self):
++        v = Version.parse("1.2.3")
++        self.assertFalse(v == "1.2.4")
++        self.assertNotEqual(v, "1.2.4")
++
++    def test_version_equals_string_with_prerelease_and_build(self):
++        self.assertTrue(Version.parse("1.0.0-rc.1") == "1.0.0-rc.1")
++        self.assertTrue(Version.parse("1.0.0+a") == "1.0.0+a")
++
++    def test_version_unequal_to_unparseable_string(self):
++        v = Version.parse("1.2.3")
++        for text in ("hello", "1.2", "1.2.3.4", "", "v", "01.2.3"):
++            with self.subTest(text=text):
++                self.assertFalse(v == text)
++
++    def test_version_unequal_to_other_objects(self):
++        v = Version.parse("1.2.3")
++        for other in (1, 0, 2, None, True, 1.2, (1, 2, 3), ["1.2.3"],
++                      object()):
++            with self.subTest(other=other):
++                self.assertFalse(v == other)
++                self.assertNotEqual(v, other)
++
++    def test_version_not_equal_to_range_ish_strings(self):
++        # Range-ish text like "^1.2.3" does not parse as a version.
++        v = Version.parse("1.2.3")
++        self.assertFalse(v == "^1.2.3")
++
++
++class PrecedenceTests(unittest.TestCase):
++    """Numeric precedence and the prerelease ordering chain (README)."""
++
++    def test_compare_returns_minus_one_zero_one(self):
++        self.assertEqual(Version(1, 0, 0).compare(Version(2, 0, 0)), -1)
++        self.assertEqual(Version(2, 0, 0).compare(Version(1, 0, 0)), 1)
++        self.assertEqual(Version(1, 2, 3).compare(Version(1, 2, 3)), 0)
++
++    def test_major_then_minor_then_patch_numerically(self):
++        self.assertLess(Version(0, 9, 9), Version(1, 0, 0))
++        self.assertLess(Version(1, 0, 9), Version(1, 1, 0))
++        self.assertLess(Version(1, 1, 2), Version(1, 1, 10))
++        self.assertLess(Version(1, 1, 10), Version(1, 1, 11))
++        self.assertGreater(Version(2, 0, 0), Version(1, 99, 99))
++
++    def test_prerelease_is_lower_than_release(self):
++        self.assertLess(Version.parse("1.0.0-rc.1"), Version.parse("1.0.0"))
++        self.assertLess(Version.parse("1.2.3-alpha"), Version.parse("1.2.3"))
++        self.assertGreater(Version.parse("1.0.0"), Version.parse("1.0.0-alpha"))
++
++    def test_prerelease_chain_from_readme(self):
++        chain = [
++            "1.0.0-alpha",
++            "1.0.0-alpha.1",
++            "1.0.0-alpha.beta",
++            "1.0.0-beta",
++            "1.0.0-beta.2",
++            "1.0.0-beta.11",
++            "1.0.0-rc.1",
++            "1.0.0",
++        ]
++        for lo, hi in zip(chain, chain[1:]):
++            self.assertLess(Version.parse(lo), Version.parse(hi))
++            self.assertGreater(Version.parse(hi), Version.parse(lo))
++
++    def test_numeric_identifiers_compare_numerically(self):
++        # Catches string-order bugs: "2" < "11" is True as strings.
++        self.assertLess(Version.parse("1.0.0-beta.2"),
++                        Version.parse("1.0.0-beta.11"))
++        self.assertLess(Version.parse("1.0.0-alpha.2"),
++                        Version.parse("1.0.0-alpha.10"))
++
++    def test_numeric_identifier_is_lower_than_non_numeric(self):
++        self.assertLess(Version.parse("1.0.0-alpha.1"),
++                        Version.parse("1.0.0-alpha.beta"))
++        self.assertLess(Version.parse("1.0.0-rc.9"),
++                        Version.parse("1.0.0-rc.alpha"))
++
++    def test_fewer_identifiers_is_lower(self):
++        self.assertLess(Version.parse("1.0.0-alpha"),
++                        Version.parse("1.0.0-alpha.1"))
++        self.assertLess(Version.parse("1.0.0-beta"),
++                        Version.parse("1.0.0-beta.1"))
++
++    def test_compare_sign_agrees_with_operators(self):
++        a = Version.parse("1.2.3-alpha")
++        b = Version.parse("1.2.3")
++        self.assertEqual(a < b, True)
++        self.assertEqual(a <= b, True)
++        self.assertEqual(a > b, False)
++        self.assertEqual(a >= b, False)
++        self.assertEqual(a == b, False)
++        self.assertEqual(a.compare(b), -1)
++        self.assertEqual(a < a, False)
++        self.assertEqual(a <= a, True)
++        self.assertEqual(a == a, True)
++        self.assertEqual(a >= a, True)
++
++    def test_higher_release_beats_prerelease_of_same_chain(self):
++        # Prerelease precedence only applies when numbers are equal.
++        self.assertGreater(Version.parse("2.0.0-alpha"),
++                           Version.parse("1.0.0-rc.1"))
++        self.assertLess(Version.parse("1.0.0-rc.9"),
++                        Version.parse("1.0.1-alpha"))
++
++
++class BumpTests(unittest.TestCase):
++    """v.bump(part): README - major/minor/patch/prerelease, build always dropped."""
++
++    def test_bump_major(self):
++        self.assertEqual(str(Version.parse("1.2.3").bump("major")), "2.0.0")
++        self.assertEqual(str(Version.parse("0.1.2").bump("major")), "1.0.0")
++        self.assertEqual(str(Version.parse("0.0.3").bump("major")), "1.0.0")
++        self.assertEqual(str(Version.parse("0.0.0").bump("major")), "1.0.0")
++
++    def test_bump_major_prerelease_edge_cases(self):
++        # Prerelease of x.0.0 itself becomes x.0.0, but of a higher
++        # major goes to the next major.
++        self.assertEqual(str(Version.parse("1.0.0-rc.1").bump("major")), "1.0.0")
++        # A prerelease of x.y.0 with y != 0 still goes to the next major.
++        self.assertEqual(str(Version.parse("0.1.0-alpha").bump("major")), "1.0.0")
++        self.assertEqual(str(Version.parse("1.2.0-rc.1").bump("major")), "2.0.0")
++        self.assertEqual(str(Version.parse("1.2.3-alpha.5").bump("major")), "2.0.0")
++
++    def test_bump_minor(self):
++        self.assertEqual(str(Version.parse("1.2.3").bump("minor")), "1.3.0")
++        self.assertEqual(str(Version.parse("1.0.0").bump("minor")), "1.1.0")
++        self.assertEqual(str(Version.parse("0.1.2").bump("minor")), "0.2.0")
++        self.assertEqual(str(Version.parse("0.0.1").bump("minor")), "0.1.0")
++
++    def test_bump_minor_prerelease_edge_case(self):
++        # A prerelease of x.y.0 becomes x.y.0 (not x.(y+1).0).
++        self.assertEqual(str(Version.parse("1.2.0-rc.1").bump("minor")), "1.2.0")
++        # Prerelease of x.y.z (y != 0) still goes to the next minor.
++        self.assertEqual(str(Version.parse("1.2.3-rc.1").bump("minor")), "1.3.0")
++        self.assertEqual(str(Version.parse("0.2.0-alpha").bump("minor")), "0.2.0")
++        self.assertEqual(str(Version.parse("0.0.1-alpha").bump("minor")), "0.1.0")
++
++    def test_bump_patch(self):
++        self.assertEqual(str(Version.parse("1.2.3").bump("patch")), "1.2.4")
++        self.assertEqual(str(Version.parse("1.2.0").bump("patch")), "1.2.1")
++        self.assertEqual(str(Version.parse("0.0.1").bump("patch")), "0.0.2")
++        self.assertEqual(str(Version.parse("0.0.0").bump("patch")), "0.0.1")
++
++    def test_bump_patch_prerelease_edge_case(self):
++        # A prerelease of x.y.z becomes x.y.z.
++        self.assertEqual(str(Version.parse("1.2.3-rc.1").bump("patch")), "1.2.3")
++        self.assertEqual(str(Version.parse("1.2.3-alpha.5").bump("patch")), "1.2.3")
++        self.assertEqual(str(Version.parse("0.0.1-rc.1").bump("patch")), "0.0.1")
++
++    def test_bump_prerelease_without_prerelease(self):
++        self.assertEqual(str(Version.parse("1.2.3").bump("prerelease")), "1.2.4-0")
++        self.assertEqual(str(Version.parse("0.0.0").bump("prerelease")), "0.0.1-0")
++        self.assertEqual(str(Version.parse("1.2.0").bump("prerelease")), "1.2.1-0")
++
++    def test_bump_prerelease_with_prerelease(self):
++        # Last identifier goes up by one if numeric, else .0 is appended.
++        self.assertEqual(str(Version.parse("1.2.3-alpha").bump("prerelease")),
++                         "1.2.3-alpha.0")
++        self.assertEqual(str(Version.parse("1.2.3-alpha.7").bump("prerelease")),
++                         "1.2.3-alpha.8")
++        self.assertEqual(str(Version.parse("1.2.3-alpha.0").bump("prerelease")),
++                         "1.2.3-alpha.1")
++        self.assertEqual(str(Version.parse("1.2.3-rc.1").bump("prerelease")),
++                         "1.2.3-rc.2")
++        # Numeric identifiers increment numerically, not lexically.
++        self.assertEqual(str(Version.parse("1.2.3-beta.11").bump("prerelease")),
++                         "1.2.3-beta.12")
++
++    def test_bump_drops_build_metadata(self):
++        self.assertEqual(str(Version.parse("1.2.3+build.123").bump("major")), "2.0.0")
++        self.assertEqual(str(Version.parse("1.2.3+build.123").bump("minor")), "1.3.0")
++        self.assertEqual(str(Version.parse("1.2.3+build.123").bump("patch")), "1.2.4")
++        self.assertEqual(str(Version.parse("1.2.3+build.123").bump("prerelease")),
++                         "1.2.4-0")
++        self.assertEqual(str(Version.parse("1.2.3-alpha+build.123").bump("prerelease")),
++                         "1.2.3-alpha.0")
++
++    def test_bump_returns_new_version(self):
++        v = Version.parse("1.2.3")
++        b = v.bump("patch")
++        self.assertEqual(str(v), "1.2.3")
++        self.assertIsNot(v, b)
++        self.assertEqual(str(b), "1.2.4")
++
++    def test_bump_bad_part_raises_value_error(self):
++        v = Version.parse("1.2.3")
++        for bad in ["build", "majorx", "xmajor", "", "MAJOR", "Major", " major",
++                    "major ", None, 1, True, 1.5, ("major",), object()]:
++            with self.assertRaises(ValueError, msg="bad part: %r" % (bad,)):
++                v.bump(bad)
++
++
++class EqualityRangeTests(unittest.TestCase):
++    """=V and bare V: exact match; =1.2/=1/=1.x/=*=1.2.*=x partial bounds.
++
++    README: `=1.2`, `1.2`, `1.2.x` mean `>=1.2.0 <1.3.0`; `1`, `1.x` mean
++    `>=1.0.0 <2.0.0`; `*` (and `x`) mean any version.
++    """
++
++    def test_equals_complete_version_is_exact(self):
++        r = Range("=1.2.3")
++        self.assertIn("1.2.3", r)
++        self.assertIn(Version.parse("1.2.3"), r)
++        for no in ["1.2.2", "1.2.4", "1.3.0", "2.3.3", "0.2.3"]:
++            self.assertNotIn(no, r)
++
++    def test_equals_ignores_build_metadata(self):
++        r = Range("=1.2.3")
++        self.assertIn("1.2.3+build.1", r)
++        self.assertIn(Version.parse("1.2.3+build.1"), r)
++
++    def test_bare_version_same_as_equals(self):
++        bare = Range("1.2.3")
++        eq = Range("=1.2.3")
++        self.assertIn("1.2.3", bare)
++        self.assertIn("1.2.3", eq)
++        for no in ["1.2.2", "1.2.4"]:
++            self.assertNotIn(no, bare)
++        for yes in ["1.2.0", "1.2.9"]:
++            self.assertNotIn(yes, eq)
++
++    def test_equals_partial_minor_bounds(self):
++        # =1.2, 1.2, 1.2.x mean >=1.2.0 <1.3.0
++        for text in ["=1.2", "1.2", "1.2.x", "1.2.*", "=1.2.X"]:
++            r = Range(text)
++            for yes in ["1.2.0", "1.2.1", "1.2.9", "1.2.100"]:
++                self.assertIn(yes, r, "text %s should contain %s" % (text, yes))
++            for no in ["1.1.9", "1.2.0-rc.1", "1.3.0", "1.0.0", "2.0.0"]:
++                self.assertNotIn(no, r, "text %s should not contain %s" % (text, no))
++
++    def test_equals_partial_major_bounds(self):
++        # =1, 1.x mean >=1.0.0 <2.0.0
++        for text in ["=1", "1", "1.x", "1.*", "1.X"]:
++            r = Range(text)
++            for yes in ["1.0.0", "1.5.9", "1.99.99"]:
++                self.assertIn(yes, r, "text %s should contain %s" % (text, yes))
++            for no in ["0.99.99", "2.0.0", "3.0.0"]:
++                self.assertNotIn(no, r, "text %s should not contain %s" % (text, no))
++
++    def test_equals_star_is_any_version(self):
++        # *= and x mean any version
++        for text in ["=*", "*", "=x", "x"]:
++            r = Range(text)
++            for yes in ["0.0.0", "0.0.1", "1.2.3", "99.99.99"]:
++                self.assertIn(yes, r, "text %r should contain %s" % (text, yes))
++
++    def test_equals_prerelease_version_exact(self):
++        r = Range("=1.2.3-alpha")
++        self.assertIn("1.2.3-alpha", r)
++        self.assertIn(Version.parse("1.2.3-alpha"), r)
++        # same identifiers only, and the plain release is not included
++        for no in ["1.2.3", "1.2.3-alpha.1", "1.2.3-beta", "1.2.4"]:
++            self.assertNotIn(no, r)
++
++
++class RelationalRangeTests(unittest.TestCase):
++    """>, >=, <, <= with complete, partial versions and wildcards.
++
++    README: `>1.2` means `>=1.3.0`, `>1` means `>=2.0.0`; `>=1.2` means
++    `>=1.2.0`; `<1.2` means `<1.2.0`; `<=1.2` means `<1.3.0`, `<=1` means
++    `<2.0.0`. With `*`: `>=*` and `<=*` match everything, `>*` and `<*` nothing.
++    """
++
++    def check(self, text, yes, no):
++        r = Range(text)
++        for v in yes:
++            self.assertIn(v, r, "%r should contain %s" % (text, v))
++        for v in no:
++            self.assertNotIn(v, r, "%r should not contain %s" % (text, v))
++
++    def test_greater_partial_minor_bumps_minor(self):
++        # >1.2 means >=1.3.0
++        self.check(">1.2", ["1.3.0", "1.3.9", "1.4.0", "2.0.0"],
++                   ["1.2.99", "1.2.3", "1.1.9", "0.9.9"])
++
++    def test_greater_partial_major_bumps_major(self):
++        # >1 means >=2.0.0
++        self.check(">1", ["2.0.0", "2.1.0", "3.5.1"],
++                   ["1.9.9", "1.1.0", "0.9.9"])
++
++    def test_greater_equal_partial_minor(self):
++        # >=1.2 means >=1.2.0
++        self.check(">=1.2", ["1.2.0", "1.2.9", "1.3.0", "2.0.0"],
++                   ["1.1.9", "1.1.0", "0.9.9"])
++
++    def test_greater_equal_partial_major(self):
++        # >=1 means >=1.0.0
++        self.check(">=1", ["1.0.0", "1.5.3", "2.0.0"],
++                   ["0.9.9", "0.0.0"])
++
++    def test_less_partial_minor(self):
++        # <1.2 means <1.2.0
++        self.check("<1.2", ["1.1.9", "1.1.0", "0.9.9"],
++                   ["1.2.0", "1.2.1", "1.3.0", "2.0.0"])
++
++    def test_less_equal_partial_minor_bumps_minor(self):
++        # <=1.2 means <1.3.0
++        self.check("<=1.2", ["1.2.99", "1.2.3", "1.2.0", "1.1.0"],
++                   ["1.3.0", "1.3.1", "2.0.0"])
++
++    def test_less_equal_partial_major_bumps_major(self):
++        # <=1 means <2.0.0
++        self.check("<=1", ["1.9.9", "1.0.0", "0.1.0"],
++                   ["2.0.0", "2.0.1", "3.0.0"])
++
++    def test_greater_complete_version(self):
++        # >1.2.3 is strict above 1.2.3
++        self.check(">1.2.3", ["1.2.4", "1.3.0", "2.0.0"],
++                   ["1.2.3", "1.2.2", "1.1.9"])
++
++    def test_greater_equal_complete_version(self):
++        self.check(">=1.2.3", ["1.2.3", "1.2.4", "1.3.0"],
++                   ["1.2.2", "1.1.9"])
++
++    def test_less_complete_version(self):
++        self.check("<1.2.3", ["1.2.2", "1.1.9", "0.9.9"],
++                   ["1.2.3", "1.3.0", "2.0.0"])
++
++    def test_less_equal_complete_version(self):
++        self.check("<=1.2.3", ["1.2.3", "1.2.2", "0.9.9"],
++                   ["1.2.4", "1.3.0", "2.0.0"])
++
++    def test_star_relational(self):
++        everything = ["0.0.0", "0.0.1", "1.2.3", "99.99.99"]
++        for text in [">=*", "<=*"]:
++            r = Range(text)
++            for v in everything:
++                self.assertIn(v, r, "%r should contain %s" % (text, v))
++        for text in [">*", "<*"]:
++            r = Range(text)
++            for v in everything:
++                self.assertNotIn(v, r, "%r should not contain %s" % (text, v))
++
++    def test_wildcard_part_is_wildcard(self):
++        # a part after a wildcard is a wildcard too: >1.x behaves like >1
++        self.check(">1.x", ["2.0.0", "2.1.0"], ["1.9.9", "1.0.0"])
++        self.check("<=1.x", ["1.9.9", "1.0.0", "0.1.0"], ["2.0.0"])
++
++    def test_contains_method_agrees_with_in(self):
++        r = Range(">=1.2")
++        self.assertTrue(r.contains("1.2.0"))
++        self.assertFalse(r.contains("1.1.9"))
++
++
++class TildeRangeTests(unittest.TestCase):
++    def check(self, text, yes, no):
++        r = Range(text)
++        for v in yes:
++            self.assertIn(v, r, "%r should contain %s" % (text, v))
++        for v in no:
++            self.assertNotIn(v, r, "%r should not contain %s" % (text, v))
++
++    def test_tilde_full_version(self):
++        # ~1.2.3 is >=1.2.3 <1.3.0
++        self.check("~1.2.3",
++                   ["1.2.3", "1.2.4", "1.2.99"],
++                   ["1.2.2", "1.3.0", "1.1.9", "2.0.0"])
++
++    def test_tilde_minor_only(self):
++        # ~1.2 is >=1.2.0 <1.3.0
++        self.check("~1.2",
++                   ["1.2.0", "1.2.5", "1.2.99"],
++                   ["1.1.9", "1.3.0", "2.0.0"])
++
++    def test_tilde_major_only(self):
++        # ~1 is >=1.0.0 <2.0.0
++        self.check("~1",
++                   ["1.0.0", "1.5.9", "1.99.99"],
++                   ["0.9.9", "2.0.0"])
++
++    def test_tilde_star_is_any_version(self):
++        everything = ["0.0.0", "0.0.1", "1.2.3", "99.99.99"]
++        r = Range("~*")
++        for v in everything:
++            self.assertIn(v, r, "~* should contain %s" % v)
++
++    def test_tilde_boundary_and_off_by_one(self):
++        # patch-level: last allowed is x.(y).(z+1)... off-by-one neighbours
++        r = Range("~1.2.3")
++        self.assertTrue(r.contains("1.2.3"))
++        self.assertFalse(r.contains("1.2.2"))
++        self.assertFalse(r.contains("1.3.0"))
++        self.assertTrue(r.contains("1.2.4"))
++
++    def test_tilde_prerelease_rule(self):
++        # README prerelease rule: a prerelease version is in a comparator
++        # set only if a comparator of the set has a prerelease on the same
++        # major.minor.patch; ~1.2.3 has none, so no prerelease version is
++        # ever in it
++        r = Range("~1.2.3")
++        self.assertNotIn("1.2.3-rc.1", r)
++        self.assertNotIn("1.2.4-rc.1", r)
++        self.assertNotIn("1.3.0-rc.1", r)
++
++
++class CaretRangeTests(unittest.TestCase):
++    def check(self, text, yes, no):
++        r = Range(text)
++        for v in yes:
++            self.assertIn(v, r, "%r should contain %s" % (text, v))
++        for v in no:
++            self.assertNotIn(v, r, "%r should not contain %s" % (text, v))
++
++    def test_caret_full_version_major_nonzero(self):
++        # ^1.2.3 is >=1.2.3 <2.0.0 (leftmost non-zero = major)
++        self.check("^1.2.3",
++                   ["1.2.3", "1.2.99", "1.99.99", "1.3.0"],
++                   ["1.2.2", "2.0.0", "0.9.9", "3.0.0"])
++
++    def test_caret_major_zero_minor_nonzero(self):
++        # ^0.2.3 is >=0.2.3 <0.3.0 (leftmost non-zero = minor)
++        self.check("^0.2.3",
++                   ["0.2.3", "0.2.4", "0.2.99"],
++                   ["0.2.2", "0.3.0", "1.0.0", "0.1.9"])
++
++    def test_caret_major_zero_minor_zero(self):
++        # ^0.0.3 is >=0.0.3 <0.0.4 (both major and minor zero)
++        self.check("^0.0.3",
++                   ["0.0.3"],
++                   ["0.0.2", "0.0.4", "0.0.9", "0.1.0", "1.0.0"])
++
++    def test_caret_partial_minor(self):
++        # ^1.2 and ^1.x are >=1.2.0 <2.0.0 and >=1.0.0 <2.0.0
++        self.check("^1.2",
++                   ["1.2.0", "1.2.5", "1.99.99"],
++                   ["1.1.9", "2.0.0"])
++        self.check("^1.x",
++                   ["1.0.0", "1.2.3", "1.99.99"],
++                   ["0.9.9", "2.0.0"])
++
++    def test_caret_partial_zero_zero(self):
++        # ^0.0 and ^0.0.x are >=0.0.0 <0.1.0
++        for text in ("^0.0", "^0.0.x"):
++            self.check(text,
++                       ["0.0.0", "0.0.5", "0.0.99"],
++                       ["0.1.0", "1.0.0"])
++
++    def test_caret_partial_zero(self):
++        # ^0 and ^0.x are >=0.0.0 <1.0.0
++        for text in ("^0", "^0.x"):
++            self.check(text,
++                       ["0.0.0", "0.1.5", "0.99.99"],
++                       ["1.0.0", "2.0.0"])
++
++    def test_caret_star_is_any_version(self):
++        everything = ["0.0.0", "0.1.2", "1.2.3", "99.99.99"]
++        r = Range("^*")
++        for v in everything:
++            self.assertIn(v, r, "^* should contain %s" % v)
++
++    def test_caret_off_by_one_boundaries(self):
++        # exact upper bounds: one below the leftmost-non-zero bump, never
++        # the version at the bound itself
++        self.assertTrue(Range("^1.2.3").contains("2.0.0") is False)
++        self.assertTrue(Range("^1.2.3").contains("1.2.3"))
++        self.assertTrue(Range("^0.2.3").contains("0.3.0") is False)
++        self.assertTrue(Range("^0.2.3").contains("0.2.3"))
++        self.assertTrue(Range("^0.0.3").contains("0.0.4") is False)
++        self.assertTrue(Range("^0.0.3").contains("0.0.3"))
++        self.assertTrue(Range("^1.2").contains("2.0.0") is False)
++        self.assertTrue(Range("^1.2").contains("1.2.0"))
++
++    def test_caret_prerelease_excluded_without_prerelease_comparator(self):
++        # README: prerelease versions need a same-M.m.p prerelease comparator;
++        # ^1.2.0 has none, so no prerelease version is ever in it
++        r = Range("^1.2.0")
++        self.assertNotIn("1.2.0-rc.1", r)
++        self.assertNotIn("1.2.1-rc.1", r)
++        self.assertNotIn("1.3.0-rc.1", r)
++
++
++class HyphenRangeTests(unittest.TestCase):
++    def check(self, text, yes, no):
++        r = Range(text)
++        for v in yes:
++            self.assertIn(v, r, "%r should contain %s" % (text, v))
++        for v in no:
++            self.assertNotIn(v, r, "%r should not contain %s" % (text, v))
++
++    def test_complete_b_is_inclusive(self):
++        # 1.2.3 - 2.3.4 is >=1.2.3 <=2.3.4: both bounds inclusive
++        self.check("1.2.3 - 2.3.4",
++                   ["1.2.3", "1.2.4", "1.3.0", "2.0.0", "2.3.3", "2.3.4"],
++                   ["1.2.2", "2.3.5", "2.4.0", "3.0.0"])
++
++    def test_partial_b_minor(self):
++        # 1.2.3 - 2.3 is >=1.2.3 <2.4.0 (README example)
++        self.check("1.2.3 - 2.3",
++                   ["1.2.3", "2.3.0", "2.3.9"],
++                   ["1.2.2", "2.4.0"])
++
++    def test_partial_b_major(self):
++        # 1.2.3 - 2 is >=1.2.3 <3.0.0 (README example)
++        self.check("1.2.3 - 2",
++                   ["1.2.3", "2.0.0", "2.9.9"],
++                   ["1.2.2", "3.0.0", "3.0.1"])
++
++    def test_partial_a_missing_parts_zero(self):
++        # missing parts of A count as 0: 1.2 - 2.3.4 is >=1.2.0 <=2.3.4,
++        # 1 - 2.3.4 is >=1.0.0 <=2.3.4
++        self.check("1.2 - 2.3.4",
++                   ["1.2.0", "1.2.3", "2.3.4"],
++                   ["1.1.9", "2.3.5"])
++        self.check("1 - 2.3.4",
++                   ["1.0.0", "1.5.9", "2.3.4"],
++                   ["0.9.9", "2.3.5"])
++
++    def test_a_dash_star_has_no_upper_bound(self):
++        # A - * has no upper bound (but keeps the >=A lower bound)
++        self.check("1.2.3 - *",
++                   ["1.2.3", "2.0.0", "99.99.99"],
++                   ["1.2.2"])
++
++    def test_hyphen_off_by_one_boundaries(self):
++        r = Range("1.2.3 - 2.3.4")
++        self.assertTrue(r.contains("1.2.3"))
++        self.assertFalse(r.contains("1.2.2"))
++        self.assertTrue(r.contains("2.3.4"))
++        self.assertFalse(r.contains("2.3.5"))
++        r = Range("1.2.3 - 2")
++        self.assertTrue(r.contains("2.9.9"))
++        self.assertFalse(r.contains("3.0.0"))
++
++
++class RangeSetTests(unittest.TestCase):
++    """Range sets: || unions, empty sets/ranges, contains/in API."""
++
++    def check(self, text, yes, no):
++        r = Range(text)
++        for v in yes:
++            self.assertIn(v, r, "%r should contain %s" % (text, v))
++        for v in no:
++            self.assertNotIn(v, r, "%r should not contain %s" % (text, v))
++
++    def test_union_matches_any_set(self):
++        # ^1.2.0 is >=1.2.0 <2.0.0; >=3.0.0 is unbounded above.
++        # A version is in the range if it is in any comparator set.
++        self.check("^1.2.0 || >=3.0.0",
++                   ["1.2.0", "1.5.0", "1.9.9", "3.0.0", "3.0.1", "99.99.99"],
++                   ["1.1.9", "1.2.1-rc.1", "2.0.0", "2.9.9", "0.0.0"])
++
++    def test_union_off_by_one_boundaries(self):
++        r = Range("^1.2.0 || >=3.0.0")
++        self.assertTrue(r.contains("1.2.0"))
++        self.assertFalse(r.contains("1.1.9"))
++        self.assertFalse(r.contains("2.9.9"))
++        self.assertTrue(r.contains("3.0.0"))
++        self.assertTrue(r.contains("3.0.1"))
++        self.assertFalse(r.contains("3.0.0-rc.1"))
++
++    def test_union_without_spaces_around_separator(self):
++        self.check("^1.2.0||>=3.0.0",
++                   ["1.2.0", "3.0.0", "4.0.0"],
++                   ["1.1.9", "2.0.0"])
++        self.check("^1.2.0   ||   >=3.0.0",
++                   ["1.2.0", "3.0.0"],
++                   ["2.0.0"])
++
++    def test_set_needs_all_comparators(self):
++        # A version is in a set only if it satisfies every comparator there.
++        # >=1.6.0 passes >=1.0.0 but fails <1.5.0, and it is below >=2.0.0.
++        self.check(">=1.0.0 <1.5.0 || >=2.0.0",
++                   ["1.0.0", "1.4.9", "2.0.0", "5.0.0"],
++                   ["0.9.9", "1.5.0", "1.6.0", "1.9.9"])
++
++    def test_prerelease_rule_applies_per_set(self):
++        # 3.0.0-beta: the >=3.0.0-alpha set is satisfied by it and has a
++        # same-M.m.p prerelease comparator, so it is in. The ^1.2.0 set has
++        # no prerelease comparator, so no prerelease ever matches it.
++        self.check(">=3.0.0-alpha || ^1.2.0",
++                   ["3.0.0-alpha", "3.0.0-beta", "3.0.1", "1.2.3"],
++                   ["1.2.3-beta", "2.0.0-beta", "1.1.9", "2.9.9"])
++
++    def test_empty_set_in_union_matches_everything(self):
++        # An empty set matches every version, so the whole range does.
++        r = Range(">=1.2.0 ||")
++        self.assertIn("0.0.0", r)
++        self.assertIn("1.2.0", r)
++        self.assertIn("99.99.99", r)
++
++    def test_empty_range_matches_all_releases(self):
++        # An empty range matches every version; no comparator carries a
++        # same-M.m.p prerelease, so prereleases stay out (prerelease rule).
++        r = Range("")
++        self.assertIn("0.0.0", r)
++        self.assertIn("1.2.3", r)
++        self.assertIn("99.99.99", r)
++        self.assertNotIn("1.2.3-beta", r)
++
++    def test_contains_accepts_version_and_string(self):
++        r = Range("^1.2.0")
++        v = Version.parse("1.2.3")
++        self.assertTrue(r.contains(v))
++        self.assertTrue(r.contains("1.2.3"))
++        self.assertFalse(r.contains("2.0.0"))
++        self.assertFalse(r.contains("1.1.9"))
++        # `in` works with both forms too
++        self.assertTrue(v in r)
++        self.assertTrue("1.2.3" in r)
++        self.assertTrue("2.0.0" not in r)
++        # contains() and `in` agree
++        for s in ["1.2.0", "1.9.9", "2.0.0", "0.0.0", "1.2.3-rc.1"]:
++            self.assertEqual(r.contains(s), s in r)
++
++    def test_contains_rejects_unparseable_versions(self):
++        r = Range("^1.2.0")
++        for bad in ["hello", "", "1", "01.2.3", "1.2.3.4", "^1.2.3"]:
++            with self.assertRaises(ValueError):
++                r.contains(bad)
++            with self.assertRaises(ValueError):
++                bad in r
++
++
++class PrereleaseRuleTests(unittest.TestCase):
++    """A prerelease version is in a comparator set only if it satisfies
++    every comparator and one comparator carries a prerelease on the same
++    major.minor.patch."""
++
++    def test_ge_prerelease_readme_examples(self):
++        # README: >=1.2.3-alpha contains 1.2.3-beta and 1.2.4 but not
++        # 1.2.4-alpha.
++        r = Range(">=1.2.3-alpha")
++        self.assertIn("1.2.3-alpha", r)   # satisfies >=, same M.m.p
++        self.assertIn("1.2.3-beta", r)
++        self.assertIn("1.2.3", r)
++        self.assertIn("1.2.4", r)         # plain version, no rule needed
++        self.assertIn("2.0.0", r)
++        self.assertNotIn("1.2.4-alpha", r)  # prerelease on a different M.m.p
++        self.assertNotIn("1.2.4-beta", r)
++
++    def test_prereleases_on_other_mmp_excluded(self):
++        r = Range(">=1.2.3-alpha")
++        for s in ["1.1.0-alpha", "1.2.2-alpha", "1.2.2", "1.3.0-alpha",
++                  "2.0.0-beta", "0.1.0-rc.1"]:
++            self.assertNotIn(s, r)
++
++    def test_gt_prerelease(self):
++        r = Range(">1.2.3-alpha")
++        self.assertIn("1.2.3-beta", r)
++        self.assertIn("1.2.3", r)
++        self.assertIn("1.2.4", r)
++        self.assertNotIn("1.2.3-alpha", r)     # not strictly greater
++        self.assertNotIn("1.2.2", r)
++        self.assertNotIn("1.2.4-alpha", r)
++
++    def test_lpr_comparator_set(self):
++        # All comparators must be satisfied; the same-M.m.p prerelease
++        # permission comes from the >= comparator only.
++        r = Range(">=1.2.3-alpha <1.2.4")
++        self.assertIn("1.2.3-alpha", r)
++        self.assertIn("1.2.3-beta", r)
++        self.assertIn("1.2.3", r)
++        self.assertNotIn("1.2.4-alpha", r)  # same M.m.p as upper bound, but
++        self.assertNotIn("1.2.4", r)
++        self.assertNotIn("1.3.0-alpha", r)
++
++    def test_no_prereleases_without_prerelease_comparator(self):
++        # ^1.2.0 (and >=1.2.0 <2.0.0) carry no prerelease comparator, so no
++        # prerelease version is ever in them -- README: "^1.2.0 contains no
++        # prerelease at all".
++        for spec in ["^1.2.0", ">=1.2.0", ">=1.2.0 <2.0.0", "1.2.x", "~1.2.3"]:
++            r = Range(spec)
++            for s in ["1.2.0-alpha", "1.2.3-rc.1", "2.0.0-beta",
++                      "1.9.9-alpha", "1.12.0-0"]:
++                self.assertNotIn(s, r, msg=f"{spec} vs {s}")
++            # releases still match
++            self.assertIn("1.2.3", r)
++            if spec != "~1.2.3":
++                self.assertIn("1.2.0", r)
++
++    def test_mixed_set_prerelease_only_for_matching_mmp(self):
++        # Set where the allowed prerelease M.m.p comes from one comparator;
++        # prereleases of other M.m.p stay out even though bounds allow them.
++        r = Range(">=1.2.0 <2.0.0 >=1.2.3-beta")
++        self.assertIn("1.2.3-beta", r)  # satisfies all three; same M.m.p
++        self.assertIn("1.2.3", r)
++        self.assertNotIn("1.2.3-alpha", r)  # fails >=1.2.3-beta
++        self.assertNotIn("1.9.0-alpha", r)  # bounds ok, but wrong M.m.p
++        self.assertIn("1.5.0", r)
++        self.assertNotIn("2.0.0-alpha", r)  # fails <2.0.0 and wrong M.m.p
++
++    def test_contains_agrees_for_prereleases(self):
++        r = Range(">=1.2.3-alpha")
++        for s in ["1.2.3-alpha", "1.2.3-beta", "1.2.3", "1.2.4",
++                  "1.2.4-alpha", "1.1.0", "1.2.2-rc.1"]:
++            self.assertEqual(r.contains(s), s in r)
++        v = Version.parse("1.2.3-beta")
++        self.assertTrue(r.contains(v))
++        v2 = Version.parse("1.2.4-alpha")
++        self.assertFalse(r.contains(v2))
++
++
++class MalformedRangeTests(unittest.TestCase):
++    """Malformed ranges raise ValueError (README: invalid version or
++    partial, an operator without a version, a stray '-'; comparators
++    take no space between the operator and the version)."""
++
++    INVALID_VERSIONS = [
++        "1.2.3.4",        # four parts
++        "01.2.3",         # leading zero
++        "1.2.01",         # leading zero in minor
++        "abc",            # not a version at all
++        "1.2.",           # dangling dot
++        ".1.2.3",         # leading dot
++        "1..2",           # missing part
++        "1,2,3",          # comma
++        "x.y.z",          # wildcard in a version-only position
++        "1.2.*.3",        # too many wildcard parts
++        "1.2.3-alpha..1", # empty prerelease identifier
++    ]
++
++    def test_invalid_versions_raise(self):
++        for text in self.INVALID_VERSIONS:
++            with self.assertRaises(ValueError, msg=text):
++                Range(text)
++
++    def test_operators_without_version_raise(self):
++        for text in [">", ">=", "<", "<=", "=", "~", "^"]:
++            with self.assertRaises(ValueError, msg=text):
++                Range(text)
++
++    def test_trailing_or_dangling_operator_raises(self):
++        for text in ["1.2.3 >", "1.2.3 >=", "^1.2.3 || >",
++                     ">1.2.3 <", "1.2.3 <1.2.4 >"]:
++            with self.assertRaises(ValueError, msg=text):
++                Range(text)
++
++    def test_space_between_operator_and_version_raises(self):
++        # README: no space between the operator and the version.
++        for text in [">= 1.2.3", "<= 1", "> 1.2.3", "< 2.0.0",
++                     "= 1.2.3", "~ 1.2.3", "^ 1.2.3"]:
++            with self.assertRaises(ValueError, msg=text):
++                Range(text)
++
++    def test_stray_hyphen_raises(self):
++        for text in ["1 - 2 - 3", "1.2.3 - 2.3.4 - 5", "1 -",
++                     "1.2.3 -", "- 1.2.3", "-"]:
++            with self.assertRaises(ValueError, msg=text):
++                Range(text)
++
++    def test_valid_ranges_do_not_raise(self):
++        # Guards against over-rejecting: the forms above must stay valid,
++        # and so must an empty range.
++        for text in ["", "1.2.3", ">=1.2.3 <2.0.0", "^1.2.0",
++                     "~1.2.3", "1.2.3 - 2.3.4", "^1.0.0 || >=3.0.0"]:
++            Range(text)  # must not raise
++
++
++class MaxMinSatisfyingTests(unittest.TestCase):
++    """max_satisfying / min_satisfying pick versions per README.md."""
++
++    def test_max_satisfying_returns_highest_in_range(self):
++        versions = ["0.5.0", "1.2.3", "1.9.9", "1.10.0", "1.2.4", "2.0.0"]
++        self.assertEqual(max_satisfying(versions, "^1.2.3"),
++                         Version.parse("1.10.0"))
++
++    def test_min_satisfying_returns_lowest_in_range(self):
++        versions = ["0.5.0", "1.2.3", "1.9.9", "1.10.0", "1.2.4", "2.0.0"]
++        self.assertEqual(min_satisfying(versions, ">=1.2.3 <2.0.0"),
++                         Version.parse("1.2.3"))
++
++    def test_return_value_is_a_version(self):
++        picked = max_satisfying(["1.2.3"], "1.2.3")
++        self.assertIsInstance(picked, Version)
++
++    def test_lower_bound_is_inclusive(self):
++        # >=1.2.3 must admit 1.2.3 itself (not 1.2.4).
++        self.assertEqual(min_satisfying(["1.2.2", "1.2.3", "1.2.4"],
++                                         ">=1.2.3"),
++                         Version.parse("1.2.3"))
++
++    def test_upper_bound_is_exclusive(self):
++        # <2.0.0 must exclude 2.0.0 itself.
++        self.assertEqual(max_satisfying(["1.9.9", "2.0.0"], "<2.0.0"),
++                         Version.parse("1.9.9"))
++
++    def test_returns_none_when_nothing_matches(self):
++        versions = ["1.0.0", "1.1.0", "1.2.0"]
++        self.assertIsNone(max_satisfying(versions, "^2.0.0"))
++        self.assertIsNone(min_satisfying(versions, "^2.0.0"))
++
++    def test_empty_iterable_returns_none(self):
++        self.assertIsNone(max_satisfying([], ">=1.0.0"))
++        self.assertIsNone(min_satisfying([], ">=1.0.0"))
++
++    def test_invalid_strings_are_skipped(self):
++        versions = ["abc", "", "not a version", "1.2.3"]
++        self.assertEqual(max_satisfying(versions, "^1.0.0"),
++                         Version.parse("1.2.3"))
++        self.assertEqual(min_satisfying(versions, "^1.0.0"),
++                         Version.parse("1.2.3"))
++
++    def test_all_invalid_strings_return_none(self):
++        self.assertIsNone(max_satisfying(["abc", ""], "^1.0.0"))
++        self.assertIsNone(min_satisfying(["abc", ""], "^1.0.0"))
++
++    def test_accepts_mixed_versions_and_strings(self):
++        versions = [Version.parse("1.5.0"), "1.0.0", Version.parse("1.2.0")]
++        self.assertEqual(max_satisfying(versions, ">=1.0.0 <2.0.0"),
++                         Version.parse("1.5.0"))
++        self.assertEqual(min_satisfying(versions, ">=1.0.0 <2.0.0"),
++                         Version.parse("1.0.0"))
++
++    def test_range_object_and_range_string_agree(self):
++        versions = ["1.2.3", "1.9.9", "2.0.0"]
++        self.assertEqual(max_satisfying(versions, Range("^1.2.0")),
++                         max_satisfying(versions, "^1.2.0"))
++        self.assertEqual(min_satisfying(versions, Range("^1.2.0")),
++                         min_satisfying(versions, "^1.2.0"))
++
++    def test_build_only_ties_first_wins(self):
++        # Several versions differing only in build are equal; the first
++        # one in the iterable must win, not the last or a sorted pick.
++        for order in (["1.2.3+a", "1.2.3+b", "1.2.3+c"],
++                      ["1.2.3+b", "1.2.3+a"]):
++            with self.subTest(order=order):
++                picked = max_satisfying(order, "=1.2.3")
++                self.assertEqual(str(picked), order[0])
++                picked = min_satisfying(order, "=1.2.3")
++                self.assertEqual(str(picked), order[0])
++
++    def test_build_tie_with_mixed_inputs_first_wins(self):
++        picked = max_satisfying([Version.parse("1.2.3+a"), "1.2.3+b"],
++                                "=1.2.3")
++        self.assertEqual(str(picked), "1.2.3+a")
++
++    def test_prerelease_rule_applies_to_picking(self):
++        # 1.2.3-beta is in '>=1.2.3-alpha' (same M.m.p, set carries a
++        # prerelease comparator); 2.0.0-rc.1 is outside the range.
++        versions = ["1.2.2", "1.2.3-beta", "1.2.4", "2.0.0-rc.1"]
++        self.assertEqual(max_satisfying(versions, ">=1.2.3-alpha <2.0.0"),
++                         Version.parse("1.2.4"))
++        self.assertEqual(min_satisfying(versions, ">=1.2.3-alpha <2.0.0"),
++                         Version.parse("1.2.3-beta"))
++
++
++if __name__ == "__main__":
++    unittest.main()
++
++

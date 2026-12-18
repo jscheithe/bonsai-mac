@@ -1,0 +1,75 @@
+$ sh "$PROBLEM_DIR/check/run.sh"
+(exit 1)
+
+FAIL CatalogTests.test_add_get_contains: ModuleNotFoundError: No module named 'shop'
+FAIL CatalogTests.test_bad_products: ModuleNotFoundError: No module named 'shop'
+FAIL CatalogTests.test_duplicate_sku: ModuleNotFoundError: No module named 'shop'
+FAIL CatalogTests.test_product_is_a_frozen_dataclass: ModuleNotFoundError: No module named 'shop'
+FAIL CatalogTests.test_unknown_product: ModuleNotFoundError: No module named 'shop'
+FAIL InventoryTests.test_add_stock: ModuleNotFoundError: No module named 'shop'
+FAIL InventoryTests.test_release_and_commit: ModuleNotFoundError: No module named 'shop'
+FAIL InventoryTests.test_release_or_commit_more_than_reserved: ModuleNotFoundError: No module named 'shop'
+FAIL InventoryTests.test_reserve_adds_up_repeated_skus: ModuleNotFoundError: No module named 'shop'
+FAIL InventoryTests.test_reserve_is_all_or_nothing: ModuleNotFoundError: No module named 'shop'
+FAIL InventoryTests.test_unknown_sku_is_empty: ModuleNotFoundError: No module named 'shop'
+FAIL OrderDeskTest.test_bad_rules: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_bulk_price: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_buy_x_get_y: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_cancel_releases_stock: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_invalid_transitions: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_largest_discount_wins: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_lifecycle_and_history: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_list_orders_by_status: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_out_of_stock_reserves_nothing: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_percent_rule_rounds_down: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_place_reserves_stock: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_products_are_validated: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_quote_dicts: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_quote_merges_repeated_skus_in_first_order: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_quote_rejects_bad_items: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_quote_without_rules: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderDeskTest.test_reset_forgets_everything: AssertionError: orderdesk.py is not built on the shop package yet
+FAIL OrderTests.test_cancel_releases_stock: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_every_change_is_saved_to_any_repository: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_failed_place_changes_nothing: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_ids_continue_after_the_highest_in_the_repository: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_ids_count_up: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_invalid_moves_change_nothing: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_pay_and_ship: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_place: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_statuses: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_the_service_reads_the_repository_every_time: ModuleNotFoundError: No module named 'shop'
+FAIL OrderTests.test_unknown_order: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_a_rule_written_elsewhere: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_bad_items: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_bad_rule_dicts: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_bulk_price: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_buy_x_get_y_free: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_discounts_are_clamped: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_largest_discount_wins: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_percent_off: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_quote_without_rules: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_repeated_skus_merge_in_first_order: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_rule_arguments_are_checked: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_rule_from_dict: ModuleNotFoundError: No module named 'shop'
+FAIL PricingTests.test_rules_given_to_the_constructor: ModuleNotFoundError: No module named 'shop'
+FAIL StorageTests.test_a_service_on_a_json_file_survives_a_restart: ModuleNotFoundError: No module named 'shop'
+FAIL StorageTests.test_in_memory: ModuleNotFoundError: No module named 'shop'
+FAIL StorageTests.test_in_memory_repositories_are_separate: ModuleNotFoundError: No module named 'shop'
+FAIL StorageTests.test_json_file: ModuleNotFoundError: No module named 'shop'
+FAIL StorageTests.test_json_missing_file_and_path_object: ModuleNotFoundError: No module named 'shop'
+FAIL StorageTests.test_json_round_trip_types: ModuleNotFoundError: No module named 'shop'
+FAIL StorageTests.test_two_json_repositories_on_one_file: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_abstract_bases: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_catalog_layer: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_error_classes: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_errors_imports_nothing_from_shop: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_every_module_imports: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_instances_share_no_state: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_inventory_layer: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_no_clock_of_its_own: FileNotFoundError: [Errno 2] No such file or directory: '<repo>/shop/errors.py'
+FAIL Structure.test_only_storage_touches_files: FileNotFoundError: [Errno 2] No such file or directory: '<repo>/shop/errors.py'
+FAIL Structure.test_orderdesk_is_a_thin_layer: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_orders_layer_does_not_import_storage: ModuleNotFoundError: No module named 'shop'
+FAIL Structure.test_pricing_layer: ModuleNotFoundError: No module named 'shop'
+shop tests: 0 passed, 71 failed

@@ -1,0 +1,30 @@
+$ make test >/dev/null && out=$(./test); printf '%s\n' "$out"; printf '%s\n' "$out" | grep -q '^Tests failed: 0$'
+(exit 1)
+
+################################################################################
+Running parson tests
+847 json_array_get_count(json_value_get_array(result)) == 4                  - FAILED
+849 json_array_get_number(json_value_get_array(result), 1) == 1              - FAILED
+850 json_array_get_number(json_value_get_array(result), 2) == 2              - FAILED
+851 json_array_get_number(json_value_get_array(result), 3) == 3              - FAILED
+857 json_array_get_count(json_value_get_array(result)) == 4                  - FAILED
+858 json_array_get_number(json_value_get_array(result), 0) == 1              - FAILED
+859 json_array_get_number(json_value_get_array(result), 1) == 5              - FAILED
+860 json_array_get_number(json_value_get_array(result), 2) == 2              - FAILED
+861 json_array_get_number(json_value_get_array(result), 3) == 3              - FAILED
+867 json_array_get_count(json_value_get_array(result)) == 4                  - FAILED
+868 json_array_get_number(json_value_get_array(result), 3) == 4              - FAILED
+874 json_array_get_count(json_value_get_array(result)) == 4                  - FAILED
+875 json_array_get_number(json_value_get_array(result), 3) == 4              - FAILED
+881 json_array_get_count(json_value_get_array(result)) == 2                  - FAILED
+882 json_array_get_number(json_value_get_array(result), 0) == 1              - FAILED
+883 json_array_get_number(json_value_get_array(result), 1) == 2              - FAILED
+927 json_object_get_number(json_value_get_object(result), "k") == 1          - FAILED
+929 json_object_get_number(json_value_get_object(result), "k") == 1          - FAILED
+936 json_array_get_count(json_value_get_array(result)) == 5                  - FAILED
+937 json_array_get_number(json_value_get_array(result), 1) == 5              - FAILED
+938 json_array_get_number(json_value_get_array(result), 4) == 9              - FAILED
+Testing failing allocations: OK (tested 536 failing allocations)
+Tests failed: 21
+Tests passed: 487
+################################################################################

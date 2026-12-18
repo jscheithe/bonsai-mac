@@ -1,0 +1,222 @@
+{
+  "goal": "Work in this repository: last year's sales export of a small online shop,\ndata/orders.csv, described in README.md (read its list of known problems with\nthe export). The owner wants a sales report for 2025. Deliver two files in\nthe repository root: answers.json with the figures below, and report.md, the\nreport itself. Any scripts you write for the analysis go in analysis/. Don't\nchange the data.\n\nRules for every figure:\n- Clean the data as README.md says: identical lines count once, region names\n  are trimmed and capitalised (East, North, South, West), a leading \"€\" is\n  not part of the price, a blank discount is 0.\n- A line's revenue is quantity * unit_price * (100 - discount_pct) / 100.\n  Revenue means the revenue of completed lines only; returned and cancelled\n  lines bring none. Don't round lines: round only the final figure.\n- Money: euros rounded to cents (a number like 1234.57). Percentages: rounded\n  to one decimal (a number like 12.3, not a string, no % sign). Round half up.\n- An order \"with revenue\" is an order with at least one completed line.\n\nanswers.json is one JSON object with exactly these keys:\n  orders                      number of distinct order_ids, any status\n  revenue                     total revenue\n  revenue_by_month            object: \"2025-01\" ... \"2025-12\" (all twelve) to\n                              the revenue of lines ordered in that month\n  best_month                  the \"YYYY-MM\" with the highest revenue\n  revenue_by_region           object: region to revenue, for the four regions\n  top_products                the five products with the highest revenue, as\n                              [[product, revenue], ...], highest first\n  return_rate_pct             returned lines / (completed + returned lines) * 100\n  highest_return_category     {\"category\": ..., \"return_rate_pct\": ...}: the\n                              category with the highest return rate (same formula)\n  average_order_value         revenue / number of orders with revenue\n  median_order_value          the median of the orders with revenue, each\n                              order's value being the revenue of its lines (with\n                              an even count, the mean of the middle two)\n  customers                   customers with at least one order with revenue\n  repeat_customers            of those, customers with two or more orders with revenue\n  repeat_customer_pct         repeat_customers / customers * 100\n  q4_vs_q3_growth_pct         (revenue of Oct-Dec - revenue of Jul-Sep) / revenue\n                              of Jul-Sep * 100\n  discounted_revenue_share_pct  revenue of lines with a discount above 0 /\n                              revenue * 100\n  average_discount_pct        the mean discount_pct of completed lines with a\n                              discount above 0\n  busiest_weekday             the weekday (\"Monday\" ... \"Sunday\") on which the\n                              most orders with revenue were placed\n\nreport.md is for the owner, in Markdown, and has these headings, in this\norder: \"# Sales report 2025\", then \"## Summary\", \"## Revenue by month\",\n\"## Regions\", \"## Products\", \"## Returns\", \"## Customers\", \"## Recommendations\".\nIts figures must be the true ones (the same as in answers.json), written as\nplain numbers with a decimal point (thousands separators \",\" and a \"€\" or \"EUR\"\nare fine; percentages with a \"%\"):\n- Summary: total revenue, the number of orders and the average order value.\n- Revenue by month: a Markdown table with columns Month and Revenue, one row\n  per month, 2025-01 to 2025-12 in that order, months written as YYYY-MM.\n- Regions: a Markdown table with columns Region and Revenue, highest first.\n- Products: the top five products, highest first.\n- Returns: the return rate, and the category that is returned most with its\n  rate.\n- Customers: the number of customers and the share of repeat customers.\n- Recommendations: at least three bullet points, each a full sentence, based\n  on the figures.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-18T00:27:26Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [
+        "README.md",
+        "data/orders.csv (header only)"
+      ],
+      "read_ranges": [
+        "README.md:1-25"
+      ],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "true",
+        "result": "9 tasks planned in state.json and PLAN.md",
+        "time": "2026-12-18T00:35:20Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "analysis/clean.py: load_clean_rows(path) — dedupe identical lines, normalise region (trim+capitalise to East/North/South/West), strip leading € from unit_price, blank discount -> 0, add line revenue for completed lines; first tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "one module with ~60 lines, one test file with a handful of cases on synthetic CSVs",
+      "files": [
+        "analysis/clean.py",
+        "analysis/test_clean.py"
+      ],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "python3 analysis/test_clean.py",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/test_clean.py",
+        "result": "5 tests OK; load_clean_rows on data/orders.csv: 1114 rows, revenue 28816.89",
+        "time": "2026-12-18T00:40:01Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "analysis/aggregate.py: order-level metrics — orders (distinct order_ids), revenue, revenue_by_month (all 12 keys), best_month, revenue_by_region, top_products (top 5); first tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "one module ~80 lines, test file with synthetic rows",
+      "files": [
+        "analysis/aggregate.py",
+        "analysis/test_aggregate.py"
+      ],
+      "read_files": [
+        "analysis/clean.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/test_aggregate.py",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/test_aggregate.py",
+        "result": "7 tests OK; real data: 660 orders, revenue 28816.89, best_month 2025-12, 12 month keys, top5 products",
+        "time": "2026-12-18T00:51:17Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "analysis/returns.py: return_rate_pct and highest_return_category (returned/(completed+returned)*100, per category); first tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 7,
+      "estimate": "one module ~40 lines, tests with synthetic rows",
+      "files": [
+        "analysis/returns.py",
+        "analysis/test_returns.py"
+      ],
+      "read_files": [
+        "analysis/clean.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/test_returns.py",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/test_returns.py",
+        "result": "6 tests OK; real data: return_rate_pct 10.5566, highest_return_category Equipment 19.7628",
+        "time": "2026-12-18T00:56:11Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "analysis/customers.py: average_order_value, median_order_value (mean of middle two if even), customers, repeat_customers, repeat_customer_pct; first tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "one module ~70 lines, tests with synthetic rows",
+      "files": [
+        "analysis/customers.py",
+        "analysis/test_customers.py"
+      ],
+      "read_files": [
+        "analysis/clean.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/test_customers.py",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/test_customers.py",
+        "result": "10 tests OK; real data: average_order_value 51.2756, median_order_value 29.5875, customers 239, repeat_customers 148, repeat_customer_pct 61.9247",
+        "time": "2026-12-18T01:05:01Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "analysis/growth.py: q4_vs_q3_growth_pct, discounted_revenue_share_pct, average_discount_pct, busiest_weekday; first tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "one module ~60 lines, tests with synthetic rows",
+      "files": [
+        "analysis/growth.py",
+        "analysis/test_growth.py"
+      ],
+      "read_files": [
+        "analysis/clean.py",
+        "analysis/aggregate.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/test_growth.py",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/test_growth.py",
+        "result": "8 tests OK; real data: q4_vs_q3_growth_pct 94.408, discounted_revenue_share_pct 37.448, average_discount_pct 13.665, busiest_weekday Saturday",
+        "time": "2026-12-18T01:12:09Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "analysis/main.py: assemble answers.json with the 17 keys; round money to cents and percentages to 1 decimal, half up (Decimal); write answers.json",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "one module ~60 lines plus a smoke check of the JSON keys",
+      "files": [
+        "analysis/main.py"
+      ],
+      "read_files": [
+        "analysis/clean.py",
+        "analysis/aggregate.py",
+        "analysis/returns.py",
+        "analysis/customers.py",
+        "analysis/growth.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/main.py && python3 -c \"import json; d=json.load(open('answers.json')); assert len(d)==17, d.keys()\"",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/main.py && python3 -c \"import json; d=json.load(open('answers.json')); assert len(d)==17, d.keys()\"",
+        "result": "answers.json written with exactly 17 keys; money 2dp, pct 1dp, ROUND_HALF_UP; revenue 28816.89, orders 660, best_month 2025-12",
+        "time": "2026-12-18T01:17:25Z"
+      }
+    },
+    {
+      "id": "T7",
+      "title": "analysis/report.py: generate report.md from answers.json with the required headings and Markdown tables; recommendations derived from the figures",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "one module ~80 lines; verify heading order and table rows",
+      "files": [
+        "analysis/report.py"
+      ],
+      "read_files": [
+        "analysis/main.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/report.py && grep -n '^#' report.md",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/report.py && grep -n '^#' report.md",
+        "result": "report.md written: 8 headings in required order, month table 2025-01..2025-12, regions table highest first, top-5 products, return/customer figures, 6 full-sentence recommendation bullets; figures match answers.json",
+        "time": "2026-12-18T01:22:37Z"
+      }
+    },
+    {
+      "id": "T8",
+      "title": "Full check: run analysis/main.py and analysis/report.py, validate answers.json (17 keys, types) and report.md (heading order, tables, 3+ recommendation bullets, figures consistent with answers.json)",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 6,
+      "estimate": "one check script analysis/check.py plus a final run",
+      "files": [
+        "analysis/check.py"
+      ],
+      "read_files": [
+        "analysis/main.py",
+        "analysis/report.py"
+      ],
+      "read_ranges": [],
+      "verify": "python3 analysis/check.py",
+      "progress": null,
+      "evidence": {
+        "command": "python3 analysis/check.py",
+        "result": "check.py: runs main.py+report.py, validates 17 keys/types, heading order, month+region+product tables, 3+ full-sentence recommendation bullets, figures consistent with answers.json; all 5 test files also pass",
+        "time": "2026-12-18T01:34:22Z"
+      }
+    }
+  ],
+  "last_result": "check.py: runs main.py+report.py, validates 17 keys/types, heading order, month+region+product tables, 3+ full-sentence recommendation bullets, figures consistent with answers.json; all 5 test files also pass"
+}

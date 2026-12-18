@@ -1,0 +1,60 @@
+ccdf46e 23:34 bonsai: #02 T1 smoke: Version.parse accepts valid forms
+
+ tests/test_semver.py | 54 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 54 insertions(+)
+f45c460 23:39 bonsai: #03 T2 Version.parse rejects bad input
+
+ tests/test_semver.py | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+e639447 23:45 bonsai: #04 T3 Version constructor validation, str round-trip, identifie
+
+ tests/test_semver.py | 73 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 73 insertions(+)
+09c4874 23:50 bonsai: #05 T4 precedence: numbers and the full prerelease ordering chai
+
+ tests/test_semver.py | 76 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 76 insertions(+)
+76d079a 23:58 bonsai: #06 T5 build metadata ignored; comparison with strings and other
+
+ tests/test_semver.py | 72 +++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 71 insertions(+), 1 deletion(-)
+acd59c2 00:06 bonsai: #07 T6 bump: major/minor/patch/prerelease and ValueError
+
+ tests/test_semver.py | 87 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 87 insertions(+)
+e496b39 00:13 bonsai: #08 T7 equality-style comparators and partial versions (=V, bare
+
+ tests/test_semver.py | 65 +++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 64 insertions(+), 1 deletion(-)
+d8d8fdd 00:20 bonsai: #09 T8 relational comparators with partial versions and wildcard
+
+ tests/test_semver.py | 89 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 89 insertions(+)
+adde4c3 00:27 bonsai: #10 T9 tilde ranges
+
+ tests/test_semver.py | 51 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 51 insertions(+)
+2f5570f 00:34 bonsai: #11 T10 caret ranges: leftmost-non-zero rule
+
+ tests/test_semver.py | 76 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 76 insertions(+)
+7924615 00:41 bonsai: #12 T11 hyphen ranges A - B
+
+ tests/test_semver.py | 53 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 53 insertions(+)
+b7f6136 00:51 bonsai: #13 T12 range sets, || union, empty range, contains/in API
+
+ tests/test_semver.py | 89 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 89 insertions(+)
+f7a6805 01:02 bonsai: #14 T13 the prerelease rule inside comparator sets
+
+ tests/test_semver.py | 79 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 79 insertions(+)
+eafe9b3 01:10 bonsai: #15 T14 malformed ranges raise ValueError
+
+ tests/test_semver.py | 56 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+7aa346c 01:21 bonsai: #16 T15 max_satisfying and min_satisfying
+
+ tests/test_semver.py | 90 +++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 89 insertions(+), 1 deletion(-)

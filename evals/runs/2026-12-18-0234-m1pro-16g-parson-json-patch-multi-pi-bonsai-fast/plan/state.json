@@ -1,0 +1,328 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nAdd RFC 6901 JSON Pointer lookup and RFC 6902 JSON Patch to the public API.\nDeclare both in parson.h and implement them in parson.c:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  JSON_Value *json_value_patch(const JSON_Value *document, const JSON_Value *patch);\n\nJSON Pointer (json_value_get_pointer):\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\".\n  \"-\" is invalid here.\n- Returns a borrowed pointer into root, or NULL if root or pointer is NULL, or the\n  path is missing, malformed, or traversal reaches a scalar.\n\nJSON Patch (json_value_patch):\n- Returns a NEW value: a deep copy of document with every operation of patch\n  applied in order. The caller owns the result. document is never modified.\n- Returns NULL if document or patch is NULL, patch is not an array, any operation\n  is invalid, or any operation fails. A failed patch has no effect at all.\n- Each operation is an object with string members \"op\" and \"path\". Members that\n  are not used by the operation are ignored. An operation is invalid if \"op\" or\n  \"path\" is missing or not a string, if op is unknown, if \"value\" is missing for\n  add/replace/test, or if \"from\" is missing or not a string for move/copy.\n- \"add\": if path is \"\", the result becomes a copy of value.\n  Otherwise the parent of the target must exist and be an object or an array.\n  For an object, the member is added or replaced. For an array, the last token is\n  an index from 0 to the array length (inclusive; equal to the length appends) or\n  \"-\" (appends); the value is inserted there and later elements shift right.\n  A larger index, a leading zero or a non-numeric token fails.\n- \"remove\": the target must exist; it is removed (array elements shift left).\n  Removing \"\" fails.\n- \"replace\": the target must exist; its value is replaced. path \"\"\n  replaces the whole document.\n- \"move\": the value at from must exist. It is removed from there and\n  added at path (with \"add\" semantics). from equal to path is a no-op. Moving a\n  value into one of its own children (from is a proper prefix of path, token by\n  token) fails.\n- \"copy\": the value at from must exist; a deep copy of it is added\n  at path (with \"add\" semantics).\n- \"test\": the target must exist and be equal to value according to\n  json_value_equals; otherwise the whole patch fails.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan naming the functions you will add.\n2. Implement, then add tests to tests.c covering every operation, the error cases\n   above, escapes, array insertion and append, and that document is unchanged.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about.",
+  "status": "in_progress",
+  "next_task_id": "T4",
+  "created": "2026-12-18T01:34:48Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "",
+        "result": "10 tasks (T1-T10) written to state.json and PLAN.md: T1 get_pointer impl + first tests, T2 pointer test group, T3 patch core + validation, T4 add, T5 remove, T6 replace, T7 move, T8 copy, T9 test op, T10 full check",
+        "time": "2026-12-18T01:53:30Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "declare json_value_get_pointer + json_value_patch in parson.h; implement json_value_get_pointer (token splitting, ~0/~1 escapes, object traversal, array index rules); first test group test_suite_13, registered in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "read ~200 lines of parson.c, ~100 lines of parson.h, one new public function + static helpers, one test group in tests.c",
+      "files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.h:130-230",
+        "parson.c:1560-1730",
+        "tests.c:35-150",
+        "tests.c:150-200"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "388 passed, 0 failed; full make (test+testcpp+test_hash_collisions) green; C89/pedantic clean",
+        "time": "2026-12-18T02:53:34Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "complete pointer tests: nested paths, empty key, ~0/~1 escapes, invalid escapes, leading zeros, \"-\" index, out-of-range, scalar traversal, NULL args",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "extend test_suite_13 in tests.c with ~20 TEST cases against the implemented get_pointer",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:150-200"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "413 passed, 0 failed; full make (test+testcpp+test_hash_collisions) green; C89/pedantic clean",
+        "time": "2026-12-18T03:08:28Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "implement json_value_patch core: deep copy of document, operation validation (NULL args, patch not an array, missing/non-string op or path, unknown op, missing value for add/replace/test, missing/non-string from for move/copy), atomic failure (NULL + freed copy, document untouched); first test group test_suite_14, registered in main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "read ~150 lines of parson.c (deep_copy/equals), one new public function + static op validators, one test group in tests.c",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:1717-1780",
+        "parson.c:2378-2430",
+        "tests.c:200-260"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "448 passed, 0 failed; full make (test+testcpp+test_hash_collisions) green; C89/pedantic clean",
+        "time": "2026-12-18T03:43:13Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "patch \"add\" operation (impl): object member add/replace; array insert at index (0..len, len appends, \"-\" appends, shift right) via static json_array_insert_at; path \"\" makes result a copy of value; failing index (larger, leading zero, non-numeric) -> NULL",
+      "status": "in_progress",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "one static helper + add op branch in json_value_apply_op (parson.c); verified standalone",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:1960-2110",
+        "parson.c:1805-1865",
+        "tests.c:747-950"
+      ],
+      "verify": "make test",
+      "progress": {
+        "time": "2026-12-18T07:42:31Z",
+        "done": [
+          "verified add-op impl on disk (json_array_insert_at at parson.c:1966",
+          "add op in json_value_apply_op at parson.c:1994-2099: object add/replace",
+          "array insert 0..len/append",
+          "'-' append",
+          "failing index -> NULL",
+          "path empty -> deep copy of value)",
+          "verified 21 make test failures are all test-assertion bugs in tests.c (get_array/get_number on object result)",
+          "not impl bugs"
+        ],
+        "remaining": [
+          "T4b: fix 21 broken assertions in tests.c lines 847-851",
+          "857-861",
+          "867-868",
+          "874-875",
+          "881-883",
+          "927-929",
+          "936-938",
+          "run make test",
+          "mark T4 done once green"
+        ],
+        "files_changed": [
+          "parson.c",
+          "tests.c"
+        ],
+        "last_command": "make test",
+        "result": "failing: 487 passed, 21 failed — all 21 are broken test assertions in tests.c add-op tests (json_value_get_array on object result); impl verified correct standalone",
+        "next_action": "T4b: fix the 21 broken test_suite_14 add-op assertions in tests.c (all call json_value_get_array(result)/json_object_get_number(json_value_get_object(result),...) on the object result; must traverse via json_object_get_value(json_value_get_object(result), \"b\") for array checks at lines 847-851, 857-861, 867-868, 874-875 and via \"d\" at 881-883, 936-938; \"k\" checks at 927-929 must go through json_object_get_value(result, \"d\") via json_object_get_number(json_object_get_value(json_value_get_object(result), \"d\"), \"k\"); then run make test and if green mark T4 done (impl already complete: json_array_insert_at parson.c:1966 + add op in json_value_apply_op parson.c:1994-2099, verified standalone correct)",
+        "read_ranges": [
+          "parson.c:1960-2110",
+          "parson.c:1805-1865",
+          "tests.c:747-950"
+        ]
+      },
+      "next_action": "T4b: fix the 21 broken test_suite_14 add-op assertions in tests.c (all call json_value_get_array(result)/json_object_get_number(json_value_get_object(result),...) on the object result; must traverse via json_object_get_value(json_value_get_object(result), \"b\") for array checks at lines 847-851, 857-861, 867-868, 874-875 and via \"d\" at 881-883, 936-938; \"k\" checks at 927-929 must go through json_object_get_value(result, \"d\") via json_object_get_number(json_object_get_value(json_value_get_object(result), \"d\"), \"k\"); then run make test and if green mark T4 done (impl already complete: json_array_insert_at parson.c:1966 + add op in json_value_apply_op parson.c:1994-2099, verified standalone correct)",
+      "evidence": {
+        "command": "standalone dbg build (tmp/dbg.c, dbg2.c) + make test (21 failures all in tests.c assertions)",
+        "result": "add op impl verified correct: insert@0/@1/@3/@- shift/append, empty path copy, /d add, multi adds, failing indices (4, 01, x, -1, 1.5), missing/scalar/array-parent all NULL; document unchanged",
+        "time": "2026-12-18T05:45:00Z"
+      }
+    },
+    {
+      "id": "T4b",
+      "title": "fix broken test_suite_14 add-op assertions (json_value_get_array on object result -> traverse \"b\"/\"d\"; \"k\" check via \"d\") and run make test",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "edit ~17 TEST lines in tests.c (847-851, 857-861, 867-868, 874-875, 881-883, 927-929, 936-938); make test",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c"
+      ],
+      "read_ranges": [
+        "tests.c:840-945"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T5",
+      "title": "patch \"remove\" operation: target must exist (object via json_object_dotremove, array via json_array_remove, shift left), removing \"\" fails; tests",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one static apply function in parson.c, extend test_suite_14",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:648-727",
+        "tests.c:260-320"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T6",
+      "title": "patch \"replace\" operation: target must exist (object member, array element via json_array_replace_value), path \"\" replaces whole document with copy of value; tests",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one static apply function in parson.c, extend test_suite_14",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:648-780",
+        "tests.c:320-380"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T7",
+      "title": "patch \"move\" operation: from must exist, remove from there and add at path (add semantics), from == path no-op, moving into own child (from proper prefix of path) fails; tests",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one static apply function in parson.c, extend test_suite_14",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:1560-1620",
+        "tests.c:380-440"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T8",
+      "title": "patch \"copy\" operation: from must exist, deep copy of it added at path (add semantics); tests",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one static apply function in parson.c, extend test_suite_14",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:1717-1780",
+        "tests.c:440-500"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T9",
+      "title": "patch \"test\" operation: target must exist and equal value per json_value_equals, else whole patch fails; tests",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "one static apply function in parson.c, extend test_suite_14",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.c:2378-2430",
+        "tests.c:500-560"
+      ],
+      "read_files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "verify": "make test",
+      "progress": null
+    },
+    {
+      "id": "T10",
+      "title": "final pass: verify every op and edge case from the goal is covered (escapes in patch paths, array insertion/append, document unchanged across all ops, NULL handling), fix any gaps, run full check",
+      "status": "pending",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "review test_suite_13/14, add missing assertions if any, run make (test + testcpp + hash collisions)",
+      "files": [
+        "tests.c"
+      ],
+      "read_files": [
+        "tests.c",
+        "parson.c"
+      ],
+      "read_ranges": [
+        "tests.c:200-700"
+      ],
+      "verify": "make",
+      "progress": null
+    }
+  ],
+  "last_result": "failing: 487 passed, 21 failed — all 21 are broken test assertions in tests.c add-op tests (json_value_get_array on object result); impl verified correct standalone"
+}
