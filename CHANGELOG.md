@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A task whose checkpoint names another unfinished task as its next step
+  ("T4b: fix the tests") waits for it: the loop runs that task first, then
+  goes back. In the json-patch run of 2026-12-18 the re-plan kept T4 (verify
+  `make test`) and moved the fix for its 21 broken test assertions to T4b;
+  the next two sessions on T4 would not do T4b's work, could not mark T4
+  done, changed nothing, and the run stopped after 6 h with 4 of 12 tasks
+  done. The re-plan prompt now also asks for the parts of a split in an
+  order where each part's verify can pass without the parts after it.
 - A tool call that runs over 10 minutes ends the session (Pi), and the next
   session on the task is told which command hung and to give such commands a
   timeout. Pi's bash has no timeout of its own: on 2026-12-17 a recursive CTE

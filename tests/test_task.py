@@ -433,6 +433,22 @@ class TaskLoopTests(IsolatedTest):
         recs = [json.loads(l) for l in (self.project / ".bonsai/logs/iterations.jsonl").read_text().splitlines()]
         self.assertEqual([r["replan"] for r in recs], [False, False, False, False, True, False, False])
 
+    def test_a_task_that_hands_over_to_its_split_runs_it_first(self):
+        # json-patch 2026-12-18-0234: the re-plan moved T1's failing tests to T1b and left T1
+        # "next: T1b …"; the run went to T1 twice more and stopped.
+        add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
+        self.script(step(f"{add} T1 T1b T2", "bonsai checkpoint --task T0 --status done"),
+                    step("bonsai checkpoint --task T1 --next 'T1b: fix the tests, then make test'"),
+                    step("bonsai checkpoint --task T1b --status done"),
+                    step("bonsai checkpoint --task T1 --status done"),
+                    step("bonsai checkpoint --task T2 --status done"))
+        rc, out = self.run_task("Build it")
+        self.assertEqual(rc, 0, out)
+        runs = self.kilo_runs()
+        self.assertEqual(len(runs), 5)
+        self.assertIn("This session's task: T1b", runs[2][-1])
+        self.assertIn("This session's task: T1 ", runs[3][-1])
+
     def test_a_task_done_in_its_third_session_needs_no_replan(self):
         add = f"{sys.executable} {self.tmp / 'add_tasks.py'}"
         self.script(step(f"{add} T1 T2", "bonsai checkpoint --task T0 --status done"),

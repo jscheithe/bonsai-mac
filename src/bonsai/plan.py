@@ -315,15 +315,30 @@ class Plan:
 
     @classmethod
     def next_task(cls, state: dict) -> Task | None:
-        """The task the next session works on: in_progress first, then the first pending."""
+        """The task the next session works on: in_progress first, then the first pending.
+
+        An in_progress task whose checkpoint names another unfinished task as
+        its next step ("T4b: fix the tests") hands over to that task: it waits for it. Without
+        this, json-patch 2026-12-18-0234 deadlocked: the re-plan kept T4 (verify `make test`)
+        and moved the fix for its failing tests to T4b, and the next two sessions on T4
+        would not do T4b's work, could not mark T4 done, and changed nothing."""
         tasks = cls.tasks(state)
         for t in tasks:
             if t.status == "in_progress":
-                return t
+                return cls._handoff(t, tasks) or t
         for t in tasks:
             if t.status == "pending":
                 return t
         return None
+
+    @staticmethod
+    def _handoff(task: Task, tasks: list[Task]) -> Task | None:
+        """The unfinished task that `task`'s next action starts with, if any."""
+        nxt = str(task.raw.get("next_action") or (task.raw.get("progress") or {}).get("next_action") or "")
+        m = re.match(r"\s*([A-Za-z]+\d+[a-z]*)\b", nxt)
+        if not m or m.group(1) == task.id:
+            return None
+        return next((t for t in tasks if t.id == m.group(1) and t.status in ("pending", "in_progress")), None)
 
     @classmethod
     def overall_status(cls, state: dict) -> str:

@@ -38,6 +38,21 @@ class PlanTests(IsolatedTest):
         state["tasks"][3]["status"] = "done"
         self.assertEqual(Plan.next_task(state).id, "T2")
 
+    def test_a_task_that_hands_over_waits_for_that_task(self):
+        # json-patch 2026-12-18-0234: T4 stayed in progress with "T4b: fix the tests" as its
+        # next step, and every session went to T4 again, which would not do T4b's work.
+        state = add_tasks(self.plan, ("T4", "in_progress"), ("T4b", "pending"), ("T5", "pending"))
+        state["tasks"][1]["next_action"] = "T4b: fix the broken add-op assertions, then make test"
+        self.assertEqual(Plan.next_task(state).id, "T4b")
+        state["tasks"][2]["status"] = "in_progress"      # T4b filled its context: still T4b
+        self.assertEqual(Plan.next_task(state).id, "T4b")
+        state["tasks"][2]["status"] = "done"             # T4b done: back to T4 for its verify
+        self.assertEqual(Plan.next_task(state).id, "T4")
+        for own in ("T4: rerun make test", "rerun make test after T4b", "Tidy up"):
+            state["tasks"][2]["status"] = "pending"
+            state["tasks"][1]["next_action"] = own
+            self.assertEqual(Plan.next_task(state).id, "T4", own)
+
     def test_normalize_fixes_stale_next_task_id(self):
         # A bug in earlier versions: T0 finished but next_task_id still said T0,
         # so the next session was named after T0 again.

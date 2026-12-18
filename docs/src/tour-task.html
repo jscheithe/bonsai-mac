@@ -93,7 +93,8 @@ the registry entry removed and <code>caffeinate</code> stopped.</p>
   <li><strong>Context full again?</strong> If the context guard ended the session and the task isn't done, count it.
     When the same task has filled the context [[task.CONTEXT_FULL_REPLAN]] times in a row, its next session only
     re-plans it ([[task.replan_message]]): run its verify command, mark it done if that passes (the rest becomes new
-    tasks), otherwise split it, without editing source files. In the December runs every task that filled its
+    tasks), otherwise split it, without editing source files. A task whose checkpoint names another task as its next step
+    (<code>T4b: fix the tests</code>) waits: that task runs first ([[plan.Plan.next_task]]). In the December runs every task that filled its
     context twice had passed its check or found a bug, and filled it a third time. If the task fills the context as
     often again after its re-plan, the run stops (exit 2) so you can split it by hand.
     Sessions that end by themselves count too: a task still not done after [[task.TASK_SESSIONS_REPLAN]] sessions

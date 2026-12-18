@@ -113,7 +113,12 @@ def replan_message(task: Task, why: str = "") -> str:
 
     Known limitation: Bonsai 2.5 keeps checking instead. Of 2 re-plan sessions, one marked its
     task done after 50 minutes of checks, the other debugged until its context was full and
-    changed nothing (check round for 0.6.0)."""
+    changed nothing (check round for 0.6.0).
+
+    A split that moves the fix for a failing verify to a later task leaves the task waiting for
+    it: in json-patch 2026-12-18-0234 T4 kept `make test` and T4b got the broken tests it ran,
+    and two sessions on T4 changed nothing. Hence the order rule; Plan.next_task also runs
+    the task a checkpoint hands over to first."""
     tid = task.id
     why = why or f"filled its context {CONTEXT_FULL_REPLAN} sessions in a row"
     return (f"Continue the plan in .bonsai/. This session re-plans {tid} — {task.title}. {tid} {why}; "
@@ -123,7 +128,8 @@ def replan_message(task: Task, why: str = "") -> str:
             f"passes, add what is left of {tid} as new tasks right after it, then mark {tid} done with "
             f"`bonsai checkpoint --task {tid} --status done`. If it fails, split {tid}: keep {tid} for the "
             f"part that is nearly finished, with a checkpoint whose --next names the exact next step, and "
-            f"add the rest as {tid}b, {tid}c … right after it, each with its own verify command. Then stop.")
+            f"add the rest as {tid}b, {tid}c … right after it, each with its own verify command, in an order "
+            f"where each part's verify can pass without the parts after it ({tid} runs first). Then stop.")
 
 
 class OneTaskGuard:
