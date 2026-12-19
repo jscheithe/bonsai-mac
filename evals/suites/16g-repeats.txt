@@ -1,0 +1,42 @@
+# Second samples for the showdown cells where one run decides the most. In
+# order: stop whenever you like, each finished run counts on its own. One run
+# is one sample (AGENTS.md); these turn the cells that look odd or that the
+# write-up leans on into two. Needs Pi, and the same Mac state as the showdown:
+# reboot first, keep other apps closed.
+#
+# Start or continue:  bonsai eval run 16g-repeats
+# Progress:           bonsai eval list 16g-repeats
+#
+# The lines name the model's profile, so one pass runs both models. About
+# 11.5 h in all if run to the end (showdown times; the limits allow more).
+
+# 1. Qwen4 on orderdesk-refactor (~2.7 h): the one problem where Qwen4 wrote
+#    more tokens than Bonsai (98K vs 83K) and took 18 sessions to Bonsai's 9;
+#    one constructor signature that drifted between sessions failed 18 of 71
+#    hidden tests. Planning style or a bad night?
+orderdesk-refactor -p qwen4:fast --harness pi --max-minutes 480
+
+# 2. Qwen4 on parson-json-patch (~4.1 h): its two runs on nearly the same setup
+#    wrote 82K tokens in 1.8 h (15 Dec) and 154K in 4.1 h (showdown). Bonsai's
+#    three runs agree (155-176K). A third run says whether Qwen4 needs half
+#    Bonsai's tokens on the hard problem or about as many.
+parson-json-patch -p qwen4:fast --harness pi --max-minutes 720
+
+# 3. Qwen4 on sqlite-reports (~1.1 h): its one finished run came after four
+#    interrupted starts and wrote 28K tokens to Bonsai's 72K, the widest gap of
+#    any problem, with less reasoning than in any other run (74%).
+sqlite-reports -p qwen4:fast --harness pi --max-minutes 480
+
+# 4. Bonsai on sales-report (~2.0 h): 69K tokens here, 41K on the older Q2_0
+#    file; the Bonsai/Qwen4 token ratio on this problem rests on it.
+sales-report -p bonsai:fast --harness pi --max-minutes 480
+
+# 5. The vague prompt on both (~2.2 h): how each model reads an underspecified
+#    job varies most from run to run; one sample each so far.
+ledger-import-vague -p qwen4:fast --harness pi --max-minutes 240
+ledger-import-vague -p bonsai:fast --harness pi --max-minutes 240
+
+# 6. Cheap filler (~20 min): Qwen4's single session on sales-report stopped
+#    at 14/25 while Bonsai's passed; the only single-session cell where Qwen4
+#    lost.
+sales-report --mode single -p qwen4:fast --harness pi --no-compact --max-minutes 240

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New suite `16g-repeats`: second samples for the showdown cells where one
+  run decides the most, in order of how much they tell, so a pass can stop
+  anywhere. Its lines name each model's profile (`-p qwen4:fast`), so one
+  pass runs both models.
 - A task whose checkpoint names another unfinished task as its next step
   ("T4b: fix the tests") waits for it: the loop runs that task first, then
   goes back. In the json-patch run of 2026-12-18 the re-plan kept T4 (verify

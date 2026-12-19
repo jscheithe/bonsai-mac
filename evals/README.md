@@ -144,6 +144,7 @@ repeat its lines: another pass is the repeat.
 | `16g-single-session` | on jobs that fit one window, how far does one session get, and how much faster is it than the loop? The easy problem and `16g-variety`'s four, one session each on the same profile. | 5–6 h (20) |
 | `16g-vague-prompt` | how much of what a user expects does the agent do when the prompt doesn't say it? `ledger-import-vague` on the task default. | at most 4 h |
 | `16g-hard` | how far does the loop carry a job larger than one window? The hard problem and the Python architecture problem on the task default. | 10–11 h (20) |
+| `16g-repeats` | second samples for the Bonsai vs Qwen4 showdown, most telling first: Qwen4's orderdesk-refactor, json-patch and sqlite-reports, Bonsai's sales-report, the vague prompt on both. Lines name the model, so one pass runs both. Stop whenever you like. | about 11.5 h (35) |
 | `cloud-qwen3.8-27b` | what does the ternary compression cost? The full-precision model Bonsai 2.5 compresses, on the three parson problems. | |
 | `cloud-ternary-bonsai-2-27b` | what did Bonsai 2 → 2.5 improve? | |
 | `cloud-deepseek-v4.1-flash-1017` | how far does the same setup get with a much larger, inexpensive model? | |
