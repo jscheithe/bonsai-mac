@@ -1,0 +1,17 @@
+0.00.101.349 I srv  llama_server: initializing ...
+0.00.101.360 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.104.252 I srv    load_model: loading model '~/.local/share/bonsai/models/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf'
+0.03.565.586 I cmn          init: llama threadpool init, n_threads = 6
+0.03.920.358 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 49152, kv_unified = 'false'
+0.03.921.394 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.03.926.166 I srv          init: chat template supports preserving reasoning, consider enabling it via --reasoning-preserve
+0.03.926.321 I srv  server_run_i: model loaded
+0.03.926.327 I srv  server_on_li: listening on http://127.0.0.1:10001
+[INFO] <bonsai-fast> Health check passed on http://127.0.0.1:10001/health
+0.04.266.963 W srv    operator(): unauthorized: Invalid API Key
+0.04.279.116 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.04.280.048 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.06.497.715 I slot print_timing: id  0 | task 0 | prompt eval time =    2217.56 ms /    11 tokens (  201.60 ms per token,     4.96 tokens per second)
+0.06.497.718 I slot print_timing: id  0 | task 0 |        eval time =       0.00 ms /     1 tokens (    0.00 ms per token,     0.00 tokens per second)
+0.06.497.718 I slot print_timing: id  0 | task 0 |       total time =    2217.56 ms /    12 tokens
+0.06.497.761 I slot      release: id  0 | task 0 | stop processing: n_tokens = 11, truncated = 0

@@ -1,0 +1,41 @@
+a8cdb28 01:07 bonsai: #02 T1 shop/__init__.py, shop/errors.py, shop/catalog.py (Produc
+
+ shop/__init__.py      | 10 ++++++
+ shop/catalog.py       | 46 ++++++++++++++++++++++++++
+ shop/errors.py        | 25 +++++++++++++++
+ tests/test_catalog.py | 89 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 170 insertions(+)
+33776a5 01:22 bonsai: #03 T2 shop/pricing.py: QuoteLine, Quote, PricingRule ABC, Perce
+
+ shop/pricing.py       | 124 ++++++++++++++++++++++++++++++++++++++
+ tests/test_pricing.py | 164 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 288 insertions(+)
+ca0f89c 01:37 bonsai: #04 T3 shop/pricing.py: PriceCalculator (add_rule, quote, sku me
+
+ shop/pricing.py       | 57 ++++++++++++++++++++++++++++++++
+ tests/test_pricing.py | 90 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 147 insertions(+)
+1aae496 01:52 bonsai: #05 T4 shop/inventory.py: Inventory (add_stock, on_hand, reserve
+
+ shop/inventory.py       |  97 +++++++++++++++++
+ tests/test_inventory.py | 273 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 370 insertions(+)
+d543266 02:03 bonsai: #06 T5 shop/orders.py: OrderStatus, Order, OrderRepository ABC;
+
+ shop/orders.py       |  45 ++++++++++++++++++
+ tests/test_orders.py | 128 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 173 insertions(+)
+0f00f64 02:30 bonsai: #07 T6 shop/orders.py: OrderService (place, pay, ship, cancel, g
+
+ shop/orders.py       |  85 +++++++++++++++++++++++++++-
+ tests/test_orders.py | 152 ++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 232 insertions(+), 5 deletions(-)
+2d017f0 02:45 bonsai: #08 T7 shop/storage.py: InMemoryOrderRepository, JsonFileOrderRe
+
+ shop/storage.py       | 117 +++++++++++++++++++++++++++
+ tests/test_storage.py | 218 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 335 insertions(+)
+b5335fa 03:25 bonsai: #09 T8 Rewrite orderdesk.py as thin layer over shop; full final
+
+ orderdesk.py | 215 +++++++++++++++++------------------------------------------
+ 1 file changed, 63 insertions(+), 152 deletions(-)

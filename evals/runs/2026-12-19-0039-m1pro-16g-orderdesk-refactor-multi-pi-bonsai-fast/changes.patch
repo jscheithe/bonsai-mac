@@ -1,0 +1,2073 @@
+diff --git a/orderdesk.py b/orderdesk.py
+index 966ceda..70f40c5 100644
+--- a/orderdesk.py
++++ b/orderdesk.py
+@@ -1,223 +1,134 @@
+ """orderdesk: the order desk of a small shop.
+ 
+-Products, stock, price rules and orders live in module-level dictionaries.
+-All prices and amounts are integer cents. Times come from the clock set with
+-set_clock() (time.time by default).
++Products, stock, price rules and orders live in the shop package; this module
++is a thin layer over it, building the shop objects and translating calls and
++results. All prices and amounts are integer cents. Times come from the clock
++set with set_clock() (time.time by default).
+ """
+ import time
+ 
++from shop.catalog import Catalog, Product
++from shop.errors import InvalidTransition, OutOfStock
++from shop.inventory import Inventory
++from shop.orders import OrderService
++from shop.pricing import PriceCalculator, rule_from_dict
++from shop.storage import InMemoryOrderRepository, JsonFileOrderRepository
+ 
+-class OutOfStock(Exception):
+-    """An order asked for more of a product than is available."""
+-
+-
+-class InvalidTransition(Exception):
+-    """An order cannot go from its current status to the one asked for."""
+-
+-
+-PRODUCTS = {}   # sku -> {"name": str, "price": int}
+-STOCK = {}      # sku -> {"on_hand": int, "reserved": int}
+-RULES = []      # price rule dicts, in the order they were added
+-ORDERS = {}     # order id -> {"id", "status", "quote", "history"}
+-CLOCK = [time.time]
++_catalog = Catalog()
++_inventory = Inventory()
++_repository = InMemoryOrderRepository()
++_calculator = PriceCalculator(_catalog)
++_clock = time.time
++_service = OrderService(_calculator, _inventory, _repository, _clock)
+ 
+ 
+ def reset():
+     """Forget every product, stock level, rule and order; the clock is time.time again."""
+-    PRODUCTS.clear()
+-    STOCK.clear()
+-    del RULES[:]
+-    ORDERS.clear()
+-    CLOCK[0] = time.time
++    global _catalog, _inventory, _repository, _calculator, _service, _clock
++    _catalog = Catalog()
++    _inventory = Inventory()
++    _repository = InMemoryOrderRepository()
++    _calculator = PriceCalculator(_catalog)
++    _clock = time.time
++    _service = OrderService(_calculator, _inventory, _repository, _clock)
+ 
+ 
+ def set_clock(clock):
+     """Use clock() for the timestamps in order histories."""
+-    CLOCK[0] = clock
+-
+-
+-def _is_count(value, minimum):
+-    return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
++    global _service, _clock
++    _clock = clock
++    _service = OrderService(_calculator, _inventory, _repository, _clock)
+ 
+ 
+-# --- products and stock -------------------------------------------------------
++# products and stock
+ 
+ def add_product(sku, name, price):
+-    if not isinstance(sku, str) or not sku:
+-        raise ValueError("sku must be a non-empty string")
+-    if not _is_count(price, 0):
+-        raise ValueError("price must be a whole number of cents, 0 or more")
+-    if sku in PRODUCTS:
+-        raise ValueError("duplicate sku: " + sku)
+-    PRODUCTS[sku] = {"name": name, "price": price}
++    """Add a product with the given sku, name and price (integer cents)."""
++    _catalog.add(Product(sku, name, price))
+ 
+ 
+ def add_stock(sku, qty):
+-    if sku not in PRODUCTS:
++    """Add qty units of a product to stock; qty must be a whole number, 1 or more."""
++    if sku not in _catalog:
+         raise KeyError(sku)
+-    if not _is_count(qty, 1):
+-        raise ValueError("stock is added in whole units, 1 or more")
+-    level = STOCK.setdefault(sku, {"on_hand": 0, "reserved": 0})
+-    level["on_hand"] += qty
++    _inventory.add_stock(sku, qty)
+ 
+ 
+ def stock_level(sku):
+     """(on hand, reserved) for a product; reserved units belong to orders not yet shipped."""
+-    if sku not in PRODUCTS:
++    if sku not in _catalog:
+         raise KeyError(sku)
+-    level = STOCK.get(sku, {"on_hand": 0, "reserved": 0})
+-    return level["on_hand"], level["reserved"]
++    return _inventory.on_hand(sku), _inventory.reserved(sku)
+ 
+ 
+-# --- price rules --------------------------------------------------------------
++# price rules
+ 
+ def add_rule(rule):
+     """Add a price rule. One of:
+-        {"type": "percent", "sku": S, "percent": P}                    P% off (1-100)
+-        {"type": "buy_x_get_y", "sku": S, "buy": X, "free": Y}        of every X+Y units, Y are free
++        {"type": "percent", "sku": S, "percent": P}                    P percent off (1 to 100)
++        {"type": "buy_x_get_y", "sku": S, "buy": X, "free": Y}        of every X plus Y units, Y are free
+         {"type": "bulk", "sku": S, "min_qty": N, "unit_price": U}     from N units on, each costs U
+     A rule for a sku that is not (yet) a product is kept; it applies once the product exists.
+     """
+-    kind = rule.get("type")
+-    if not isinstance(rule.get("sku"), str):
+-        raise ValueError("a rule needs a sku")
+-    if kind == "percent":
+-        if not _is_count(rule.get("percent"), 1) or rule["percent"] > 100:
+-            raise ValueError("percent must be a whole number from 1 to 100")
+-    elif kind == "buy_x_get_y":
+-        if not _is_count(rule.get("buy"), 1) or not _is_count(rule.get("free"), 1):
+-            raise ValueError("buy and free must be whole numbers, 1 or more")
+-    elif kind == "bulk":
+-        if not _is_count(rule.get("min_qty"), 1) or not _is_count(rule.get("unit_price"), 0):
+-            raise ValueError("min_qty must be 1 or more and unit_price 0 or more")
+-    else:
+-        raise ValueError("unknown rule type: %r" % (kind,))
+-    RULES.append(dict(rule))
+-
+-
+-def _line_discount(sku, qty, price):
+-    """The largest discount any rule gives this line (rules never add to a price)."""
+-    best = 0
+-    for rule in RULES:
+-        if rule["sku"] != sku:
+-            continue
+-        if rule["type"] == "percent":
+-            discount = qty * price * rule["percent"] // 100
+-        elif rule["type"] == "buy_x_get_y":
+-            discount = qty // (rule["buy"] + rule["free"]) * rule["free"] * price
+-        else:
+-            if qty >= rule["min_qty"] and rule["unit_price"] < price:
+-                discount = qty * (price - rule["unit_price"])
+-            else:
+-                discount = 0
+-        if discount > best:
+-            best = discount
+-    return min(best, qty * price)
+-
+-
+-# --- quotes -------------------------------------------------------------------
+-
+-def _merge(items):
+-    """[(sku, qty), ...] -> the same with each sku once, in order of first appearance."""
+-    items = list(items)
+-    if not items:
+-        raise ValueError("an order needs at least one item")
+-    totals = {}
+-    order = []
+-    for sku, qty in items:
+-        if not _is_count(qty, 1):
+-            raise ValueError("quantity must be a whole number, 1 or more")
+-        if sku not in PRODUCTS:
+-            raise KeyError(sku)
+-        if sku not in totals:
+-            totals[sku] = 0
+-            order.append(sku)
+-        totals[sku] += qty
+-    return [(sku, totals[sku]) for sku in order]
++    _calculator.add_rule(rule_from_dict(rule))
+ 
+ 
++# quotes
++
+ def quote(items):
+     """Price a list of (sku, qty) pairs. Returns
+         {"lines": [{"sku", "qty", "unit_price", "subtotal", "discount", "total"}, ...],
+          "subtotal": int, "discount": int, "total": int}
+     """
+-    lines = []
+-    for sku, qty in _merge(items):
+-        price = PRODUCTS[sku]["price"]
+-        subtotal = qty * price
+-        discount = _line_discount(sku, qty, price)
+-        lines.append({"sku": sku, "qty": qty, "unit_price": price, "subtotal": subtotal,
+-                      "discount": discount, "total": subtotal - discount})
+-    subtotal = sum(line["subtotal"] for line in lines)
+-    discount = sum(line["discount"] for line in lines)
+-    return {"lines": lines, "subtotal": subtotal, "discount": discount, "total": subtotal - discount}
++    quote = _calculator.quote(items)
++    lines = [
++        {"sku": line.sku, "qty": line.quantity, "unit_price": line.unit_price,
++         "subtotal": line.subtotal, "discount": line.discount, "total": line.total}
++        for line in quote.lines
++    ]
++    return {"lines": lines, "subtotal": quote.subtotal, "discount": quote.discount,
++            "total": quote.total}
+ 
+ 
+-# --- orders -------------------------------------------------------------------
++# orders
+ 
+ def place_order(items):
+     """Price the items, reserve their stock and record the order. Returns its id.
+     Raises OutOfStock, reserving nothing, if any product lacks the units."""
+-    q = quote(items)
+-    for line in q["lines"]:
+-        on_hand, reserved = stock_level(line["sku"])
+-        if on_hand - reserved < line["qty"]:
+-            raise OutOfStock(line["sku"])
+-    for line in q["lines"]:
+-        level = STOCK.setdefault(line["sku"], {"on_hand": 0, "reserved": 0})
+-        level["reserved"] += line["qty"]
+-    order_id = "O-%04d" % (len(ORDERS) + 1)
+-    ORDERS[order_id] = {"id": order_id, "status": "placed", "quote": q,
+-                        "history": [("placed", CLOCK[0]())]}
+-    return order_id
+-
+-
+-def _order(order_id):
+-    if order_id not in ORDERS:
+-        raise KeyError(order_id)
+-    return ORDERS[order_id]
+-
+-
+-def _move(order, allowed_from, status):
+-    if order["status"] not in allowed_from:
+-        raise InvalidTransition("%s: %s -> %s" % (order["id"], order["status"], status))
+-    order["status"] = status
+-    order["history"].append((status, CLOCK[0]()))
++    return _service.place(items).id
+ 
+ 
+ def pay_order(order_id):
+-    _move(_order(order_id), ("placed",), "paid")
++    """Move a PLACED order to PAID."""
++    _service.pay(order_id)
+ 
+ 
+ def ship_order(order_id):
+-    order = _order(order_id)
+-    _move(order, ("paid",), "shipped")
+-    for line in order["quote"]["lines"]:
+-        level = STOCK[line["sku"]]
+-        level["on_hand"] -= line["qty"]
+-        level["reserved"] -= line["qty"]
++    """Move a PAID order to SHIPPED and ship its items."""
++    _service.ship(order_id)
+ 
+ 
+ def cancel_order(order_id):
+-    order = _order(order_id)
+-    _move(order, ("placed", "paid"), "cancelled")
+-    for line in order["quote"]["lines"]:
+-        STOCK[line["sku"]]["reserved"] -= line["qty"]
++    """Move a PLACED or PAID order to CANCELLED and release its items."""
++    _service.cancel(order_id)
+ 
+ 
+ def order_status(order_id):
+-    return _order(order_id)["status"]
++    return _service.get(order_id).status.value
+ 
+ 
+ def order_total(order_id):
+-    return _order(order_id)["quote"]["total"]
++    return _service.get(order_id).quote.total
+ 
+ 
+ def order_history(order_id):
+     """[(status, time), ...], oldest first."""
+-    return list(_order(order_id)["history"])
++    return list(_service.get(order_id).history)
+ 
+ 
+ def list_orders(status=None):
+     """Order ids, oldest first; only those with the given status if one is given."""
+-    return [oid for oid in sorted(ORDERS) if status is None or ORDERS[oid]["status"] == status]
++    orders = _repository.list()
++    if status is None:
++        return [order.id for order in orders]
++    return [order.id for order in orders if order.status.value == status]
+diff --git a/shop/__init__.py b/shop/__init__.py
+new file mode 100644
+index 0000000..f86fe71
+--- /dev/null
++++ b/shop/__init__.py
+@@ -0,0 +1,10 @@
++"""shop: a small shop's catalogue, pricing, stock, orders and storage.
++
++Submodules:
++  errors    - the exception classes
++  catalog   - products and the catalogue
++  pricing   - price rules and quoting
++  inventory - stock levels and reservations
++  orders    - orders, statuses and the order service
++  storage   - order repositories (in memory and JSON file)
++"""
+diff --git a/shop/catalog.py b/shop/catalog.py
+new file mode 100644
+index 0000000..e9551f9
+--- /dev/null
++++ b/shop/catalog.py
+@@ -0,0 +1,46 @@
++"""The catalogue of products: which exist, what they are called, their price.
++
++All prices are integer cents.
++"""
++from dataclasses import dataclass
++
++from .errors import UnknownProduct
++
++
++@dataclass(frozen=True)
++class Product:
++    """A product in the catalogue."""
++
++    sku: str
++    name: str
++    price: int  # cents
++
++
++class Catalog:
++    """The set of products in the shop."""
++
++    def __init__(self):
++        self._products = {}
++
++    def add(self, product):
++        """Add a product. Raises ValueError for an empty sku, a price that is
++        not an int >= 0, or a sku that is already in the catalogue."""
++        sku = product.sku
++        if not isinstance(sku, str) or not sku:
++            raise ValueError("sku must be a non-empty string")
++        price = product.price
++        if not isinstance(price, int) or isinstance(price, bool) or price < 0:
++            raise ValueError("price must be a whole number of cents, 0 or more")
++        if sku in self._products:
++            raise ValueError("duplicate sku: " + sku)
++        self._products[sku] = product
++
++    def get(self, sku):
++        """Return the product with this sku, or raise UnknownProduct."""
++        try:
++            return self._products[sku]
++        except KeyError:
++            raise UnknownProduct(sku) from None
++
++    def __contains__(self, sku):
++        return sku in self._products
+diff --git a/shop/errors.py b/shop/errors.py
+new file mode 100644
+index 0000000..b78dd97
+--- /dev/null
++++ b/shop/errors.py
+@@ -0,0 +1,25 @@
++"""Exceptions raised by the shop package."""
++
++
++class ShopError(Exception):
++    """The base class for every error the shop raises."""
++
++
++class UnknownProduct(ShopError, KeyError):
++    """A product with the given sku is not in the catalogue."""
++
++
++class UnknownOrder(ShopError, KeyError):
++    """An order with the given id is not in the repository."""
++
++
++class InvalidOrder(ShopError, ValueError):
++    """A list of items is not a valid order (empty, or a bad quantity)."""
++
++
++class OutOfStock(ShopError):
++    """An order asked for more of a product than is available."""
++
++
++class InvalidTransition(ShopError):
++    """An order cannot go from its current status to the one asked for."""
+diff --git a/shop/inventory.py b/shop/inventory.py
+new file mode 100644
+index 0000000..30a27e0
+--- /dev/null
++++ b/shop/inventory.py
+@@ -0,0 +1,97 @@
++"""Stock levels for the shop's products."""
++
++from shop.errors import OutOfStock
++
++
++def _is_count(qty):
++    """True if qty is a whole number of units, 1 or more (bool is not a count)."""
++    return isinstance(qty, int) and not isinstance(qty, bool) and qty >= 1
++
++
++def _items_to_counts(items):
++    """Aggregate (sku, qty) pairs into an ordered {sku: qty}.
++
++    Repeated skus add up. Raises ValueError if a quantity is not an int >= 1.
++    """
++    counts = {}
++    for sku, qty in items:
++        if not _is_count(qty):
++            raise ValueError("quantity must be an int of 1 or more")
++        counts[sku] = counts.get(sku, 0) + qty
++    return counts
++
++
++class Inventory:
++    """Stock levels for the shop's products.
++
++    Each sku keeps two levels: units on hand and units reserved for orders
++    that are not yet shipped. available is on_hand - reserved.
++    """
++
++    def __init__(self):
++        self._stock = {}
++
++    def add_stock(self, sku, qty):
++        """Add qty units of sku to stock; qty must be an int of 1 or more."""
++        if not _is_count(qty):
++            raise ValueError("stock is added in whole units, 1 or more")
++        level = self._stock.setdefault(sku, {"on_hand": 0, "reserved": 0})
++        level["on_hand"] += qty
++
++    def on_hand(self, sku):
++        """Units on hand for sku; 0 for a sku it has never seen."""
++        level = self._stock.get(sku, {"on_hand": 0, "reserved": 0})
++        return level["on_hand"]
++
++    def reserved(self, sku):
++        """Units reserved for open orders; 0 for a sku it has never seen."""
++        level = self._stock.get(sku, {"on_hand": 0, "reserved": 0})
++        return level["reserved"]
++
++    def available(self, sku):
++        """on_hand - reserved; 0 for a sku it has never seen."""
++        level = self._stock.get(sku, {"on_hand": 0, "reserved": 0})
++        return level["on_hand"] - level["reserved"]
++
++    def _reserved_counts(self, items):
++        counts = _items_to_counts(items)
++        for sku, qty in counts.items():
++            if self.reserved(sku) < qty:
++                raise ValueError("not enough reserved units for %s" % sku)
++        return counts
++
++    def reserve(self, items):
++        """Reserve (sku, qty) pairs; repeated skus add up.
++
++        All or nothing: raises OutOfStock and changes nothing if any sku has
++        fewer available units than asked.
++        """
++        counts = _items_to_counts(items)
++        for sku, qty in counts.items():
++            if self.available(sku) < qty:
++                raise OutOfStock(sku)
++        for sku, qty in counts.items():
++            level = self._stock.setdefault(sku, {"on_hand": 0, "reserved": 0})
++            level["reserved"] += qty
++
++    def release(self, items):
++        """Give reserved (sku, qty) units back; repeated skus add up.
++
++        Raises ValueError and changes nothing if a sku has fewer units
++        reserved than asked.
++        """
++        counts = self._reserved_counts(items)
++        for sku, qty in counts.items():
++            self._stock[sku]["reserved"] -= qty
++
++    def commit(self, items):
++        """Ship (sku, qty) units: on_hand and reserved both drop.
++
++        Repeated skus add up. Raises ValueError and changes nothing if a sku
++        has fewer units reserved than asked.
++        """
++        counts = self._reserved_counts(items)
++        for sku, qty in counts.items():
++            level = self._stock[sku]
++            level["on_hand"] -= qty
++            level["reserved"] -= qty
+diff --git a/shop/orders.py b/shop/orders.py
+new file mode 100644
+index 0000000..7b772a8
+--- /dev/null
++++ b/shop/orders.py
+@@ -0,0 +1,126 @@
++"""Orders: statuses, orders, the order repository contract and the order service.
++
++The clock is passed in by the order service; this module never touches time.
++"""
++from abc import ABC, abstractmethod
++from dataclasses import dataclass, field
++from enum import Enum
++
++from shop.errors import InvalidTransition, UnknownOrder
++from shop.pricing import Quote
++
++
++class OrderStatus(Enum):
++    """The statuses an order moves through, oldest to newest."""
++
++    PLACED = "placed"
++    PAID = "paid"
++    SHIPPED = "shipped"
++    CANCELLED = "cancelled"
++
++
++@dataclass
++class Order:
++    """An order with its quote and its history of moves."""
++
++    id: str
++    status: OrderStatus
++    quote: Quote
++    history: list = field(default_factory=list)  # (status, timestamp) tuples, oldest first
++
++
++class OrderRepository(ABC):
++    """Where orders live; orders are stored and looked up by id."""
++
++    @abstractmethod
++    def save(self, order):
++        """Insert the order, or replace the order with the same id."""
++
++    @abstractmethod
++    def get(self, order_id):
++        """Return the order with this id, or raise UnknownOrder."""
++
++    @abstractmethod
++    def list(self):
++        """Return every order, sorted by id."""
++
++
++class OrderService:
++    """Places orders and moves them through their lifecycle.
++
++    Every call reads the order back from the repository, so the service works
++    with any OrderRepository subclass. The clock is passed in and supplies the
++    timestamp for each history entry.
++    """
++
++    def __init__(self, calculator, inventory, repository, clock):
++        self._calculator = calculator
++        self._inventory = inventory
++        self._repository = repository
++        self._clock = clock
++
++    def place(self, items):
++        """Quote and reserve the items, then save a new PLACED order.
++
++        On any error nothing is reserved or saved.
++        """
++        quote = self._calculator.quote(items)
++        self._inventory.reserve(self._line_items(quote))
++        order_id = self._next_id()
++        order = Order(order_id, OrderStatus.PLACED, quote,
++                      [("placed", self._clock())])
++        self._repository.save(order)
++        return order
++
++    def pay(self, order_id):
++        """PLACED -> PAID. Returns the order."""
++        order = self._repository.get(order_id)
++        self._move(order, (OrderStatus.PLACED,), OrderStatus.PAID)
++        return order
++
++    def ship(self, order_id):
++        """PAID -> SHIPPED and commits the order's quantities. Returns the order."""
++        order = self._repository.get(order_id)
++        self._move(order, (OrderStatus.PAID,), OrderStatus.SHIPPED)
++        self._inventory.commit(self._line_items(order.quote))
++        return order
++
++    def cancel(self, order_id):
++        """PLACED or PAID -> CANCELLED and releases the order's quantities."""
++        order = self._repository.get(order_id)
++        self._move(order, (OrderStatus.PLACED, OrderStatus.PAID),
++                   OrderStatus.CANCELLED)
++        self._inventory.release(self._line_items(order.quote))
++        return order
++
++    def get(self, order_id):
++        """Return the order with this id, or raise UnknownOrder."""
++        return self._repository.get(order_id)
++
++    @staticmethod
++    def _line_items(quote):
++        return [(line.sku, line.quantity) for line in quote.lines]
++
++    def _next_id(self):
++        """The next order id: one more than the highest number in the repository."""
++        highest = 0
++        for order in self._repository.list():
++            parts = order.id.split("-", 1)
++            if len(parts) == 2 and parts[1].isdigit():
++                highest = max(highest, int(parts[1]))
++        return "O-%04d" % (highest + 1)
++
++    def _move(self, order, allowed_from, status):
++        """Move the order to status and return it.
++
++        Raises InvalidTransition and changes nothing if the order is not in
++        one of allowed_from. The new status and timestamp are appended to the
++        order's history, then the order is saved to the repository.
++        """
++        if order.status not in allowed_from:
++            raise InvalidTransition("%s: %s -> %s" % (order.id, order.status,
++                                                      status.value))
++        order.status = status
++        order.history.append((status.value, self._clock()))
++        self._repository.save(order)
++        return order
+diff --git a/shop/pricing.py b/shop/pricing.py
+new file mode 100644
+index 0000000..622bd76
+--- /dev/null
++++ b/shop/pricing.py
+@@ -0,0 +1,181 @@
++"""Pricing: quote lines, quotes and price rules.
++
++All amounts are integer cents.
++"""
++from abc import ABC, abstractmethod
++from dataclasses import dataclass
++
++from shop.errors import InvalidOrder, UnknownProduct
++
++
++@dataclass
++class QuoteLine:
++    """One line of a quote."""
++
++    sku: str
++    quantity: int
++    unit_price: int  # cents
++    subtotal: int  # cents
++    discount: int  # cents
++    total: int  # cents
++
++
++@dataclass
++class Quote:
++    """A quote for a list of quote lines."""
++
++    lines: list
++    subtotal: int  # cents
++    discount: int  # cents
++    total: int  # cents
++
++
++def _is_count(value, minimum):
++    return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
++
++
++class PricingRule(ABC):
++    """A rule that takes cents off a single quote line.
++
++    discount() gets a QuoteLine whose discount is 0 and whose total equals
++    its subtotal; it returns the cents this rule takes off that line, or 0
++    if the rule does not apply. A rule applies only to lines of its sku.
++    """
++
++    @abstractmethod
++    def discount(self, line):
++        """Return the cents this rule takes off the line (0 if it does not apply)."""
++
++
++class PercentOff(PricingRule):
++    """P percent off every unit of one sku (percent an int 1-100)."""
++
++    def __init__(self, sku, percent):
++        if not isinstance(sku, str):
++            raise ValueError("a rule needs a sku")
++        if not _is_count(percent, 1) or percent > 100:
++            raise ValueError("percent must be a whole number from 1 to 100")
++        self.sku = sku
++        self.percent = percent
++
++    def discount(self, line):
++        if line.sku != self.sku:
++            return 0
++        return line.subtotal * self.percent // 100
++
++
++class BuyXGetYFree(PricingRule):
++    """Of every buy + free units, free are free (buy and free ints >= 1)."""
++
++    def __init__(self, sku, buy, free):
++        if not isinstance(sku, str):
++            raise ValueError("a rule needs a sku")
++        if not _is_count(buy, 1) or not _is_count(free, 1):
++            raise ValueError("buy and free must be whole numbers, 1 or more")
++        self.sku = sku
++        self.buy = buy
++        self.free = free
++
++    def discount(self, line):
++        if line.sku != self.sku:
++            return 0
++        return line.quantity // (self.buy + self.free) * self.free * line.unit_price
++
++
++class BulkPrice(PricingRule):
++    """From min_qty units on, each unit costs unit_price (min_qty an int >= 1,
++    unit_price an int >= 0)."""
++
++    def __init__(self, sku, min_qty, unit_price):
++        if not isinstance(sku, str):
++            raise ValueError("a rule needs a sku")
++        if not _is_count(min_qty, 1) or not _is_count(unit_price, 0):
++            raise ValueError("min_qty must be 1 or more and unit_price 0 or more")
++        self.sku = sku
++        self.min_qty = min_qty
++        self.unit_price = unit_price
++
++    def discount(self, line):
++        if line.sku != self.sku:
++            return 0
++        if line.quantity < self.min_qty or self.unit_price >= line.unit_price:
++            return 0
++        return line.quantity * (line.unit_price - self.unit_price)
++
++
++def rule_from_dict(data):
++    """Turn one of orderdesk's rule dicts into a PricingRule.
++
++        {"type": "percent", "sku": S, "percent": P}                    P% off (1-100)
++        {"type": "buy_x_get_y", "sku": S, "buy": X, "free": Y}        of every X+Y units, Y are free
++        {"type": "bulk", "sku": S, "min_qty": N, "unit_price": U}     from N units on, each costs U
++
++    Raises ValueError for an unknown type, a missing key or a bad value.
++    """
++    if not isinstance(data, dict):
++        raise ValueError("a rule must be a dict")
++    kind = data.get("type")
++    if not isinstance(data.get("sku"), str):
++        raise ValueError("a rule needs a sku")
++    if kind == "percent":
++        return PercentOff(data["sku"], data.get("percent"))
++    if kind == "buy_x_get_y":
++        return BuyXGetYFree(data["sku"], data.get("buy"), data.get("free"))
++    if kind == "bulk":
++        return BulkPrice(data["sku"], data.get("min_qty"), data.get("unit_price"))
++    raise ValueError("unknown rule type: %r" % (kind,))
++
++
++class PriceCalculator:
++    """Prices quotes for a catalog using price rules.
++
++    Rules are PricingRule instances (or subclasses); each line of a quote
++    gets the largest discount of all the rules for its sku, clamped to the
++    line's subtotal.
++    """
++
++    def __init__(self, catalog, rules=()):
++        self._catalog = catalog
++        self._rules = list(rules)
++
++    def add_rule(self, rule):
++        """Add a PricingRule to the calculator."""
++        self._rules.append(rule)
++
++    def quote(self, items):
++        """Price (sku, quantity) pairs into a Quote.
++
++        Raises InvalidOrder for an empty item list or a quantity that is
++        not an int >= 1, and UnknownProduct for an unknown sku; the first
++        bad item wins. Repeated skus merge into one line, in order of first
++        appearance.
++        """
++        if not items:
++            raise InvalidOrder("an order needs at least one item")
++        totals = {}
++        order = []
++        for sku, qty in items:
++            if not _is_count(qty, 1):
++                raise InvalidOrder("quantity must be a whole number, 1 or more")
++            if sku not in self._catalog:
++                raise UnknownProduct(sku)
++            if sku not in totals:
++                totals[sku] = 0
++                order.append(sku)
++            totals[sku] += qty
++        lines = []
++        for sku in order:
++            qty = totals[sku]
++            price = self._catalog.get(sku).price
++            subtotal = qty * price
++            line = QuoteLine(sku, qty, price, subtotal, 0, subtotal)
++            best = 0
++            for rule in self._rules:
++                discount = rule.discount(line)
++                if discount > best:
++                    best = discount
++            discount = min(max(best, 0), subtotal)
++            lines.append(QuoteLine(sku, qty, price, subtotal, discount, subtotal - discount))
++        subtotal = sum(line.subtotal for line in lines)
++        discount = sum(line.discount for line in lines)
++        return Quote(lines, subtotal, discount, subtotal - discount)
+diff --git a/shop/storage.py b/shop/storage.py
+new file mode 100644
+index 0000000..6bc4398
+--- /dev/null
++++ b/shop/storage.py
+@@ -0,0 +1,117 @@
++"""Order storage: in-memory and JSON-file order repositories."""
++import json
++from pathlib import Path
++
++from shop.errors import UnknownOrder
++from shop.orders import Order, OrderRepository, OrderStatus
++from shop.pricing import Quote, QuoteLine
++
++
++def _order_to_dict(order):
++    """An order as a plain dict (JSON serialisable)."""
++    return {
++        "id": order.id,
++        "status": order.status.value,
++        "quote": {
++            "lines": [
++                {
++                    "sku": line.sku,
++                    "quantity": line.quantity,
++                    "unit_price": line.unit_price,
++                    "subtotal": line.subtotal,
++                    "discount": line.discount,
++                    "total": line.total,
++                }
++                for line in order.quote.lines
++            ],
++            "subtotal": order.quote.subtotal,
++            "discount": order.quote.discount,
++            "total": order.quote.total,
++        },
++        "history": [list(entry) for entry in order.history],
++    }
++
++
++def _order_from_dict(data):
++    """An Order back from the JSON shape; history becomes tuples."""
++    lines = [
++        QuoteLine(
++            sku=line["sku"],
++            quantity=line["quantity"],
++            unit_price=line["unit_price"],
++            subtotal=line["subtotal"],
++            discount=line["discount"],
++            total=line["total"],
++        )
++        for line in data["quote"]["lines"]
++    ]
++    quote = Quote(
++        lines=lines,
++        subtotal=data["quote"]["subtotal"],
++        discount=data["quote"]["discount"],
++        total=data["quote"]["total"],
++    )
++    return Order(
++        id=data["id"],
++        status=OrderStatus(data["status"]),
++        quote=quote,
++        history=[(status, timestamp) for status, timestamp in data["history"]],
++    )
++
++
++class InMemoryOrderRepository(OrderRepository):
++    """Orders kept in a dict on the instance; nothing shared between instances."""
++
++    def __init__(self):
++        self._orders = {}
++
++    def save(self, order):
++        self._orders[order.id] = order
++
++    def get(self, order_id):
++        try:
++            return self._orders[order_id]
++        except KeyError:
++            raise UnknownOrder(order_id)
++
++    def list(self):
++        return [self._orders[oid] for oid in sorted(self._orders)]
++
++
++class JsonFileOrderRepository(OrderRepository):
++    """Orders kept in one JSON document at path, rewritten on every save.
++
++    A missing file means no orders; reading never creates the file. The path
++    may be a str or a pathlib.Path.
++    """
++
++    def __init__(self, path):
++        self._path = Path(path)
++
++    def _load(self):
++        if not self._path.exists():
++            return {}
++        with open(self._path, "r", encoding="utf-8") as f:
++            return json.load(f)
++
++    def _write(self, orders):
++        with open(self._path, "w", encoding="utf-8") as f:
++            json.dump(orders, f, indent=2)
++            f.write("\n")
++
++    def save(self, order):
++        orders = self._load()
++        orders[order.id] = _order_to_dict(order)
++        self._write(orders)
++
++    def get(self, order_id):
++        try:
++            return _order_from_dict(self._load()[order_id])
++        except KeyError:
++            raise UnknownOrder(order_id)
++
++    def list(self):
++        return sorted(
++            (_order_from_dict(data) for data in self._load().values()),
++            key=lambda order: order.id,
++        )
+diff --git a/tests/test_catalog.py b/tests/test_catalog.py
+new file mode 100644
+index 0000000..030ed64
+--- /dev/null
++++ b/tests/test_catalog.py
+@@ -0,0 +1,89 @@
++import unittest
++
++from shop.catalog import Catalog, Product
++from shop.errors import ShopError, UnknownProduct
++
++
++class ProductTest(unittest.TestCase):
++    def test_fields(self):
++        p = Product("tea", "Green tea", 450)
++        self.assertEqual(p.sku, "tea")
++        self.assertEqual(p.name, "Green tea")
++        self.assertEqual(p.price, 450)
++
++    def test_is_frozen(self):
++        p = Product("tea", "Green tea", 450)
++        with self.assertRaises(AttributeError):
++            p.price = 100
++        with self.assertRaises(AttributeError):
++            p.sku = "mug"
++
++    def test_equality(self):
++        self.assertEqual(Product("tea", "Green tea", 450), Product("tea", "Green tea", 450))
++        self.assertNotEqual(Product("tea", "Green tea", 450), Product("tea", "Green tea", 100))
++
++
++class CatalogTest(unittest.TestCase):
++    def test_add_rejects_empty_sku(self):
++        catalog = Catalog()
++        with self.assertRaises(ValueError):
++            catalog.add(Product("", "No sku", 100))
++        with self.assertRaises(ValueError):
++            catalog.add(Product(123, "No sku", 100))
++
++    def test_add_rejects_bad_price(self):
++        catalog = Catalog()
++        with self.assertRaises(ValueError):
++            catalog.add(Product("tea", "Tea", -1))
++        with self.assertRaises(ValueError):
++            catalog.add(Product("tea", "Tea", 2.5))
++        with self.assertRaises(ValueError):
++            catalog.add(Product("tea", "Tea", True))
++
++    def test_add_rejects_duplicate_sku(self):
++        catalog = Catalog()
++        catalog.add(Product("tea", "Green tea", 450))
++        with self.assertRaises(ValueError):
++            catalog.add(Product("tea", "Again", 100))
++
++    def test_add_stores_product(self):
++        catalog = Catalog()
++        catalog.add(Product("tea", "Green tea", 450))
++        self.assertEqual(catalog.get("tea"), Product("tea", "Green tea", 450))
++
++    def test_get_raises_unknown_product(self):
++        catalog = Catalog()
++        with self.assertRaises(UnknownProduct):
++            catalog.get("tea")
++        catalog.add(Product("tea", "Green tea", 450))
++        with self.assertRaises(UnknownProduct):
++            catalog.get("mug")
++
++    def test_contains(self):
++        catalog = Catalog()
++        self.assertNotIn("tea", catalog)
++        catalog.add(Product("tea", "Green tea", 450))
++        self.assertIn("tea", catalog)
++
++    def test_no_shared_state_between_catalogs(self):
++        a = Catalog()
++        b = Catalog()
++        a.add(Product("tea", "Green tea", 450))
++        self.assertNotIn("tea", b)
++        with self.assertRaises(UnknownProduct):
++            b.get("tea")
++
++
++class ErrorsTest(unittest.TestCase):
++    def test_unknown_product_is_key_error(self):
++        self.assertTrue(issubclass(UnknownProduct, ShopError))
++        self.assertTrue(issubclass(UnknownProduct, KeyError))
++
++    def test_unknown_product_catches_as_key_error(self):
++        catalog = Catalog()
++        with self.assertRaises(KeyError):
++            catalog.get("nope")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_inventory.py b/tests/test_inventory.py
+new file mode 100644
+index 0000000..686146f
+--- /dev/null
++++ b/tests/test_inventory.py
+@@ -0,0 +1,273 @@
++import unittest
++
++from shop.errors import OutOfStock
++from shop.inventory import Inventory
++
++
++class AddStockTest(unittest.TestCase):
++    def test_adds_whole_units(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        self.assertEqual(inv.on_hand("tea"), 5)
++
++    def test_adds_multiple_times(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        inv.add_stock("tea", 3)
++        self.assertEqual(inv.on_hand("tea"), 8)
++
++    def test_rejects_zero(self):
++        inv = Inventory()
++        with self.assertRaises(ValueError):
++            inv.add_stock("tea", 0)
++
++    def test_rejects_negative(self):
++        inv = Inventory()
++        with self.assertRaises(ValueError):
++            inv.add_stock("tea", -1)
++
++    def test_rejects_float(self):
++        inv = Inventory()
++        with self.assertRaises(ValueError):
++            inv.add_stock("tea", 2.5)
++
++    def test_rejects_bool(self):
++        inv = Inventory()
++        with self.assertRaises(ValueError):
++            inv.add_stock("tea", True)
++
++    def test_rejects_string(self):
++        inv = Inventory()
++        with self.assertRaises(ValueError):
++            inv.add_stock("tea", "3")
++
++    def test_rejects_bad_qty_without_change(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        with self.assertRaises(ValueError):
++            inv.add_stock("tea", 0)
++        self.assertEqual(inv.on_hand("tea"), 5)
++
++
++class LevelsTest(unittest.TestCase):
++    def test_zero_for_never_seen_sku(self):
++        inv = Inventory()
++        self.assertEqual(inv.on_hand("tea"), 0)
++        self.assertEqual(inv.reserved("tea"), 0)
++        self.assertEqual(inv.available("tea"), 0)
++
++    def test_available_is_on_hand_minus_reserved(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        self.assertEqual(inv.available("tea"), 10)
++        inv.reserve([("tea", 4)])
++        self.assertEqual(inv.available("tea"), 6)
++
++    def test_available_never_negative_after_reserve(self):
++        inv = Inventory()
++        inv.add_stock("tea", 3)
++        inv.reserve([("tea", 3)])
++        self.assertEqual(inv.available("tea"), 0)
++
++
++class ReserveTest(unittest.TestCase):
++    def test_reserves_units(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.reserve([("tea", 4)])
++        self.assertEqual(inv.on_hand("tea"), 10)
++        self.assertEqual(inv.reserved("tea"), 4)
++        self.assertEqual(inv.available("tea"), 6)
++
++    def test_repeated_skus_add_up(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.reserve([("tea", 4), ("tea", 3)])
++        self.assertEqual(inv.reserved("tea"), 7)
++
++    def test_reserves_multiple_skus(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        inv.add_stock("mug", 5)
++        inv.reserve([("tea", 2), ("mug", 3)])
++        self.assertEqual(inv.reserved("tea"), 2)
++        self.assertEqual(inv.reserved("mug"), 3)
++
++    def test_out_of_stock_changes_nothing(self):
++        inv = Inventory()
++        inv.add_stock("tea", 3)
++        inv.add_stock("mug", 10)
++        with self.assertRaises(OutOfStock):
++            inv.reserve([("mug", 2), ("tea", 4)])
++        self.assertEqual(inv.reserved("tea"), 0)
++        self.assertEqual(inv.reserved("mug"), 0)
++        self.assertEqual(inv.available("tea"), 3)
++
++    def test_out_of_stock_for_partially_reserved_sku(self):
++        inv = Inventory()
++        inv.add_stock("tea", 3)
++        inv.reserve([("tea", 2)])
++        with self.assertRaises(OutOfStock):
++            inv.reserve([("tea", 2)])
++        self.assertEqual(inv.reserved("tea"), 2)
++
++    def test_out_of_stock_for_never_seen_sku(self):
++        inv = Inventory()
++        with self.assertRaises(OutOfStock):
++            inv.reserve([("tea", 1)])
++
++    def test_rejects_bad_qty_without_change(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        with self.assertRaises(ValueError):
++            inv.reserve([("tea", 0)])
++        self.assertEqual(inv.reserved("tea"), 0)
++        with self.assertRaises(ValueError):
++            inv.reserve([("tea", 3), ("mug", "2")])
++        self.assertEqual(inv.reserved("tea"), 0)
++
++    def test_reserve_empty_is_noop(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        inv.reserve([])
++        self.assertEqual(inv.reserved("tea"), 0)
++
++
++class ReleaseTest(unittest.TestCase):
++    def test_gives_reserved_units_back(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.reserve([("tea", 4)])
++        inv.release([("tea", 4)])
++        self.assertEqual(inv.reserved("tea"), 0)
++        self.assertEqual(inv.available("tea"), 10)
++
++    def test_repeated_skus_add_up(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.reserve([("tea", 3), ("tea", 2)])
++        inv.release([("tea", 2), ("tea", 1)])
++        self.assertEqual(inv.reserved("tea"), 2)
++
++    def test_releases_multiple_skus(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        inv.add_stock("mug", 5)
++        inv.reserve([("tea", 2), ("mug", 3)])
++        inv.release([("tea", 2), ("mug", 3)])
++        self.assertEqual(inv.reserved("tea"), 0)
++        self.assertEqual(inv.reserved("mug"), 0)
++
++    def test_not_enough_reserved_changes_nothing(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.reserve([("tea", 2)])
++        with self.assertRaises(ValueError):
++            inv.release([("tea", 3)])
++        self.assertEqual(inv.reserved("tea"), 2)
++
++    def test_not_enough_reserved_for_one_sku_changes_nothing(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.add_stock("mug", 10)
++        inv.reserve([("tea", 2), ("mug", 1)])
++        with self.assertRaises(ValueError):
++            inv.release([("tea", 1), ("mug", 2)])
++        self.assertEqual(inv.reserved("tea"), 2)
++        self.assertEqual(inv.reserved("mug"), 1)
++
++    def test_release_never_seen_sku_changes_nothing(self):
++        inv = Inventory()
++        with self.assertRaises(ValueError):
++            inv.release([("tea", 1)])
++        self.assertEqual(inv.reserved("tea"), 0)
++
++    def test_rejects_bad_qty_without_change(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        inv.reserve([("tea", 2)])
++        with self.assertRaises(ValueError):
++            inv.release([("tea", 0)])
++        self.assertEqual(inv.reserved("tea"), 2)
++
++
++class CommitTest(unittest.TestCase):
++    def test_ships_units(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.reserve([("tea", 4)])
++        inv.commit([("tea", 4)])
++        self.assertEqual(inv.on_hand("tea"), 6)
++        self.assertEqual(inv.reserved("tea"), 0)
++        self.assertEqual(inv.available("tea"), 6)
++
++    def test_repeated_skus_add_up(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.reserve([("tea", 3), ("tea", 2)])
++        inv.commit([("tea", 2), ("tea", 1)])
++        self.assertEqual(inv.on_hand("tea"), 7)
++        self.assertEqual(inv.reserved("tea"), 2)
++        self.assertEqual(inv.available("tea"), 5)
++
++    def test_commits_multiple_skus(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        inv.add_stock("mug", 5)
++        inv.reserve([("tea", 2), ("mug", 3)])
++        inv.commit([("tea", 2), ("mug", 3)])
++        self.assertEqual(inv.on_hand("tea"), 3)
++        self.assertEqual(inv.reserved("tea"), 0)
++        self.assertEqual(inv.on_hand("mug"), 2)
++        self.assertEqual(inv.reserved("mug"), 0)
++
++    def test_not_enough_reserved_changes_nothing(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.reserve([("tea", 2)])
++        with self.assertRaises(ValueError):
++            inv.commit([("tea", 3)])
++        self.assertEqual(inv.on_hand("tea"), 10)
++        self.assertEqual(inv.reserved("tea"), 2)
++
++    def test_not_enough_reserved_for_one_sku_changes_nothing(self):
++        inv = Inventory()
++        inv.add_stock("tea", 10)
++        inv.add_stock("mug", 10)
++        inv.reserve([("tea", 2), ("mug", 1)])
++        with self.assertRaises(ValueError):
++            inv.commit([("tea", 1), ("mug", 2)])
++        self.assertEqual(inv.on_hand("tea"), 10)
++        self.assertEqual(inv.reserved("tea"), 2)
++        self.assertEqual(inv.on_hand("mug"), 10)
++        self.assertEqual(inv.reserved("mug"), 1)
++
++    def test_commit_never_seen_sku_changes_nothing(self):
++        inv = Inventory()
++        with self.assertRaises(ValueError):
++            inv.commit([("tea", 1)])
++        self.assertEqual(inv.on_hand("tea"), 0)
++
++    def test_rejects_bad_qty_without_change(self):
++        inv = Inventory()
++        inv.add_stock("tea", 5)
++        inv.reserve([("tea", 2)])
++        with self.assertRaises(ValueError):
++            inv.commit([("tea", 0)])
++        self.assertEqual(inv.on_hand("tea"), 5)
++        self.assertEqual(inv.reserved("tea"), 2)
++
++
++class IsolationTest(unittest.TestCase):
++    def test_no_shared_state_between_inventories(self):
++        a = Inventory()
++        b = Inventory()
++        a.add_stock("tea", 10)
++        a.reserve([("tea", 3)])
++        self.assertEqual(b.on_hand("tea"), 0)
++        self.assertEqual(b.reserved("tea"), 0)
++        self.assertEqual(b.available("tea"), 0)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_orders.py b/tests/test_orders.py
+new file mode 100644
+index 0000000..f25f6aa
+--- /dev/null
++++ b/tests/test_orders.py
+@@ -0,0 +1,274 @@
++import unittest
++from abc import ABC
++
++from shop.catalog import Catalog, Product
++from shop.errors import InvalidOrder, InvalidTransition, OutOfStock, ShopError, UnknownOrder, UnknownProduct
++from shop.inventory import Inventory
++from shop.orders import Order, OrderRepository, OrderService, OrderStatus
++from shop.pricing import PriceCalculator, Quote, QuoteLine
++
++
++def make_quote():
++    line = QuoteLine("tea", 2, 450, 900, 0, 900)
++    return Quote(lines=[line], subtotal=900, discount=0, total=900)
++
++
++def make_order(oid, status=OrderStatus.PLACED, history=None):
++    return Order(oid, status, make_quote(), history if history is not None else [])
++
++
++class OrderStatusTest(unittest.TestCase):
++    def test_values(self):
++        self.assertEqual(OrderStatus.PLACED.value, "placed")
++        self.assertEqual(OrderStatus.PAID.value, "paid")
++        self.assertEqual(OrderStatus.SHIPPED.value, "shipped")
++        self.assertEqual(OrderStatus.CANCELLED.value, "cancelled")
++
++    def test_members(self):
++        self.assertEqual(sorted(s.value for s in OrderStatus),
++                         ["cancelled", "paid", "placed", "shipped"])
++
++
++class OrderTest(unittest.TestCase):
++    def test_fields(self):
++        order = Order("O-0001", OrderStatus.PLACED, make_quote())
++        self.assertEqual(order.id, "O-0001")
++        self.assertIs(order.status, OrderStatus.PLACED)
++        self.assertEqual(order.quote.total, 900)
++        self.assertEqual(order.history, [])
++
++    def test_equality(self):
++        a = make_order("O-0001", history=[("placed", 1)])
++        b = make_order("O-0001", history=[("placed", 1)])
++        self.assertEqual(a, b)
++        self.assertNotEqual(a, make_order("O-0002", history=[("placed", 1)]))
++        self.assertNotEqual(a, make_order("O-0001", status=OrderStatus.PAID,
++                                         history=[("placed", 1)]))
++        self.assertNotEqual(a, make_order("O-0001", history=[("paid", 1)]))
++
++    def test_history_default_and_order(self):
++        self.assertEqual(make_order("O-0001").history, [])
++        order = make_order("O-0001", history=[("placed", 1), ("paid", 2)])
++        self.assertEqual(order.history, [("placed", 1), ("paid", 2)])
++
++
++class OrderRepositoryContractTest(unittest.TestCase):
++    """A minimal in-memory repository, used only to check the ABC contract."""
++
++    class TestRepository(OrderRepository):
++        def __init__(self):
++            self._orders = {}
++
++        def save(self, order):
++            self._orders[order.id] = order
++
++        def get(self, order_id):
++            try:
++                return self._orders[order_id]
++            except KeyError:
++                raise UnknownOrder(order_id)
++
++        def list(self):
++            return [self._orders[oid] for oid in sorted(self._orders)]
++
++    def test_abc_cannot_be_instantiated(self):
++        with self.assertRaises(TypeError):
++            OrderRepository()
++
++    def test_abc_has_abstract_methods(self):
++        self.assertTrue(issubclass(OrderRepository, ABC))
++        self.assertIn("save", OrderRepository.__abstractmethods__)
++        self.assertIn("get", OrderRepository.__abstractmethods__)
++        self.assertIn("list", OrderRepository.__abstractmethods__)
++
++    def test_save_inserts(self):
++        repo = self.TestRepository()
++        order = make_order("O-0001")
++        repo.save(order)
++        self.assertIs(repo.get("O-0001"), order)
++        self.assertEqual(repo.list(), [order])
++
++    def test_save_replaces_same_id(self):
++        repo = self.TestRepository()
++        first = make_order("O-0001", history=[("placed", 1)])
++        second = make_order("O-0001", status=OrderStatus.PAID,
++                            history=[("placed", 1), ("paid", 2)])
++        repo.save(first)
++        repo.save(second)
++        self.assertEqual(repo.get("O-0001"), second)
++        self.assertEqual(repo.list(), [second])
++
++    def test_get_raises_unknown_order(self):
++        repo = self.TestRepository()
++        with self.assertRaises(UnknownOrder):
++            repo.get("O-0001")
++        with self.assertRaises(KeyError):
++            repo.get("O-0001")
++
++    def test_list_sorted_by_id(self):
++        repo = self.TestRepository()
++        for oid in ("O-0003", "O-0001", "O-0002"):
++            repo.save(make_order(oid))
++        self.assertEqual([o.id for o in repo.list()], ["O-0001", "O-0002", "O-0003"])
++
++    def test_no_shared_state_between_repositories(self):
++        a = self.TestRepository()
++        b = self.TestRepository()
++        a.save(make_order("O-0001"))
++        self.assertEqual(b.list(), [])
++        with self.assertRaises(UnknownOrder):
++            b.get("O-0001")
++
++
++class UnknownOrderTest(unittest.TestCase):
++    def test_unknown_order_is_key_error(self):
++        self.assertTrue(issubclass(UnknownOrder, ShopError))
++        self.assertTrue(issubclass(UnknownOrder, KeyError))
++
++
++class OrderServiceTest(unittest.TestCase):
++    def setUp(self):
++        self.catalog = Catalog()
++        self.catalog.add(Product("tea", "Tea", 450))
++        self.catalog.add(Product("pot", "Pot", 1200))
++        self.catalog.add(Product("mug", "Mug", 300))
++        self.calculator = PriceCalculator(self.catalog)
++        self.inventory = Inventory()
++        self.inventory.add_stock("tea", 5)
++        self.inventory.add_stock("pot", 10)
++        self.inventory.add_stock("mug", 5)
++        self.repo = OrderRepositoryContractTest.TestRepository()
++        self.time = 1000
++        self.service = OrderService(self.calculator, self.inventory, self.repo,
++                                    self._clock)
++
++    def _clock(self):
++        self.time += 10
++        return self.time
++
++    def test_place_creates_placed_order(self):
++        order = self.service.place([("tea", 2)])
++        self.assertEqual(order.id, "O-0001")
++        self.assertIs(order.status, OrderStatus.PLACED)
++        self.assertEqual(order.history, [("placed", 1010)])
++        self.assertEqual(order.quote.total, 900)
++        self.assertIs(self.repo.get("O-0001"), order)
++
++    def test_place_ids_are_sequential(self):
++        ids = [self.service.place([("tea", 1)]).id for _ in range(3)]
++        self.assertEqual(ids, ["O-0001", "O-0002", "O-0003"])
++
++    def test_place_id_is_one_more_than_highest_in_repository(self):
++        self.repo.save(make_order("O-0010"))
++        self.repo.save(make_order("O-0007"))
++        order = self.service.place([("tea", 1)])
++        self.assertEqual(order.id, "O-0011")
++
++    def test_place_reserves_stock(self):
++        self.service.place([("tea", 2)])
++        self.assertEqual(self.inventory.on_hand("tea"), 5)
++        self.assertEqual(self.inventory.reserved("tea"), 2)
++        self.assertEqual(self.inventory.available("tea"), 3)
++
++    def test_place_out_of_stock_reserves_nothing(self):
++        with self.assertRaises(OutOfStock):
++            self.service.place([("tea", 6)])
++        self.assertEqual(self.inventory.reserved("tea"), 0)
++        self.assertEqual(self.repo.list(), [])
++
++    def test_place_with_invalid_items_saves_nothing(self):
++        with self.assertRaises(InvalidOrder):
++            self.service.place([])
++        with self.assertRaises(UnknownProduct):
++            self.service.place([("nope", 1)])
++        self.assertEqual(self.repo.list(), [])
++        self.assertEqual(self.inventory.reserved("tea"), 0)
++
++    def test_pay_moves_placed_to_paid(self):
++        order = self.service.place([("tea", 1)])
++        paid = self.service.pay(order.id)
++        self.assertIs(paid, order)
++        self.assertIs(paid.status, OrderStatus.PAID)
++        self.assertEqual(paid.history, [("placed", 1010), ("paid", 1020)])
++        self.assertIs(self.repo.get(order.id), order)
++
++    def test_ship_commits_stock(self):
++        order = self.service.place([("pot", 1)])
++        self.service.pay(order.id)
++        shipped = self.service.ship(order.id)
++        self.assertIs(shipped.status, OrderStatus.SHIPPED)
++        self.assertEqual(shipped.history,
++                         [("placed", 1010), ("paid", 1020), ("shipped", 1030)])
++        self.assertEqual(self.inventory.on_hand("pot"), 9)
++        self.assertEqual(self.inventory.reserved("pot"), 0)
++
++    def test_cancel_from_paid_releases_stock(self):
++        order = self.service.place([("mug", 2)])
++        self.service.pay(order.id)
++        cancelled = self.service.cancel(order.id)
++        self.assertIs(cancelled.status, OrderStatus.CANCELLED)
++        self.assertEqual(self.inventory.on_hand("mug"), 5)
++        self.assertEqual(self.inventory.reserved("mug"), 0)
++
++    def test_cancel_from_placed_releases_stock(self):
++        order = self.service.place([("mug", 2)])
++        cancelled = self.service.cancel(order.id)
++        self.assertIs(cancelled.status, OrderStatus.CANCELLED)
++        self.assertEqual(self.inventory.reserved("mug"), 0)
++
++    def test_invalid_transitions_change_nothing(self):
++        order = self.service.place([("mug", 1)])
++        with self.assertRaises(InvalidTransition):
++            self.service.ship(order.id)
++        self.assertIs(order.status, OrderStatus.PLACED)
++        self.assertEqual(order.history, [("placed", 1010)])
++
++        self.service.pay(order.id)
++        with self.assertRaises(InvalidTransition):
++            self.service.pay(order.id)
++        self.assertIs(order.status, OrderStatus.PAID)
++        self.assertEqual(order.history, [("placed", 1010), ("paid", 1020)])
++
++        self.service.ship(order.id)
++        for bad in (self.service.pay, self.service.ship, self.service.cancel):
++            with self.assertRaises(InvalidTransition):
++                bad(order.id)
++        self.assertIs(order.status, OrderStatus.SHIPPED)
++        self.assertEqual(self.inventory.on_hand("mug"), 4)
++        self.assertEqual(self.inventory.reserved("mug"), 0)
++
++    def test_cancelled_order_cannot_move(self):
++        order = self.service.place([("mug", 1)])
++        self.service.cancel(order.id)
++        for step in (self.service.pay, self.service.ship, self.service.cancel):
++            with self.assertRaises(InvalidTransition):
++                step(order.id)
++        self.assertIs(order.status, OrderStatus.CANCELLED)
++
++    def test_unknown_id_raises_unknown_order(self):
++        for step in (self.service.get, self.service.pay, self.service.ship,
++                     self.service.cancel):
++            with self.assertRaises(UnknownOrder):
++                step("O-0042")
++        self.assertEqual(self.repo.list(), [])
++
++    def test_service_reads_orders_from_repository(self):
++        order = self.service.place([("tea", 1)])
++        other = OrderService(self.calculator, self.inventory, self.repo, self._clock)
++        self.assertIs(other.get(order.id), order)
++        self.assertIs(other.pay(order.id), order)
++        self.assertIs(order.status, OrderStatus.PAID)
++
++    def test_no_shared_state_between_services(self):
++        fresh_repo = OrderRepositoryContractTest.TestRepository()
++        fresh = OrderService(self.calculator, self.inventory, fresh_repo, self._clock)
++        self.assertEqual(fresh._repository.list(), [])
++        self.service.place([("tea", 1)])
++        self.assertEqual(fresh._repository.list(), [])
++        self.assertEqual(fresh.place([("tea", 1)]).id, "O-0001")
++        self.assertEqual(self.service._repository.list(),
++                         [self.service.get("O-0001")])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_pricing.py b/tests/test_pricing.py
+new file mode 100644
+index 0000000..2fb086a
+--- /dev/null
++++ b/tests/test_pricing.py
+@@ -0,0 +1,254 @@
++import unittest
++
++from shop.catalog import Catalog, Product
++from shop.errors import InvalidOrder, UnknownProduct
++from shop.pricing import (
++    BuyXGetYFree,
++    BulkPrice,
++    PercentOff,
++    PriceCalculator,
++    PricingRule,
++    Quote,
++    QuoteLine,
++    rule_from_dict,
++)
++
++
++class QuoteLineTest(unittest.TestCase):
++    def test_fields(self):
++        line = QuoteLine("tea", 3, 450, 1350, 202, 1148)
++        self.assertEqual(line.sku, "tea")
++        self.assertEqual(line.quantity, 3)
++        self.assertEqual(line.unit_price, 450)
++        self.assertEqual(line.subtotal, 1350)
++        self.assertEqual(line.discount, 202)
++        self.assertEqual(line.total, 1148)
++
++    def test_equality(self):
++        self.assertEqual(QuoteLine("tea", 3, 450, 1350, 0, 1350),
++                         QuoteLine("tea", 3, 450, 1350, 0, 1350))
++        self.assertNotEqual(QuoteLine("tea", 3, 450, 1350, 0, 1350),
++                            QuoteLine("tea", 2, 450, 1350, 0, 1350))
++
++
++class QuoteTest(unittest.TestCase):
++    def test_fields(self):
++        line = QuoteLine("tea", 3, 450, 1350, 202, 1148)
++        quote = Quote([line], 1350, 202, 1148)
++        self.assertEqual(quote.lines, [line])
++        self.assertEqual(quote.subtotal, 1350)
++        self.assertEqual(quote.discount, 202)
++        self.assertEqual(quote.total, 1148)
++
++
++class PricingRuleTest(unittest.TestCase):
++    def test_cannot_instantiate_abstract_rule(self):
++        with self.assertRaises(TypeError):
++            PricingRule()
++
++    def test_custom_rule_subclass(self):
++        class FirstUnitFree(PricingRule):
++            def discount(self, line):
++                if line.sku != "tea" or line.quantity < 2:
++                    return 0
++                return line.unit_price
++
++        rule = FirstUnitFree()
++        line = QuoteLine("tea", 3, 450, 1350, 0, 1350)
++        self.assertEqual(rule.discount(line), 450)
++        self.assertEqual(rule.discount(QuoteLine("mug", 3, 1200, 3600, 0, 3600)), 0)
++
++
++class PercentOffTest(unittest.TestCase):
++    def test_discount(self):
++        rule = PercentOff("tea", 15)
++        self.assertEqual(rule.discount(QuoteLine("tea", 3, 450, 1350, 0, 1350)), 202)
++        self.assertEqual(rule.discount(QuoteLine("tea", 1, 450, 450, 0, 450)), 67)
++
++    def test_does_not_apply_to_other_sku(self):
++        rule = PercentOff("tea", 15)
++        self.assertEqual(rule.discount(QuoteLine("mug", 3, 1200, 3600, 0, 3600)), 0)
++
++    def test_rejects_bad_percent(self):
++        for percent in (0, 101, 2.5, True, None):
++            with self.assertRaises(ValueError):
++                PercentOff("tea", percent)
++        with self.assertRaises(ValueError):
++            PercentOff(123, 15)
++
++
++class BuyXGetYFreeTest(unittest.TestCase):
++    def test_discount(self):
++        rule = BuyXGetYFree("tea", 2, 1)
++        self.assertEqual(rule.discount(QuoteLine("tea", 2, 450, 900, 0, 900)), 0)
++        self.assertEqual(rule.discount(QuoteLine("tea", 3, 450, 1350, 0, 1350)), 450)
++        self.assertEqual(rule.discount(QuoteLine("tea", 7, 450, 3150, 0, 3150)), 900)
++
++    def test_does_not_apply_to_other_sku(self):
++        rule = BuyXGetYFree("tea", 2, 1)
++        self.assertEqual(rule.discount(QuoteLine("mug", 3, 1200, 3600, 0, 3600)), 0)
++
++    def test_rejects_bad_buy_free(self):
++        for buy, free in ((0, 1), (1, 0), (2.5, 1), (1, True), (None, 1)):
++            with self.assertRaises(ValueError):
++                BuyXGetYFree("tea", buy, free)
++        with self.assertRaises(ValueError):
++            BuyXGetYFree(123, 2, 1)
++
++
++class BulkPriceTest(unittest.TestCase):
++    def test_discount(self):
++        rule = BulkPrice("mug", 3, 1000)
++        self.assertEqual(rule.discount(QuoteLine("mug", 2, 1200, 2400, 0, 2400)), 0)
++        self.assertEqual(rule.discount(QuoteLine("mug", 3, 1200, 3600, 0, 3600)), 600)
++        self.assertEqual(rule.discount(QuoteLine("mug", 5, 1200, 6000, 0, 6000)), 1000)
++
++    def test_no_discount_when_unit_price_not_lower(self):
++        rule = BulkPrice("mug", 3, 1200)
++        self.assertEqual(rule.discount(QuoteLine("mug", 5, 1200, 6000, 0, 6000)), 0)
++
++    def test_does_not_apply_to_other_sku(self):
++        rule = BulkPrice("mug", 3, 1000)
++        self.assertEqual(rule.discount(QuoteLine("tea", 5, 450, 2250, 0, 2250)), 0)
++
++    def test_rejects_bad_values(self):
++        for min_qty, unit_price in ((0, 100), (1, -1), (2.5, 100), (1, True), (1, None)):
++            with self.assertRaises(ValueError):
++                BulkPrice("mug", min_qty, unit_price)
++        with self.assertRaises(ValueError):
++            BulkPrice(123, 3, 1000)
++
++
++class RuleFromDictTest(unittest.TestCase):
++    def test_percent(self):
++        rule = rule_from_dict({"type": "percent", "sku": "tea", "percent": 15})
++        self.assertIsInstance(rule, PercentOff)
++        self.assertEqual(rule.sku, "tea")
++        self.assertEqual(rule.percent, 15)
++
++    def test_buy_x_get_y(self):
++        rule = rule_from_dict({"type": "buy_x_get_y", "sku": "tea", "buy": 2, "free": 1})
++        self.assertIsInstance(rule, BuyXGetYFree)
++        self.assertEqual(rule.buy, 2)
++        self.assertEqual(rule.free, 1)
++
++    def test_bulk(self):
++        rule = rule_from_dict({"type": "bulk", "sku": "mug", "min_qty": 3, "unit_price": 1000})
++        self.assertIsInstance(rule, BulkPrice)
++        self.assertEqual(rule.min_qty, 3)
++        self.assertEqual(rule.unit_price, 1000)
++
++    def test_unknown_type(self):
++        with self.assertRaises(ValueError):
++            rule_from_dict({"type": "magic", "sku": "tea"})
++        with self.assertRaises(ValueError):
++            rule_from_dict({"type": None, "sku": "tea"})
++
++    def test_missing_key(self):
++        with self.assertRaises(ValueError):
++            rule_from_dict({"type": "percent", "sku": "tea"})
++        with self.assertRaises(ValueError):
++            rule_from_dict({"type": "percent", "percent": 15})
++        with self.assertRaises(ValueError):
++            rule_from_dict({"type": "buy_x_get_y", "sku": "tea", "buy": 2})
++        with self.assertRaises(ValueError):
++            rule_from_dict({"type": "bulk", "sku": "mug", "min_qty": 3})
++
++    def test_bad_value(self):
++        with self.assertRaises(ValueError):
++            rule_from_dict({"type": "percent", "sku": "tea", "percent": 101})
++        with self.assertRaises(ValueError):
++            rule_from_dict({"type": "bulk", "sku": "mug", "min_qty": 3, "unit_price": -1})
++        with self.assertRaises(ValueError):
++            rule_from_dict({"type": "buy_x_get_y", "sku": "tea", "buy": 2, "free": 0})
++
++
++class PriceCalculatorTest(unittest.TestCase):
++    def setUp(self):
++        self.catalog = Catalog()
++        self.catalog.add(Product("tea", "Green tea", 450))
++        self.catalog.add(Product("mug", "Mug", 1200))
++        self.catalog.add(Product("pot", "Teapot", 3500))
++        self.calc = PriceCalculator(self.catalog)
++
++    def test_quote_without_rules(self):
++        q = self.calc.quote([("tea", 2), ("mug", 1)])
++        self.assertEqual(q.subtotal, 2100)
++        self.assertEqual(q.discount, 0)
++        self.assertEqual(q.total, 2100)
++        self.assertEqual(q.lines[0], QuoteLine("tea", 2, 450, 900, 0, 900))
++
++    def test_merges_repeated_skus_in_first_order(self):
++        q = self.calc.quote([("mug", 1), ("tea", 1), ("mug", 2)])
++        self.assertEqual([(l.sku, l.quantity) for l in q.lines], [("mug", 3), ("tea", 1)])
++        self.assertEqual([(l.subtotal, l.total) for l in q.lines], [(3600, 3600), (450, 450)])
++        self.assertEqual(q.subtotal, 4050)
++        self.assertEqual(q.total, 4050)
++
++    def test_rejects_empty_items(self):
++        with self.assertRaises(InvalidOrder):
++            self.calc.quote([])
++
++    def test_rejects_bad_quantity(self):
++        for qty in (0, -1, 2.5, True, None):
++            with self.assertRaises(InvalidOrder):
++                self.calc.quote([("tea", qty)])
++
++    def test_rejects_unknown_sku(self):
++        with self.assertRaises(UnknownProduct):
++            self.calc.quote([("nope", 1)])
++        with self.assertRaises(KeyError):
++            self.calc.quote([("nope", 1)])
++
++    def test_first_bad_item_wins(self):
++        with self.assertRaises(InvalidOrder):
++            self.calc.quote([("tea", 0), ("nope", 1)])
++        with self.assertRaises(UnknownProduct):
++            self.calc.quote([("tea", 1), ("nope", 1), ("tea", 0)])
++
++    def test_largest_discount_wins(self):
++        self.calc.add_rule(PercentOff("tea", 10))
++        self.calc.add_rule(BuyXGetYFree("tea", 2, 1))
++        self.assertEqual(self.calc.quote([("tea", 2)]).discount, 90)     # only 10% applies
++        self.assertEqual(self.calc.quote([("tea", 3)]).discount, 450)    # 1 free beats 135
++
++    def test_discount_never_above_subtotal(self):
++        self.calc.add_rule(PercentOff("tea", 100))
++        q = self.calc.quote([("tea", 1)])
++        self.assertEqual(q.discount, 450)
++        self.assertEqual(q.total, 0)
++
++    def test_discount_never_negative(self):
++        class NegativeRule(PricingRule):
++            def discount(self, line):
++                return -100
++
++        self.calc.add_rule(NegativeRule())
++        self.assertEqual(self.calc.quote([("tea", 1)]).discount, 0)
++
++    def test_works_with_any_rule_subclass(self):
++        class FirstUnitFree(PricingRule):
++            def discount(self, line):
++                if line.sku != "tea" or line.quantity < 2:
++                    return 0
++                return line.unit_price
++
++        self.calc.add_rule(FirstUnitFree())
++        self.assertEqual(self.calc.quote([("tea", 3)]).discount, 450)
++        self.assertEqual(self.calc.quote([("tea", 1)]).discount, 0)
++
++    def test_constructor_rules_apply(self):
++        calc = PriceCalculator(self.catalog, rules=[PercentOff("mug", 50)])
++        q = calc.quote([("mug", 1)])
++        self.assertEqual(q.discount, 600)
++        self.assertEqual(q.total, 600)
++
++    def test_independent_calculators(self):
++        other = PriceCalculator(self.catalog)
++        self.calc.add_rule(PercentOff("tea", 50))
++        self.assertEqual(self.calc.quote([("tea", 1)]).discount, 225)
++        self.assertEqual(other.quote([("tea", 1)]).discount, 0)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_storage.py b/tests/test_storage.py
+new file mode 100644
+index 0000000..be08c11
+--- /dev/null
++++ b/tests/test_storage.py
+@@ -0,0 +1,218 @@
++import json
++import tempfile
++import unittest
++from pathlib import Path
++
++from shop.errors import UnknownOrder
++from shop.orders import Order, OrderRepository, OrderService, OrderStatus
++from shop.pricing import Quote, QuoteLine
++from shop.storage import InMemoryOrderRepository, JsonFileOrderRepository
++
++
++def make_quote():
++    line = QuoteLine("tea", 2, 450, 900, 100, 800)
++    return Quote(lines=[line], subtotal=900, discount=100, total=800)
++
++
++def make_order(oid, status=OrderStatus.PLACED, history=None):
++    return Order(oid, status, make_quote(), history if history is not None else [])
++
++
++class InMemoryOrderRepositoryTest(unittest.TestCase):
++    def test_is_order_repository(self):
++        self.assertTrue(issubclass(InMemoryOrderRepository, OrderRepository))
++
++    def test_save_inserts(self):
++        repo = InMemoryOrderRepository()
++        order = make_order("O-0001")
++        repo.save(order)
++        self.assertIs(repo.get("O-0001"), order)
++        self.assertEqual(repo.list(), [order])
++
++    def test_save_replaces_same_id(self):
++        repo = InMemoryOrderRepository()
++        first = make_order("O-0001", history=[("placed", 1)])
++        second = make_order("O-0001", status=OrderStatus.PAID,
++                            history=[("placed", 1), ("paid", 2)])
++        repo.save(first)
++        repo.save(second)
++        self.assertEqual(repo.get("O-0001"), second)
++        self.assertEqual(repo.list(), [second])
++
++    def test_get_raises_unknown_order(self):
++        repo = InMemoryOrderRepository()
++        with self.assertRaises(UnknownOrder):
++            repo.get("O-0001")
++        with self.assertRaises(KeyError):
++            repo.get("O-0001")
++
++    def test_list_sorted_by_id(self):
++        repo = InMemoryOrderRepository()
++        for oid in ("O-0003", "O-0001", "O-0002"):
++            repo.save(make_order(oid))
++        self.assertEqual([o.id for o in repo.list()], ["O-0001", "O-0002", "O-0003"])
++
++    def test_no_shared_state_between_repositories(self):
++        a = InMemoryOrderRepository()
++        b = InMemoryOrderRepository()
++        a.save(make_order("O-0001"))
++        self.assertEqual(b.list(), [])
++        with self.assertRaises(UnknownOrder):
++            b.get("O-0001")
++
++
++class JsonFileOrderRepositoryTest(unittest.TestCase):
++    def setUp(self):
++        self.dir = tempfile.TemporaryDirectory()
++        self.path = Path(self.dir.name) / "orders.json"
++
++    def tearDown(self):
++        self.dir.cleanup()
++
++    def test_is_order_repository(self):
++        self.assertTrue(issubclass(JsonFileOrderRepository, OrderRepository))
++
++    def test_missing_file_means_no_orders_and_read_never_creates(self):
++        repo = JsonFileOrderRepository(self.path)
++        self.assertEqual(repo.list(), [])
++        with self.assertRaises(UnknownOrder):
++            repo.get("O-0001")
++        self.assertFalse(self.path.exists())
++
++    def test_save_and_get_round_trip(self):
++        repo = JsonFileOrderRepository(self.path)
++        order = make_order("O-0001")
++        repo.save(order)
++        self.assertTrue(self.path.exists())
++        self.assertEqual(repo.get("O-0001"), order)
++        self.assertEqual(repo.list(), [order])
++
++    def test_save_replaces_same_id(self):
++        repo = JsonFileOrderRepository(self.path)
++        first = make_order("O-0001", history=[("placed", 1)])
++        second = make_order("O-0001", status=OrderStatus.PAID,
++                            history=[("placed", 1), ("paid", 2)])
++        repo.save(first)
++        repo.save(second)
++        self.assertEqual(repo.get("O-0001"), second)
++        self.assertEqual(repo.list(), [second])
++
++    def test_list_sorted_by_id(self):
++        repo = JsonFileOrderRepository(self.path)
++        for oid in ("O-0003", "O-0001", "O-0002"):
++            repo.save(make_order(oid))
++        self.assertEqual([o.id for o in repo.list()], ["O-0001", "O-0002", "O-0003"])
++
++    def test_path_accepts_str_and_pathlib_path(self):
++        repo_by_str = JsonFileOrderRepository(str(self.path))
++        repo_by_path = JsonFileOrderRepository(self.path)
++        repo_by_str.save(make_order("O-0001"))
++        self.assertEqual([o.id for o in repo_by_path.list()], ["O-0001"])
++
++    def test_two_repositories_on_same_path_see_each_other(self):
++        first = JsonFileOrderRepository(self.path)
++        second = JsonFileOrderRepository(self.path)
++        order = make_order("O-0001", status=OrderStatus.PAID,
++                           history=[("placed", 1), ("paid", 2)])
++        first.save(order)
++        self.assertEqual(second.get("O-0001"), order)
++        self.assertEqual(second.list(), [order])
++        second.save(make_order("O-0002"))
++        self.assertEqual([o.id for o in first.list()], ["O-0001", "O-0002"])
++
++    def test_no_shared_state_between_repositories_on_different_paths(self):
++        other = Path(self.dir.name) / "other.json"
++        a = JsonFileOrderRepository(self.path)
++        b = JsonFileOrderRepository(other)
++        a.save(make_order("O-0001"))
++        self.assertEqual(b.list(), [])
++        with self.assertRaises(UnknownOrder):
++            b.get("O-0001")
++
++    def test_file_holds_one_json_document(self):
++        repo = JsonFileOrderRepository(self.path)
++        repo.save(make_order("O-0001"))
++        repo.save(make_order("O-0002"))
++        with open(self.path, "r", encoding="utf-8") as f:
++            data = json.load(f)
++        self.assertEqual(sorted(data), ["O-0001", "O-0002"])
++
++    def test_json_round_trip_of_paid_order(self):
++        repo = JsonFileOrderRepository(self.path)
++        order = make_order(
++            "O-0001",
++            status=OrderStatus.PAID,
++            history=[("placed", 1), ("paid", 2)],
++        )
++        repo.save(order)
++        read_back = repo.get("O-0001")
++        self.assertEqual(read_back, order)
++        self.assertIs(read_back.status, OrderStatus.PAID)
++        self.assertIsInstance(read_back.quote, Quote)
++        self.assertEqual(len(read_back.quote.lines), 1)
++        self.assertIsInstance(read_back.quote.lines[0], QuoteLine)
++        self.assertEqual(read_back.quote.lines[0], order.quote.lines[0])
++        self.assertEqual(read_back.history, [("placed", 1), ("paid", 2)])
++        for entry in read_back.history:
++            self.assertIsInstance(entry, tuple)
++            self.assertEqual(len(entry), 2)
++
++
++class OrderServiceWithJsonFileTest(unittest.TestCase):
++    """End to end: the service drives orders through a JSON file."""
++
++    def setUp(self):
++        self.dir = tempfile.TemporaryDirectory()
++        self.path = Path(self.dir.name) / "orders.json"
++        self.inventory = None
++        self.repo = JsonFileOrderRepository(self.path)
++        self.time = 1000
++        self.service = self._make_service()
++
++    def tearDown(self):
++        self.dir.cleanup()
++
++    def _make_service(self):
++        from shop.catalog import Catalog, Product
++        from shop.inventory import Inventory
++        from shop.pricing import PriceCalculator
++
++        catalog = Catalog()
++        catalog.add(Product("tea", "Tea", 450))
++        inventory = Inventory()
++        inventory.add_stock("tea", 5)
++        self.inventory = inventory
++        calculator = PriceCalculator(catalog)
++        return OrderService(calculator, inventory, self.repo, self._clock)
++
++    def _clock(self):
++        self.time += 10
++        return self.time
++
++    def test_place_and_pay_survive_reload(self):
++        order = self.service.place([("tea", 2)])
++        paid = self.service.pay(order.id)
++        self.assertIs(paid.status, OrderStatus.PAID)
++
++        fresh = JsonFileOrderRepository(self.path)
++        reloaded = fresh.get(order.id)
++        self.assertEqual(reloaded, paid)
++        self.assertIs(reloaded.status, OrderStatus.PAID)
++        self.assertEqual(reloaded.history, [("placed", 1010), ("paid", 1020)])
++        self.assertEqual(reloaded.quote.total, 900)
++
++    def test_place_and_pay_via_two_repositories(self):
++        other = JsonFileOrderRepository(self.path)
++        order = self.service.place([("tea", 1)])
++        self.service.pay(order.id)
++        self.assertEqual(other.get(order.id).status, OrderStatus.PAID)
++
++    def test_unknown_id_uses_unknown_order(self):
++        with self.assertRaises(UnknownOrder):
++            self.repo.get("O-0042")
++        with self.assertRaises(UnknownOrder):
++            self.service.get("O-0042")
++
++
++if __name__ == "__main__":
++    unittest.main()

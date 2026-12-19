@@ -1,0 +1,82 @@
+3c81002 07:46 bonsai: #02 T1 shop/errors.py: ShopError, UnknownProduct, UnknownOrder,
+
+ shop/__init__.py     |  0
+ shop/errors.py       | 25 +++++++++++++++++++++++++
+ tests/test_errors.py | 36 ++++++++++++++++++++++++++++++++++++
+ 3 files changed, 61 insertions(+)
+10face2 07:52 bonsai: #03 T2 shop/catalog.py: Product frozen dataclass and Catalog add
+
+ shop/catalog.py       | 42 +++++++++++++++++++++++++++++++++
+ tests/test_catalog.py | 64 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 106 insertions(+)
+69d2b36 07:57 bonsai: #04 T3 shop/pricing.py part 1: QuoteLine, Quote, PricingRule ABC
+
+ shop/pricing.py       | 55 ++++++++++++++++++++++++++++++++
+ tests/test_pricing.py | 88 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 143 insertions(+)
+276537a 08:04 bonsai: #05 T4 shop/pricing.py part 2: BuyXGetYFree and BulkPrice with c
+
+ shop/pricing.py       | 41 +++++++++++++++++++++++++++++++++++-
+ tests/test_pricing.py | 57 +++++++++++++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 95 insertions(+), 3 deletions(-)
+b3234d2 08:11 bonsai: #06 T5 shop/pricing.py part 3: rule_from_dict for the three rule
+
+ shop/pricing.py       | 31 ++++++++++++++++++++++++++++++-
+ tests/test_pricing.py | 49 ++++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 78 insertions(+), 2 deletions(-)
+a488b8b 08:20 bonsai: #07 T6 shop/pricing.py part 4: PriceCalculator add_rule/quote wi
+
+ shop/pricing.py       |  74 ++++++++++++++++++++++++++++++++++++-
+ tests/test_pricing.py | 100 +++++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 171 insertions(+), 3 deletions(-)
+62cd012 08:25 bonsai: #08 T7 shop/inventory.py part 1: Inventory add_stock/on_hand/res
+
+ shop/inventory.py       | 43 +++++++++++++++++++++++++
+ tests/test_inventory.py | 84 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 127 insertions(+)
+65b1737 08:32 bonsai: #09 T8 shop/inventory.py part 2: release and commit with reserve
+
+ shop/inventory.py       | 22 +++++++++++++++-
+ tests/test_inventory.py | 69 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 90 insertions(+), 1 deletion(-)
+25292cf 08:37 bonsai: #10 T9 shop/orders.py part 1: OrderStatus enum, Order dataclass,
+
+ shop/orders.py       | 39 ++++++++++++++++++++++++
+ tests/test_orders.py | 84 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 123 insertions(+)
+10f74d0 08:49 bonsai: #11 T10 shop/orders.py part 2: OrderService.place with id genera
+
+ shop/orders.py        |  37 +++++++++++++++-
+ shop/pricing.py       |   7 ++-
+ tests/test_orders.py  | 115 +++++++++++++++++++++++++++++++++++++++++++++++++-
+ tests/test_pricing.py |   6 ++-
+ 4 files changed, 159 insertions(+), 6 deletions(-)
+3767911 08:55 bonsai: #12 T11 shop/orders.py part 3: OrderService pay/ship/cancel tran
+
+ shop/orders.py       | 37 +++++++++++++++++++++-
+ tests/test_orders.py | 89 +++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 124 insertions(+), 2 deletions(-)
+bf28099 08:59 bonsai: #13 T12 shop/storage.py part 1: InMemoryOrderRepository
+
+ shop/storage.py       | 27 ++++++++++++++++++++++
+ tests/test_storage.py | 62 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 89 insertions(+)
+e9153e4 09:08 bonsai: #14 T13 shop/storage.py part 2: JsonFileOrderRepository with ==
+
+ shop/storage.py       | 85 ++++++++++++++++++++++++++++++++++++++++++--
+ tests/test_storage.py | 98 ++++++++++++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 177 insertions(+), 6 deletions(-)
+586ba84 09:35 bonsai: #15 T14 orderdesk.py rewrite part 1: build shop objects in reset
+
+ orderdesk.py | 47 +++++++++++++++++++++++++++--------------------
+ 1 file changed, 27 insertions(+), 20 deletions(-)
+9a650f6 09:59 bonsai: #16 T15 orderdesk.py rewrite part 2: add_rule/quote translated t
+
+ orderdesk.py          | 81 +++++----------------------------------------------
+ shop/pricing.py       | 15 +++++-----
+ tests/test_pricing.py | 13 +++++----
+ 3 files changed, 22 insertions(+), 87 deletions(-)
+5f5c46c 10:10 bonsai: #17 T16 orderdesk.py rewrite part 3: orders translated to OrderS
+
+ orderdesk.py | 89 ++++++++++++++++++++----------------------------------------
+ 1 file changed, 30 insertions(+), 59 deletions(-)

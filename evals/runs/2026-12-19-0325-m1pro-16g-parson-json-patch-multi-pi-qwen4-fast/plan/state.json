@@ -1,0 +1,186 @@
+{
+  "goal": "Work in this repository. Modify only parson.c, parson.h, and tests.c. Do not\nchange the build system or add dependencies.\n\nAdd RFC 6901 JSON Pointer lookup and RFC 6902 JSON Patch to the public API.\nDeclare both in parson.h and implement them in parson.c:\n\n  JSON_Value *json_value_get_pointer(const JSON_Value *root, const char *pointer);\n  JSON_Value *json_value_patch(const JSON_Value *document, const JSON_Value *patch);\n\nJSON Pointer (json_value_get_pointer):\n- The empty pointer \"\" resolves to root. Every non-empty pointer starts with '/'.\n- Tokens are separated by '/'. In a token, ~1 decodes to '/' and ~0 to '~'. Any\n  other '~' escape is invalid.\n- Object traversal is by exact key; the empty token addresses the empty key.\n- Array traversal accepts decimal indices only, with no leading zeros except \"0\".\n  \"-\" is invalid here.\n- Returns a borrowed pointer into root, or NULL if root or pointer is NULL, or the\n  path is missing, malformed, or traversal reaches a scalar.\n\nJSON Patch (json_value_patch):\n- Returns a NEW value: a deep copy of document with every operation of patch\n  applied in order. The caller owns the result. document is never modified.\n- Returns NULL if document or patch is NULL, patch is not an array, any operation\n  is invalid, or any operation fails. A failed patch has no effect at all.\n- Each operation is an object with string members \"op\" and \"path\". Members that\n  are not used by the operation are ignored. An operation is invalid if \"op\" or\n  \"path\" is missing or not a string, if op is unknown, if \"value\" is missing for\n  add/replace/test, or if \"from\" is missing or not a string for move/copy.\n- \"add\": if path is \"\", the result becomes a copy of value.\n  Otherwise the parent of the target must exist and be an object or an array.\n  For an object, the member is added or replaced. For an array, the last token is\n  an index from 0 to the array length (inclusive; equal to the length appends) or\n  \"-\" (appends); the value is inserted there and later elements shift right.\n  A larger index, a leading zero or a non-numeric token fails.\n- \"remove\": the target must exist; it is removed (array elements shift left).\n  Removing \"\" fails.\n- \"replace\": the target must exist; its value is replaced. path \"\"\n  replaces the whole document.\n- \"move\": the value at from must exist. It is removed from there and\n  added at path (with \"add\" semantics). from equal to path is a no-op. Moving a\n  value into one of its own children (from is a proper prefix of path, token by\n  token) fails.\n- \"copy\": the value at from must exist; a deep copy of it is added\n  at path (with \"add\" semantics).\n- \"test\": the target must exist and be equal to value according to\n  json_value_equals; otherwise the whole patch fails.\n- Keep C89/pedantic compatibility. Do not change existing behavior.\n\nProcess:\n1. Before editing, write a plan naming the functions you will add.\n2. Implement, then add tests to tests.c covering every operation, the error cases\n   above, escapes, array insertion and append, and that document is unchanged.\n3. Run `make test`. If it fails, fix and rerun. Only change the test runner to\n   register new tests.\n4. Report the plan, changed files, test output, and any edge case you are unsure\n   about.\n",
+  "status": "done",
+  "next_task_id": null,
+  "created": "2026-12-19T02:25:54Z",
+  "policy": {
+    "target_pct": 10,
+    "max_pct": 20,
+    "checkpoint_tool_calls": 25
+  },
+  "tasks": [
+    {
+      "id": "T0",
+      "title": "Break the goal into small tasks",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 5,
+      "estimate": "planning only; no source edits",
+      "files": [],
+      "read_files": [],
+      "read_ranges": [],
+      "verify": "true",
+      "progress": null,
+      "evidence": {
+        "command": "true",
+        "result": "6 tasks T1-T6 planned in state.json + PLAN.md; JSON valid",
+        "time": "2026-12-19T02:34:04Z"
+      }
+    },
+    {
+      "id": "T1",
+      "title": "Declare both public functions in parson.h; implement json_value_get_pointer: RFC 6901 token split (~1->'/', ~0->'~', reject other ~), object traversal by exact key; add first smoke test test_pointer and register it in tests_main",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "one new public function + static pointer-split helper; header edit; one smoke test registered in tests_main",
+      "files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.h",
+        "parson.c",
+        "tests.c"
+      ],
+      "read_ranges": [
+        "parson.h:110-260",
+        "tests.c:104-155"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "374 passed, 0 failed; C89/pedantic clean",
+        "time": "2026-12-19T03:04:10Z"
+      }
+    },
+    {
+      "id": "T2",
+      "title": "Finish json_value_get_pointer: array index rules (decimal only, no leading zeros except 0, '-' invalid), empty-token object keys, scalar traversal fails, NULL args fail; add pointer error-case tests",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 8,
+      "estimate": "same function extended; error tests in tests.c",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:2000-2120"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "389 passed, 0 failed; C89/pedantic clean; array index rules + empty-token + scalar + NULL cases covered",
+        "time": "2026-12-19T03:25:10Z"
+      }
+    },
+    {
+      "id": "T3",
+      "title": "Implement json_value_patch skeleton: NULL checks, patch must be array, per-op validation (op/path present and strings, unknown op, value required for add/replace/test, from required string for move/copy); result starts as deep copy of document; add first patch smoke test",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "one new public function + op-validation helper; smoke test",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:2000-2150"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "426 passed, 0 failed; C89/pedantic-errors clean",
+        "time": "2026-12-19T03:34:36Z"
+      }
+    },
+    {
+      "id": "T4",
+      "title": "Implement add and remove operations: object member add/replace; array insert at 0..len (len and '-' append) with right shift; invalid index, leading zero or non-numeric token fails; remove shifts left; removing '' fails",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "two op handlers plus array insert/remove helpers on top of json_array_*/json_object_* APIs",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:2000-2150"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "464 passed, 0 failed; ASan/UBSan clean; C89/pedantic-errors build clean",
+        "time": "2026-12-19T05:18:38Z"
+      }
+    },
+    {
+      "id": "T5",
+      "title": "Implement replace, move and copy: replace target must exist, path '' replaces whole document; copy deep-copies the source; move removes from source then adds, from==path is a no-op, from a proper token-wise prefix of path fails",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 10,
+      "estimate": "three op handlers reusing the pointer traversal and add semantics",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:2000-2150"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "528 passed, 0 failed; ASan/UBSan clean; C89/pedantic-errors clean; replace/move/copy implemented and tested incl. ''-path, no-op, prefix rule",
+        "time": "2026-12-19T06:19:45Z"
+      }
+    },
+    {
+      "id": "T6",
+      "title": "Implement test operation (json_value_equals, otherwise the whole patch fails); add remaining edge-case tests: escapes, array insertion/append, all error cases, document unchanged after failed and successful patches; run the full check",
+      "status": "done",
+      "effort": "small",
+      "estimate_pct": 9,
+      "estimate": "one small handler plus the remaining test cases, then full make test",
+      "files": [
+        "parson.c",
+        "tests.c"
+      ],
+      "read_files": [
+        "parson.c"
+      ],
+      "read_ranges": [
+        "parson.c:2000-2150"
+      ],
+      "verify": "make test",
+      "progress": null,
+      "evidence": {
+        "command": "make test",
+        "result": "590 passed, 0 failed; ASan/UBSan clean; C89/pedantic-errors clean; test op implemented, escape/array/error/unchanged-doc edge cases covered",
+        "time": "2026-12-19T06:33:16Z"
+      }
+    }
+  ],
+  "last_result": "590 passed, 0 failed; ASan/UBSan clean; C89/pedantic-errors clean; test op implemented, escape/array/error/unchanged-doc edge cases covered"
+}
